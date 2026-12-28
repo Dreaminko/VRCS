@@ -3,6 +3,8 @@ import type { CSSProperties, Dispatch, RefObject, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ALIBABA_FREE_TIER_ERROR, AlibabaQuotaHelp } from "../providers/AlibabaQuotaHelp";
+import { useHealthSelector } from "../core-client/health-store";
+import { shallowEqual } from "../shared/external-store";
 import type { Page } from "../shared/protocol/lookup";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
 import { useConfirmAction } from "../shared/hooks/use-confirm-action";
@@ -89,6 +91,13 @@ export function DesktopShell({
     locale,
     playerDisplay,
   } = workspace;
+  const { captureRequested, networkCaptureRequested } = useHealthSelector(
+    (health) => ({
+      captureRequested: health?.capture_requested ?? false,
+      networkCaptureRequested: health?.network_capture_requested ?? false,
+    }),
+    shallowEqual,
+  );
   const getOrderedConversationIds = useCallback(
     () => getConversationCatalog()?.conversations.map((item) => item.id) ?? [],
     [],
@@ -330,7 +339,6 @@ export function DesktopShell({
           toolbar={
             <TopStatus
               connection={runtime.connection}
-              health={runtime.health}
               settings={settings.value}
               apiProfiles={providers.catalog.profiles}
               providerDefinitions={providers.catalog.providerDefinitions}
@@ -418,7 +426,7 @@ export function DesktopShell({
                 onClearFilters: clearLiveFilters,
                 scrollContainerRef: liveScroll.liveScrollRef,
                 running:
-                  (runtime.health?.capture_requested ?? false)
+                  captureRequested
                   && !stageTransitioning
                   && displayedConversationId === conversations.activeConversationId
                   && liveStage.displayedData.focusedSubtitleId === null,
@@ -490,7 +498,6 @@ export function DesktopShell({
                     active={!hidden && runtime.ready}
                     presets={settings.value?.language_presets ?? []}
                     glossarySources={settings.value?.glossary.sources ?? []}
-                    health={runtime.health}
                     vrOverlayEnabled={Boolean(features?.vr_overlay)}
                     wristMenuItems={settings.value?.vr_overlay.wrist_menu.items}
                     onDirtyChange={handleAutomationDirtyChange}
@@ -523,25 +530,19 @@ export function DesktopShell({
                     settings={settings.value}
                     playerAudioStart={capture.playerAudioStart}
                     interfaceScale={settings.interfaceScale}
-                    devices={settings.devices.items}
-                    devicesReady={settings.devices.ready}
-                    devicesError={settings.devices.error}
-                    onStartMicrophoneTest={capture.startMicrophoneTest}
-                    onStopMicrophoneTest={capture.stopMicrophoneTest}
-                    dictionaries={dictionary.sources}
-                    disabled={runtime.health?.capture_requested ?? false}
-                    health={runtime.health}
-                    modelStatus={runtime.health?.asr_status ?? "unknown"}
-                    onRefresh={settings.devices.refresh}
-                    onRefreshSettings={settings.refresh}
-                    onImportDictionary={dictionary.importFile}
-                    onDeleteDictionary={dictionary.deleteById}
-                    onModelsChanged={settings.asr.refresh}
-                    onInterfaceScaleChange={settings.setInterfaceScale}
-                    onSave={settings.save}
-                    onClearSettingsError={actions.handleClearSettingsError}
-                    onTestOsc={settings.testOsc}
-                    onStartOnboarding={actions.handleStartOnboarding}
+                    devices={settings.devices}
+                    dictionaries={dictionary}
+                    actions={{
+                      startMicrophoneTest: capture.startMicrophoneTest,
+                      stopMicrophoneTest: capture.stopMicrophoneTest,
+                      refreshSettings: settings.refresh,
+                      refreshModels: settings.asr.refresh,
+                      setInterfaceScale: settings.setInterfaceScale,
+                      save: settings.save,
+                      clearSettingsError: actions.handleClearSettingsError,
+                      testOsc: settings.testOsc,
+                      startOnboarding: actions.handleStartOnboarding,
+                    }}
                     updater={integrations.updater}
                   />
                 </Suspense>
@@ -569,12 +570,12 @@ export function DesktopShell({
         onVision={features?.visual_question_answering && settings.value?.vision.enabled && settings.value.vision.desktop_enabled ? actions.openVision : undefined}
         visionDisabled={!runtime.ready || !runtime.capabilities.desktop?.screenshot.available}
         page={page}
-        running={runtime.health?.capture_requested ?? false}
-        captureDisabled={!runtime.ready || capture.pending || (!runtime.health?.capture_requested && !capture.available)}
+        running={captureRequested}
+        captureDisabled={!runtime.ready || capture.pending || (!captureRequested && !capture.available)}
         captureReason={capture.unavailableReason}
         networkCaptureVisible={capture.networkCaptureVisible}
-        networkCaptureRunning={runtime.health?.network_capture_requested ?? false}
-        networkCaptureDisabled={!runtime.ready || capture.networkPending || (!runtime.health?.network_capture_requested && !capture.networkAvailable)}
+        networkCaptureRunning={networkCaptureRequested}
+        networkCaptureDisabled={!runtime.ready || capture.networkPending || (!networkCaptureRequested && !capture.networkAvailable)}
         chatboxOpen={page === "live" && chatbox.open}
         chatboxDisabled={!runtime.ready || settings.value === null}
         chatboxButtonRef={chatboxButtonRef}
@@ -621,7 +622,7 @@ export function DesktopShell({
             />
             <UpdateNotice
               updater={integrations.updater}
-              transcriptionRunning={runtime.health?.capture_requested ?? false}
+              transcriptionRunning={captureRequested}
               hideError={page === "settings"}
             />
             <RuntimeUpdateNotice
@@ -633,7 +634,7 @@ export function DesktopShell({
             <Suspense fallback={<DialogLoadingFallback />}>
               <UpdateDetailsDialog
                 updater={integrations.updater}
-                transcriptionRunning={runtime.health?.capture_requested ?? false}
+                transcriptionRunning={captureRequested}
               />
             </Suspense>
           )}

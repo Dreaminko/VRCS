@@ -11,7 +11,7 @@ use crate::chatbox::{
     ChatboxPreview, ChatboxSendMode, ChatboxTranslationOrigin, preview_chatbox_with_limit,
 };
 use crate::config::FeatureKey;
-use crate::runtime::{AppState, IntegrationState, OutputContext, ServiceContext};
+use crate::runtime::AppState;
 
 use super::super::settings_patch::McpToolError;
 use super::{PermissionGroup, ToolSpec, empty_schema, parse_args};
@@ -109,11 +109,7 @@ pub(crate) async fn send_chatbox_with_source(
     compose: ChatboxComposeInput,
     source: &str,
 ) -> Result<Value, McpToolError> {
-    let out_ctx = OutputContext {
-        content: Arc::clone(&state.content),
-        integrations: Arc::clone(&state.integrations),
-    };
-    send_chatbox_input(&out_ctx, compose, source)
+    send_chatbox_input(state, compose, source)
         .await
         .map_err(McpToolError::from_op)
 }
@@ -133,9 +129,7 @@ pub(super) async fn call(
             send_chatbox_with_source(state, compose, "mcp").await
         }
         "vrcs_clear_unitext" => {
-            let int_state = IntegrationState(Arc::clone(&state.integrations));
-            clear_unitext(&int_state)
-                .map_err(|error| McpToolError::new(error.code, error.detail))?;
+            clear_unitext(state).map_err(|error| McpToolError::new(error.code, error.detail))?;
             Ok(json!({ "cleared": true }))
         }
         _ => Err(McpToolError::new(
@@ -169,8 +163,7 @@ async fn build_chatbox_compose(
     let mut source_language = None;
     let mut resolved_target = target_language.map(str::to_owned);
     let send_mode = if translate {
-        let svc_ctx = ServiceContext::from_app(state);
-        let res = translate_chatbox_text(&svc_ctx, &text, None, target_language)
+        let res = translate_chatbox_text(state, &text, None, target_language)
             .await
             .map_err(|error| McpToolError::new(error.code, error.detail))?;
         translation = Some(res.text);

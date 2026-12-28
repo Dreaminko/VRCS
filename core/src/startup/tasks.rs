@@ -5,7 +5,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::models::{Subtitle, now_iso8601};
-use crate::runtime::{AppState, CORE_VERSION, CaptureContext, ServiceContext};
+use crate::runtime::{AppState, CORE_VERSION};
 use crate::server;
 
 pub(crate) struct RuntimeTasks {
@@ -20,9 +20,8 @@ impl RuntimeTasks {
         state: Arc<AppState>,
         shutdown: watch::Receiver<bool>,
     ) -> Result<Self, String> {
-        let capture = CaptureContext::from_app(&state);
-        let glossary_refresh = spawn_glossary_refresh(capture.clone(), shutdown.clone());
-        let mute_coordinator = spawn_mute_coordinator(capture, shutdown.clone());
+        let glossary_refresh = spawn_glossary_refresh(Arc::clone(&state), shutdown.clone());
+        let mute_coordinator = spawn_mute_coordinator(Arc::clone(&state), shutdown.clone());
         let room_context_sync = spawn_room_context_sync(Arc::clone(&state), shutdown.clone());
         let room_markers = spawn_room_marker_recorder(Arc::clone(&state), shutdown.clone());
         let automation_engine =
@@ -107,7 +106,7 @@ fn spawn_http_server(
 }
 
 fn spawn_glossary_refresh(
-    capture: CaptureContext,
+    state: Arc<AppState>,
     mut shutdown: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
     use std::collections::HashMap;
@@ -121,8 +120,8 @@ fn spawn_glossary_refresh(
         Duration::from_secs(30 * 60),
     ];
 
-    let mut features = capture.config.features_tx.subscribe();
-    let mut status_revision = capture.content.glossary.subscribe_status_revision();
+    let mut features = state.config.features_tx.subscribe();
+    let mut status_revision = state.content.glossary.subscribe_status_revision();
     tokio::spawn(async move {
         let mut was_enabled = features.borrow().glossary;
         let mut next_full_at = Instant::now();
@@ -157,9 +156,9 @@ fn spawn_glossary_refresh(
                             _ = shutdown.changed() => break,
                             _ = async {
                                 if full_due {
-                                    capture.content.glossary.refresh_all().await;
+                                    state.content.glossary.refresh_all().await;
                                 } else {
-                                    capture.content.glossary.refresh_ids(&due_ids).await;
+                                    state.content.glossary.refresh_ids(&due_ids).await;
                                 }
                             } => {}
                         }
@@ -169,7 +168,7 @@ fn spawn_glossary_refresh(
                         next_full_at = after + FULL_CADENCE;
                     }
                     update_glossary_retry_schedule(
-                        &capture.content.glossary,
+                        &state.content.glossary,
                         &mut retry_schedule,
                         after,
                         &BACKOFF_STEPS,
@@ -184,7 +183,7 @@ fn spawn_glossary_refresh(
                     let _ = status_revision.borrow_and_update();
                     if features.borrow().glossary {
                         update_glossary_retry_schedule(
-                            &capture.content.glossary,
+                            &state.content.glossary,
                             &mut retry_schedule,
                             Instant::now(),
                             &BACKOFF_STEPS,
@@ -249,28 +248,28 @@ fn update_glossary_retry_schedule(
 }
 
 fn spawn_mute_coordinator(
-    capture: CaptureContext,
+    state: Arc<AppState>,
     mut shutdown: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
-    let mut mute_updates = capture.integrations.vrchat_mute_sync.subscribe();
+    let mut mute_updates = state.integrations.vrchat_mute_sync.subscribe();
     tokio::spawn(async move {
         loop {
             let snapshot = mute_updates.borrow().clone();
-            capture.integrations.osc.update_mute_status(snapshot.muted);
-            capture
+            state.integrations.osc.update_mute_status(snapshot.muted);
+            state
                 .integrations
                 .unitext
                 .update_mute_status(snapshot.muted);
             if snapshot.muted == Some(true) {
-                let _control = capture.capture.capture_control.lock().await;
-                capture
+                let _control = state.capture.capture_control.lock().await;
+                state
                     .capture
                     .microphone_pipeline
                     .stop_discarding_results()
                     .await;
             } else if snapshot.muted == Some(false) || !snapshot.enabled {
-                let _control = capture.capture.capture_control.lock().await;
-                if let Err(error) = crate::app_ops::capture::resume_microphone(&capture).await {
+                let _control = state.capture.capture_control.lock().await;
+                if let Err(error) = crate::app_ops::capture::resume_microphone(&state).await {
                     tracing::warn!(%error, "failed to resume microphone after VRChat unmuted");
                 }
             }
@@ -327,11 +326,7 @@ async fn sync_log_snapshot(
     state.capture.room_context.sync_log(snapshot);
     if snapshot.quit_seq > *last_quit_seq {
         *last_quit_seq = snapshot.quit_seq;
-        match crate::app_ops::conversations::archive_active_conversation(ServiceContext::from_app(
-            state,
-        ))
-        .await
-        {
+        match crate::app_ops::conversations::archive_active_conversation(Arc::clone(state)).await {
             Ok(_) => tracing::info!("Archived active conversation after VRChat quit"),
             Err(error) => {
                 tracing::warn!(%error, "Failed to archive active conversation on VRChat quit")

@@ -27,7 +27,6 @@ export interface PlayerDisplayBridgeWorkspace {
   };
   runtime: {
     ready: boolean;
-    health: Health | null;
     capabilities: { core: CoreCapabilities | null };
   };
   playerDisplay: {
@@ -74,7 +73,7 @@ function playerDisplayState(workspace: PlayerDisplayBridgeWorkspace, optimistic 
   const unmatchedBlocked = settings?.audio.output.player_audio?.source_mode !== "everyone";
   const proximity = settings?.audio.output.player_audio?.proximity;
   const viewPriority = settings?.audio.output.player_audio?.view_priority;
-  const health = getCurrentHealth() ?? workspace.runtime.health;
+  const health = getCurrentHealth();
   const roster = health?.network_players
     ?? (playerMode ? health?.player_audio?.players : undefined)
     ?? EMPTY_ROSTER;
@@ -218,12 +217,9 @@ export function useVrPlayerDisplayBridge(epoch: number, workspace: PlayerDisplay
     }),
     isVrPlayerHealthEqual,
   );
-  const fallbackHealth = selectedHealth.hasHealth ? null : workspace.runtime.health;
-  const roster = selectedHealth.hasHealth
-    ? selectedHealth.roster
-    : (fallbackHealth?.network_players ?? (playerMode ? fallbackHealth?.player_audio?.players : undefined) ?? EMPTY_ROSTER);
-  const viewHealth = selectedHealth.hasHealth ? selectedHealth.viewHealth : fallbackHealth?.player_audio?.proximity;
-  const languageSession = selectedHealth.hasHealth ? selectedHealth.languageSession : fallbackHealth?.language_session;
+  const roster = selectedHealth.roster;
+  const viewHealth = selectedHealth.viewHealth;
+  const languageSession = selectedHealth.languageSession;
   const subtitles = useSubtitleItems(active);
   const defaultLanguages = workspace.playerDisplay.defaultLanguages;
   const hiddenSourceLanguages = workspace.playerDisplay.preferences.hiddenSourceLanguages;
@@ -289,7 +285,7 @@ export function useVrPlayerDisplayBridge(epoch: number, workspace: PlayerDisplay
       .map(playerUserId)
       .filter((id): id is string => id !== null));
     const languageName = (language: string) => localizedLanguageName(language, locale);
-    const viewHealth = (getCurrentHealth() ?? current.current.workspace.runtime.health)?.player_audio?.proximity;
+    const viewHealth = getCurrentHealth()?.player_audio?.proximity;
     return {
       available: state.available,
       processing_available: state.processingAvailable,

@@ -1,3 +1,4 @@
+import { createExternalStore, type StoreListener } from "../shared/external-store";
 import { updateLearningItemEdits, type LearningItemEdits } from "./learning-edits";
 import type {
   PartialLearningAnalysis,
@@ -6,125 +7,106 @@ import type {
 
 type LearningAnalysisStage = StreamingLearningAnalysis["stage"];
 
-type Listener = () => void;
-
 const EMPTY_STREAMING: Record<number, StreamingLearningAnalysis | undefined> = {};
 const EMPTY_EDITS: Record<number, LearningItemEdits> = {};
 
-let currentStreamingByItem: Record<number, StreamingLearningAnalysis | undefined> = EMPTY_STREAMING;
-let currentItemEdits: Record<number, LearningItemEdits> = EMPTY_EDITS;
+export const streamingLearningAnalysisStore = createExternalStore<
+  Record<number, StreamingLearningAnalysis | undefined>
+>(EMPTY_STREAMING);
 
-const streamingListeners = new Set<Listener>();
-const itemEditsListeners = new Set<Listener>();
-
-function notify(listeners: Set<Listener>): void {
-  for (const listener of listeners) listener();
-}
+export const learningItemEditsStore = createExternalStore<
+  Record<number, LearningItemEdits>
+>(EMPTY_EDITS);
 
 export function getStreamingLearningAnalysis(
   itemId: number,
 ): StreamingLearningAnalysis | undefined {
-  return currentStreamingByItem[itemId];
+  return streamingLearningAnalysisStore.get()[itemId];
 }
 
 export function setStreamingLearningAnalysis(
   itemId: number,
   analysis: StreamingLearningAnalysis,
 ): boolean {
-  if (currentStreamingByItem[itemId] === analysis) return false;
-  currentStreamingByItem = { ...currentStreamingByItem, [itemId]: analysis };
-  notify(streamingListeners);
-  return true;
+  const current = streamingLearningAnalysisStore.get();
+  if (current[itemId] === analysis) return false;
+  return streamingLearningAnalysisStore.publish({ ...current, [itemId]: analysis });
 }
 
 export function updateStreamingLearningAnalysisStage(
   itemId: number,
   stage: LearningAnalysisStage,
 ): boolean {
-  const previous = currentStreamingByItem[itemId];
+  const current = streamingLearningAnalysisStore.get();
+  const previous = current[itemId];
   if (!previous || previous.stage === stage) return false;
-  currentStreamingByItem = {
-    ...currentStreamingByItem,
+  return streamingLearningAnalysisStore.publish({
+    ...current,
     [itemId]: { ...previous, stage },
-  };
-  notify(streamingListeners);
-  return true;
+  });
 }
 
 export function updateStreamingLearningAnalysisPartial(
   itemId: number,
   partial: PartialLearningAnalysis,
 ): boolean {
-  const previous = currentStreamingByItem[itemId];
+  const current = streamingLearningAnalysisStore.get();
+  const previous = current[itemId];
   const stage = previous?.stage ?? "generating";
   if (previous && previous.partial === partial && previous.stage === stage) return false;
-  currentStreamingByItem = {
-    ...currentStreamingByItem,
+  return streamingLearningAnalysisStore.publish({
+    ...current,
     [itemId]: { stage, partial },
-  };
-  notify(streamingListeners);
-  return true;
+  });
 }
 
 export function clearStreamingLearningAnalysis(itemId: number): boolean {
-  if (!(itemId in currentStreamingByItem)) return false;
-  const next = { ...currentStreamingByItem };
+  const current = streamingLearningAnalysisStore.get();
+  if (!(itemId in current)) return false;
+  const next = { ...current };
   delete next[itemId];
-  currentStreamingByItem = Object.keys(next).length === 0 ? EMPTY_STREAMING : next;
-  notify(streamingListeners);
-  return true;
+  return streamingLearningAnalysisStore.publish(
+    Object.keys(next).length === 0 ? EMPTY_STREAMING : next,
+  );
 }
 
 export function clearAllStreamingLearningAnalyses(): boolean {
-  if (currentStreamingByItem === EMPTY_STREAMING) return false;
-  currentStreamingByItem = EMPTY_STREAMING;
-  notify(streamingListeners);
-  return true;
+  return streamingLearningAnalysisStore.reset();
 }
 
-export function subscribeStreamingLearningAnalysis(listener: Listener): () => void {
-  streamingListeners.add(listener);
-  return () => {
-    streamingListeners.delete(listener);
-  };
+export function subscribeStreamingLearningAnalysis(listener: StoreListener): () => void {
+  return streamingLearningAnalysisStore.subscribe(listener);
 }
 
 export function getLearningItemEdits(itemId: number): LearningItemEdits | undefined {
-  return currentItemEdits[itemId];
+  return learningItemEditsStore.get()[itemId];
 }
 
 export function patchLearningItemEdits(
   itemId: number,
   patch: LearningItemEdits,
 ): boolean {
-  const next = updateLearningItemEdits(currentItemEdits, itemId, patch);
-  if (next === currentItemEdits) return false;
-  currentItemEdits = next;
-  notify(itemEditsListeners);
-  return true;
+  const current = learningItemEditsStore.get();
+  const next = updateLearningItemEdits(current, itemId, patch);
+  return learningItemEditsStore.publish(next);
 }
 
 export function clearLearningItemEdits(itemId: number): boolean {
-  if (!(itemId in currentItemEdits)) return false;
-  const next = { ...currentItemEdits };
+  const current = learningItemEditsStore.get();
+  if (!(itemId in current)) return false;
+  const next = { ...current };
   delete next[itemId];
-  currentItemEdits = Object.keys(next).length === 0 ? EMPTY_EDITS : next;
-  notify(itemEditsListeners);
-  return true;
+  return learningItemEditsStore.publish(
+    Object.keys(next).length === 0 ? EMPTY_EDITS : next,
+  );
 }
 
 export function clearAllLearningItemEdits(): boolean {
-  if (currentItemEdits === EMPTY_EDITS) return false;
-  currentItemEdits = EMPTY_EDITS;
-  notify(itemEditsListeners);
-  return true;
+  return learningItemEditsStore.reset();
 }
 
-export function subscribeLearningItemEdits(listener: Listener): () => void {
-  itemEditsListeners.add(listener);
-  return () => {
-    itemEditsListeners.delete(listener);
-  };
+export function subscribeLearningItemEdits(listener: StoreListener): () => void {
+  return learningItemEditsStore.subscribe(listener);
 }
 
 export function resetLearningStore(): void {

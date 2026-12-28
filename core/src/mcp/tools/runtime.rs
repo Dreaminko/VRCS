@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::app_ops::capture::{CaptureStartOutcome, start_capture, stop_capture};
 use crate::app_ops::conversations::archive_active_conversation;
 use crate::language_session::CaptureStartInput;
-use crate::runtime::{AppState, CaptureContext, ServiceContext};
+use crate::runtime::AppState;
 
 use super::super::settings_patch::{McpToolError, update_settings_with_patch};
 use super::{PermissionGroup, ToolSpec, empty_schema, parse_args};
@@ -89,13 +89,12 @@ pub(super) async fn call(
                 action: String,
             }
             let input: Args = parse_args(args)?;
-            let cap_ctx = CaptureContext::from_app(state);
             match input.action.as_str() {
                 "start" => {
                     let CaptureStartOutcome {
                         device,
                         microphone_device,
-                    } = start_capture(&cap_ctx, CaptureStartInput::default())
+                    } = start_capture(state, CaptureStartInput::default())
                         .await
                         .map_err(McpToolError::from_op)?;
                     Ok(json!({
@@ -105,7 +104,7 @@ pub(super) async fn call(
                     }))
                 }
                 "stop" => {
-                    stop_capture(&cap_ctx).await;
+                    stop_capture(state).await;
                     Ok(json!({ "running": false }))
                 }
                 _ => Err(McpToolError::new(
@@ -115,8 +114,7 @@ pub(super) async fn call(
             }
         }
         "vrcs_new_conversation" => {
-            let svc_ctx = ServiceContext::from_app(state);
-            let catalog = archive_active_conversation(svc_ctx)
+            let catalog = archive_active_conversation(Arc::clone(state))
                 .await
                 .map_err(|error| {
                     McpToolError::new("conversations.create_failed", error.to_string())

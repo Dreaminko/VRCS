@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -9,7 +11,7 @@ use crate::providers::{
     ServiceAdapter,
 };
 
-use super::super::{ApiResult, SettingsContext, api_error};
+use super::super::{ApiResult, AppState, api_error};
 use super::bindings::{
     config_uses_managed_llama, profile_usages_resolved, uses_global_translation_profile,
 };
@@ -314,7 +316,7 @@ where
     profiles
 }
 
-pub(super) async fn profile_list_response(state: &SettingsContext) -> ApiResult<Json<Value>> {
+pub(super) async fn profile_list_response(state: &Arc<AppState>) -> ApiResult<Json<Value>> {
     let mut config = state.config.config.read().expect("config lock").clone();
     config.resolve_model_assignments();
     let include_managed_llama =
@@ -329,7 +331,7 @@ pub(super) async fn profile_list_response(state: &SettingsContext) -> ApiResult<
 }
 
 pub(super) async fn service_models(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     profile: &ApiProfile,
     service: &ProviderServiceDefinition,
     query: ModelCatalogQuery,
@@ -394,7 +396,7 @@ pub(super) async fn service_models(
 }
 
 async fn fetch_service_models(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     profile: &ApiProfile,
     service: &ProviderServiceDefinition,
     api_key: &str,
@@ -470,7 +472,6 @@ mod tests {
 
     use crate::config::{ApiAuthMode, ApiProfile};
     use crate::providers;
-    use crate::runtime::{ServiceContext, SettingsContext};
 
     use super::fetch_service_models;
 
@@ -543,9 +544,7 @@ mod tests {
         assert_eq!(models_hits.load(Ordering::SeqCst), 1);
 
         // All other long-lived services and handler contexts on the same AppState observe the warm cache.
-        let settings_ctx = SettingsContext::from_app(&handle.state);
-        let service_ctx = ServiceContext::from_app(&handle.state);
-        let title_ctx = crate::app_ops::conversations::title_service_context(&service_ctx);
+        let title_ctx = crate::app_ops::conversations::title_service_context(&handle.state);
         let lan_deps = handle.state.lan_server_deps();
         let ocr_service = handle.vr_ocr_service();
         let vision_service = handle.vision_service();
@@ -558,8 +557,7 @@ mod tests {
             ("TextAiService", handle.state.content.text_ai.llm()),
             ("VrOcrService", ocr_service.llm()),
             ("VisionService", vision_service.llm()),
-            ("SettingsContext (catalog)", &settings_ctx.content.llm),
-            ("ServiceContext (diagnostics)", &service_ctx.content.llm),
+            ("AppState (catalog/diagnostics)", &handle.state.content.llm),
             ("TitleServiceContext", &title_ctx.llm),
             ("LanServerDeps", &lan_deps.llm),
         ] {
@@ -579,12 +577,12 @@ mod tests {
             );
         }
 
-        // Also verify fetch_service_models executes end-to-end through SettingsContext::content::llm.
+        // Also verify fetch_service_models executes end-to-end through AppState::content::llm.
         let resolved =
             providers::resolve_profile_capability(&profile, providers::CAPABILITY_TEXT_GENERATION)
                 .unwrap();
         let Json(catalog): Json<Value> =
-            fetch_service_models(&settings_ctx, &profile, resolved.service, "")
+            fetch_service_models(&handle.state, &profile, resolved.service, "")
                 .await
                 .unwrap();
         let models = catalog["models"].as_array().unwrap();

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
@@ -7,9 +9,9 @@ use crate::app_ops::settings as settings_ops;
 use crate::config::AppConfig;
 use crate::models::SettingsUpdate;
 
-use super::{ApiResult, CONFIG_REVISION_HEADER, SettingsContext, api_error, map_app_op_error};
+use super::{ApiResult, AppState, CONFIG_REVISION_HEADER, api_error, map_app_op_error};
 
-pub(super) async fn get_settings(State(state): State<SettingsContext>) -> (HeaderMap, Json<Value>) {
+pub(super) async fn get_settings(State(state): State<Arc<AppState>>) -> (HeaderMap, Json<Value>) {
     let snapshot = state.config.committed_snapshot();
     (
         revision_headers(&state, snapshot.revision),
@@ -18,7 +20,7 @@ pub(super) async fn get_settings(State(state): State<SettingsContext>) -> (Heade
 }
 
 pub(super) async fn update_settings(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> ApiResult<(HeaderMap, Json<Value>)> {
@@ -58,7 +60,7 @@ fn config_from_update(update: SettingsUpdate) -> AppConfig {
 }
 
 pub(super) async fn commit_candidate(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     candidate: AppConfig,
 ) -> ApiResult<u64> {
     settings_ops::commit_candidate(state, candidate)
@@ -67,7 +69,7 @@ pub(super) async fn commit_candidate(
 }
 
 pub(super) async fn commit_profile_candidate(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     candidate: AppConfig,
     profile: &crate::config::ApiProfile,
     api_key: &str,
@@ -78,7 +80,7 @@ pub(super) async fn commit_profile_candidate(
 }
 
 pub(super) async fn reload_external_api_runtime(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     config: &crate::config::ExternalApiConfig,
     token: Option<String>,
 ) -> Result<(), String> {
@@ -86,18 +88,18 @@ pub(super) async fn reload_external_api_runtime(
 }
 
 pub(super) async fn reload_mcp_runtime(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     config: &crate::config::McpConfig,
     token: Option<String>,
 ) -> Result<(), String> {
     settings_ops::reload_mcp_runtime(state, config, token).await
 }
 
-fn revision_token(state: &SettingsContext, revision: u64) -> String {
+fn revision_token(state: &Arc<AppState>, revision: u64) -> String {
     super::revision_token_for(&state.config, revision)
 }
 
-fn revision_headers(state: &SettingsContext, revision: u64) -> HeaderMap {
+fn revision_headers(state: &Arc<AppState>, revision: u64) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
         CONFIG_REVISION_HEADER,

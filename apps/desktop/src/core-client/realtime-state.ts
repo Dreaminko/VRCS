@@ -1,59 +1,41 @@
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useMemo } from "react";
 
+import {
+  createKeyedListenerRegistry,
+  useStoreValue,
+  type StoreListener,
+  type SubscribableStore,
+} from "../shared/external-store.ts";
 import type {
   AudioLevel,
   LiveTranscription,
   Subtitle,
 } from "../shared/protocol/runtime";
 
-type Listener = () => void;
 type TranslationPartial = NonNullable<Subtitle["translation_partial"]> & { preferred: boolean };
 
 const audioLevels = new Map<AudioLevel["source"], AudioLevel>();
-const audioLevelListeners = new Map<AudioLevel["source"], Set<Listener>>();
+const audioLevelListeners = createKeyedListenerRegistry<AudioLevel["source"]>();
 const livePartials = new Map<LiveTranscription["source"], LiveTranscription[]>();
 const EMPTY_LIVE_PARTIALS: LiveTranscription[] = [];
-const livePartialListeners = new Map<LiveTranscription["source"], Set<Listener>>();
+const livePartialListeners = createKeyedListenerRegistry<LiveTranscription["source"]>();
 const terminatedLivePartialIds = new Set<string>();
 const terminatedLivePartialOrder: string[] = [];
 const MAX_TERMINATED_LIVE_PARTIALS = 1_024;
 const translationPartials = new Map<number, TranslationPartial[]>();
-const translationPartialListeners = new Map<number, Set<Listener>>();
+const translationPartialListeners = createKeyedListenerRegistry<number>();
 const emptyLivePartialsSnapshot = () => EMPTY_LIVE_PARTIALS;
-
-function notify(listeners: Set<Listener>) {
-  listeners.forEach((listener) => listener());
-}
-
-function subscribeKey<Key>(
-  listenersByKey: Map<Key, Set<Listener>>,
-  key: Key,
-  listener: Listener,
-) {
-  const listeners = listenersByKey.get(key) ?? new Set<Listener>();
-  listeners.add(listener);
-  listenersByKey.set(key, listeners);
-  return () => {
-    listeners.delete(listener);
-    if (!listeners.size) listenersByKey.delete(key);
-  };
-}
-
-function notifyKey<Key>(listenersByKey: Map<Key, Set<Listener>>, key: Key) {
-  const listeners = listenersByKey.get(key);
-  if (listeners) notify(listeners);
-}
 
 export function publishAudioLevel(level: AudioLevel) {
   audioLevels.set(level.source, level);
-  notifyKey(audioLevelListeners, level.source);
+  audioLevelListeners.notify(level.source);
 }
 
 export function clearAudioLevels() {
   if (!audioLevels.size) return;
   const sources = [...audioLevels.keys()];
   audioLevels.clear();
-  sources.forEach((source) => notifyKey(audioLevelListeners, source));
+  sources.forEach((source) => audioLevelListeners.notify(source));
 }
 
 export function getAudioLevel(source: AudioLevel["source"]): AudioLevel | null {
@@ -64,7 +46,7 @@ export function subscribeAudioLevel(
   source: AudioLevel["source"],
   listener: (level: AudioLevel | null) => void,
 ): () => void {
-  return subscribeKey(audioLevelListeners, source, () => {
+  return audioLevelListeners.subscribe(source, () => {
     listener(audioLevels.get(source) ?? null);
   });
 }
@@ -102,7 +84,7 @@ export function publishLivePartial(partial: LiveTranscription) {
     ...previous.filter((item) => !sameLane(item)),
     { ...partial, received_at: current?.received_at ?? Date.now() },
   ]);
-  notifyKey(livePartialListeners, partial.source);
+  livePartialListeners.notify(partial.source);
 }
 
 export function completeLivePartial(
@@ -115,12 +97,12 @@ export function completeLivePartial(
   const next = previous.filter((item) => item.utterance_id !== utteranceId);
   if (next.length) livePartials.set(source, next);
   else livePartials.delete(source);
-  notifyKey(livePartialListeners, source);
+  livePartialListeners.notify(source);
 }
 
 export function clearLivePartial(source: LiveTranscription["source"]) {
   if (!livePartials.delete(source)) return;
-  notifyKey(livePartialListeners, source);
+  livePartialListeners.notify(source);
 }
 
 export function resetLivePartial(source: LiveTranscription["source"]) {
@@ -133,7 +115,7 @@ export function resetLivePartial(source: LiveTranscription["source"]) {
       terminatedLivePartialIds.delete(key);
     }
   }
-  if (deleted) notifyKey(livePartialListeners, source);
+  if (deleted) livePartialListeners.notify(source);
 }
 
 export function clearLivePartials() {
@@ -141,7 +123,7 @@ export function clearLivePartials() {
   livePartials.clear();
   terminatedLivePartialIds.clear();
   terminatedLivePartialOrder.length = 0;
-  sources.forEach((source) => notifyKey(livePartialListeners, source));
+  sources.forEach((source) => livePartialListeners.notify(source));
 }
 
 export function getLivePartials(source: LiveTranscription["source"]): LiveTranscription[] {
@@ -149,17 +131,12 @@ export function getLivePartials(source: LiveTranscription["source"]): LiveTransc
 }
 
 export function useLivePartials(source: LiveTranscription["source"], enabled = true): LiveTranscription[] {
-  const subscribeSource = useCallback(
-    (listener: Listener) => (enabled
-      ? subscribeKey(livePartialListeners, source, listener)
-      : () => undefined),
-    [enabled, source],
-  );
-  const getSnapshot = useCallback(
-    () => (enabled ? getLivePartials(source) : EMPTY_LIVE_PARTIALS),
-    [enabled, source],
-  );
-  return useSyncExternalStore(subscribeSource, getSnapshot, emptyLivePartialsSnapshot);
+  const store = useMemo<SubscribableStore<LiveTranscription[]>>(() => ({
+    subscribe: (listener) => livePartialListeners.subscribe(source, listener),
+    getSnapshot: () => getLivePartials(source),
+    getServerSnapshot: emptyLivePartialsSnapshot,
+  }), [source]);
+  return useStoreValue(store, { enabled, disabledValue: emptyLivePartialsSnapshot });
 }
 
 export function livePartialHasSubtitle(
@@ -184,7 +161,7 @@ export function publishTranslationPartial(
       partial,
     ].sort((left, right) => Number(right.preferred) - Number(left.preferred)),
   );
-  notifyKey(translationPartialListeners, subtitleId);
+  translationPartialListeners.notify(subtitleId);
 }
 
 export function clearTranslationPartial(subtitleId: number, targetLanguage?: string) {
@@ -195,14 +172,14 @@ export function clearTranslationPartial(subtitleId: number, targetLanguage?: str
     if (next.length) translationPartials.set(subtitleId, next);
     else translationPartials.delete(subtitleId);
   } else if (!translationPartials.delete(subtitleId)) return;
-  notifyKey(translationPartialListeners, subtitleId);
+  translationPartialListeners.notify(subtitleId);
 }
 
 export function clearTranslationPartials() {
   if (!translationPartials.size) return;
   const subtitleIds = [...translationPartials.keys()];
   translationPartials.clear();
-  subtitleIds.forEach((subtitleId) => notifyKey(translationPartialListeners, subtitleId));
+  subtitleIds.forEach((subtitleId) => translationPartialListeners.notify(subtitleId));
 }
 
 const EMPTY_TRANSLATION_PARTIALS: TranslationPartial[] = [];
@@ -211,19 +188,19 @@ const emptyTranslationPartialsSnapshot = () => EMPTY_TRANSLATION_PARTIALS;
 export function useTranslationPartials(
   subtitleId: number | null,
 ): TranslationPartial[] {
-  const subscribeSubtitle = useCallback(
-    (listener: Listener) => (subtitleId === null
+  const store = useMemo<SubscribableStore<TranslationPartial[]>>(() => ({
+    subscribe: (listener) => (subtitleId === null
       ? () => undefined
-      : subscribeKey(translationPartialListeners, subtitleId, listener)),
-    [subtitleId],
-  );
-  const getSnapshot = useCallback(
-    () => (subtitleId === null
+      : translationPartialListeners.subscribe(subtitleId, listener)),
+    getSnapshot: () => (subtitleId === null
       ? EMPTY_TRANSLATION_PARTIALS
       : translationPartials.get(subtitleId) ?? EMPTY_TRANSLATION_PARTIALS),
-    [subtitleId],
-  );
-  return useSyncExternalStore(subscribeSubtitle, getSnapshot, emptyTranslationPartialsSnapshot);
+    getServerSnapshot: emptyTranslationPartialsSnapshot,
+  }), [subtitleId]);
+  return useStoreValue(store, {
+    enabled: subtitleId !== null,
+    disabledValue: emptyTranslationPartialsSnapshot,
+  });
 }
 
 /** A stable snapshot for a bounded set of compact-layout candidates. */
@@ -231,7 +208,7 @@ export function useTranslationPartialsForSubtitles(subtitleIds: readonly (number
   // Equivalent ID lists must share a store even when a caller creates a fresh
   // array. Otherwise getSnapshot changes on every render and React keeps retrying.
   const idsKey = subtitleIds.map((id) => (id === null ? "" : String(id))).join(",");
-  const store = useMemo(() => {
+  const store = useMemo<SubscribableStore<TranslationPartial[][]>>(() => {
     const ids: (number | null)[] = idsKey
       ? idsKey.split(",").map((part) => (part === "" ? null : Number(part)))
       : [];
@@ -240,9 +217,9 @@ export function useTranslationPartialsForSubtitles(subtitleIds: readonly (number
       : translationPartials.get(id) ?? EMPTY_TRANSLATION_PARTIALS);
     let snapshot = read();
     return {
-      subscribe(listener: Listener) {
+      subscribe(listener: StoreListener) {
         const unsubscribes = [...new Set(ids)].flatMap((id) => id === null
-          ? [] : [subscribeKey(translationPartialListeners, id, listener)]);
+          ? [] : [translationPartialListeners.subscribe(id, listener)]);
         return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
       },
       getSnapshot() {
@@ -252,5 +229,5 @@ export function useTranslationPartialsForSubtitles(subtitleIds: readonly (number
       },
     };
   }, [idsKey]);
-  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  return useStoreValue(store);
 }

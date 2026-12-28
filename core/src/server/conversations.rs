@@ -12,7 +12,7 @@ use crate::conversation_catalog::{
 };
 use crate::db::conversations::{CONVERSATION_ICONS, TitleRequestError};
 
-use super::{ApiResult, ContentState, ServiceContext, api_domain_error, api_error, db_call};
+use super::{ApiResult, AppState, api_domain_error, api_error, db_call};
 use crate::conversation_titles;
 
 #[derive(Deserialize)]
@@ -47,9 +47,10 @@ pub(super) struct SubtitleContextQuery {
 }
 
 pub(super) async fn catalog(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<crate::db::conversations::ConversationCatalog>> {
     let catalog = state
+        .content
         .db_read_call(|db| db.conversation_catalog())
         .await
         .map_err(conversation_error("conversations.catalog_failed"))?;
@@ -57,7 +58,7 @@ pub(super) async fn catalog(
 }
 
 pub(super) async fn create(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Json(_input): Json<EmptyRequest>,
 ) -> ApiResult<Json<crate::db::conversations::ConversationCatalog>> {
     let catalog = crate::app_ops::conversations::archive_active_conversation(state)
@@ -67,7 +68,7 @@ pub(super) async fn create(
 }
 
 pub(super) async fn generate_title(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Json(input): Json<GenerateTitleRequest>,
 ) -> ApiResult<(
@@ -133,7 +134,7 @@ pub(super) async fn generate_title(
 }
 
 pub(super) async fn generate_summary(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Json(input): Json<GenerateTitleRequest>,
 ) -> ApiResult<(
@@ -196,11 +197,12 @@ pub(super) async fn generate_summary(
 }
 
 pub(super) async fn preview(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<crate::db::conversations::ConversationPreview>> {
     validate_path_id(&id)?;
     let preview = state
+        .content
         .db_read_call(move |db| db.conversation_preview(&id))
         .await
         .map_err(conversation_error("conversations.preview_failed"))?
@@ -209,11 +211,12 @@ pub(super) async fn preview(
 }
 
 pub(super) async fn export(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     validate_path_id(&id)?;
     let exported = state
+        .content
         .db_read_call(move |db| db.conversation_export(&id))
         .await
         .map_err(conversation_error("conversations.export_failed"))?
@@ -232,15 +235,15 @@ pub(super) async fn export(
 }
 
 pub(super) async fn update(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Json(input): Json<UpdateConversationRequest>,
 ) -> ApiResult<Json<crate::db::conversations::ConversationCatalog>> {
     validate_path_id(&id)?;
     let custom_title = normalize_title_update(input.custom_title)?;
     let icon = validate_icon_update(input.icon)?;
-    let conversation_catalog = state.conversation_catalog_tx.clone();
-    let catalog = db_call(Arc::clone(&state.db), move |db| {
+    let conversation_catalog = state.content.conversation_catalog_tx.clone();
+    let catalog = db_call(Arc::clone(&state.content.db), move |db| {
         let catalog = db.update_conversation(
             &id,
             patch_value_as_deref(&custom_title),
@@ -262,12 +265,12 @@ pub(super) async fn update(
 }
 
 pub(super) async fn delete_conversation(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<crate::db::conversations::ConversationCatalog>> {
     validate_path_id(&id)?;
-    let conversation_catalog = state.conversation_catalog_tx.clone();
-    let catalog = db_call(Arc::clone(&state.db), move |db| {
+    let conversation_catalog = state.content.conversation_catalog_tx.clone();
+    let catalog = db_call(Arc::clone(&state.content.db), move |db| {
         let was_active = db.conversation_by_id(&id)?.is_some_and(|item| item.active);
         let catalog = db.delete_conversation(&id)?;
         if let Some(catalog) = &catalog {
@@ -286,7 +289,7 @@ pub(super) async fn delete_conversation(
 }
 
 pub(super) async fn subtitles(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Query(query): Query<SubtitlePageQuery>,
 ) -> ApiResult<Json<Value>> {
@@ -294,6 +297,7 @@ pub(super) async fn subtitles(
     let limit = parse_limit(query.limit.as_deref())?;
     let before_id = parse_before_id(query.before_id.as_deref())?;
     let page = state
+        .content
         .db_read_call(move |db| db.conversation_subtitles(&id, limit, before_id))
         .await
         .map_err(conversation_error("conversations.subtitles_failed"))?
@@ -312,7 +316,7 @@ pub(super) async fn subtitles(
 }
 
 pub(super) async fn subtitle_context(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
     Path((id, subtitle_id)): Path<(String, String)>,
     Query(query): Query<SubtitleContextQuery>,
 ) -> ApiResult<Json<Value>> {
@@ -325,6 +329,7 @@ pub(super) async fn subtitle_context(
     .expect("subtitle_id is present");
     let radius = parse_radius(query.radius.as_deref())?;
     let context = state
+        .content
         .db_read_call(move |db| db.conversation_subtitle_context(&id, subtitle_id, radius))
         .await
         .map_err(conversation_error("conversations.subtitle_context_failed"))?

@@ -1,5 +1,6 @@
 import { useCallback, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 
+import { getCurrentHealth } from "../core-client/health-store";
 import type { DictionaryEntry } from "../dictionary/types";
 import { learningApi } from "../learning/api";
 import type { GlobalSearchOpenOptions, QuickActionId } from "../search/types";
@@ -151,9 +152,9 @@ export function useDesktopShellActions({
   );
 
   const handleStartOnboarding = useCallback(() => {
-    if (runtime.health?.capture_requested) return;
+    if (getCurrentHealth()?.capture_requested) return;
     onboarding.restart();
-  }, [onboarding.restart, runtime.health?.capture_requested]);
+  }, [onboarding.restart]);
 
   const selectConversation = useCallback((id: string) => {
     conversations.selectConversation(id);

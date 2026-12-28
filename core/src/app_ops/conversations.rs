@@ -3,9 +3,9 @@ use std::sync::Arc;
 use crate::conversation_catalog::publish_catalog;
 use crate::conversation_titles::{self, TitleServiceContext};
 use crate::db::db_call;
-use crate::runtime::ServiceContext;
+use crate::runtime::AppState;
 
-pub(crate) fn title_service_context(state: &ServiceContext) -> TitleServiceContext {
+pub(crate) fn title_service_context(state: &AppState) -> TitleServiceContext {
     TitleServiceContext {
         config: Arc::clone(&state.config.config),
         db: Arc::clone(&state.content.db),
@@ -16,7 +16,7 @@ pub(crate) fn title_service_context(state: &ServiceContext) -> TitleServiceConte
 }
 
 pub(crate) async fn archive_active_conversation(
-    state: ServiceContext,
+    state: Arc<AppState>,
 ) -> crate::error::AppResult<crate::db::conversations::ConversationCatalog> {
     let (auto_title, auto_summary) = {
         let config = state.config.config.read().expect("config lock");

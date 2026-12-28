@@ -30,6 +30,7 @@ test("conversation sidebar shows transitional progressive blur fades on scrollab
         import { initReactI18next } from 'react-i18next';
         import en from './src/i18n/locales/en-US.json';
         import { ConversationSidebar } from './src/conversations/ConversationSidebar';
+        import { publishConversationCatalog } from './src/conversations/conversation-store';
         import './src/styles.css';
         import './src/styles/app-shell.css';
 
@@ -68,12 +69,16 @@ test("conversation sidebar shows transitional progressive blur fades on scrollab
         const nextFrames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
         const selected = [];
+        const publishItems = (count) => {
+          publishConversationCatalog({
+            activeConversationId: 'conv-0',
+            conversations: makeConversations(count),
+          });
+        };
         function Harness({ initialCount }) {
           const [open, setOpen] = useState(true);
-          const [count, setCount] = useState(initialCount);
-          const items = makeConversations(count);
           window.__setSidebarOpen = (next) => flushSync(() => setOpen(next));
-          window.__setConversationCount = (next) => flushSync(() => setCount(next));
+          window.__setConversationCount = (next) => flushSync(() => publishItems(next));
           return (
             <div
               className={\`app-shell live-shell \${open ? 'sidebar-open' : 'sidebar-collapsed'}\`}
@@ -82,7 +87,6 @@ test("conversation sidebar shows transitional progressive blur fades on scrollab
               <div className="app-body">
                 <ConversationSidebar
                   open={open}
-                  conversations={items}
                   activeId="conv-0"
                   selectedId="conv-0"
                   width={268}
@@ -104,6 +108,7 @@ test("conversation sidebar shows transitional progressive blur fades on scrollab
           );
         }
 
+        publishItems(2);
         const root = createRoot(document.getElementById('root'));
         flushSync(() => root.render(<Harness initialCount={2} />));
         await nextFrames();

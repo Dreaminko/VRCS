@@ -80,7 +80,7 @@ export function OnboardingEntry({
               <OnboardingWizard
                 initialStep={onboarding.step}
                 settings={settings.value}
-                health={liveHealth ?? runtime.health}
+                health={liveHealth}
                 devices={settings.devices.items}
                 devicesReady={settings.devices.ready}
                 devicesError={settings.devices.error}

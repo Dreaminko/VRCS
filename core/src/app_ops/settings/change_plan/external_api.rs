@@ -1,7 +1,7 @@
 use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult};
 use crate::config::{AppConfig, ExternalApiConfig};
 use crate::credentials;
-use crate::runtime::SettingsContext;
+use crate::runtime::AppState;
 
 pub(super) struct ExternalApiChange {
     reload: bool,
@@ -18,7 +18,7 @@ impl ExternalApiChange {
 
     pub(super) async fn apply(
         &mut self,
-        state: &SettingsContext,
+        state: &AppState,
         candidate: &AppConfig,
     ) -> AppOpResult<()> {
         if !self.reload {
@@ -40,7 +40,7 @@ impl ExternalApiChange {
 
     pub(super) async fn rollback(
         &mut self,
-        state: &SettingsContext,
+        state: &AppState,
         previous: &AppConfig,
     ) -> Result<(), String> {
         if !self.applied {
@@ -75,7 +75,7 @@ async fn read_external_api_token(config: &ExternalApiConfig) -> AppOpResult<Opti
 }
 
 pub(super) async fn reload_external_api_runtime(
-    state: &SettingsContext,
+    state: &AppState,
     config: &ExternalApiConfig,
     token: Option<String>,
 ) -> Result<(), String> {

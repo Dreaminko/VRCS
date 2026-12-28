@@ -1,14 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronUp, Settings2, SlidersHorizontal } from "lucide-react";
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { DesktopPreferences } from "../../shell/desktop-preferences";
 import { localeCatalog } from "../../i18n/catalog";
 import {
-  currentReducedMotionPreference,
-  subscribeReducedMotionPreference,
   updateReducedMotionPreference,
+  useReducedMotionPreference,
 } from "../../shared/app-motion";
 import {
   INTERFACE_SCALE_MAX,
@@ -81,7 +80,7 @@ export function SystemSettingsSection({
   const { core, desktop } = usePlatformCapabilities();
   const [compactLockShortcut, setCompactLockShortcut] = useState(readCompactLockShortcut);
   const [compactLockSaveFailed, setCompactLockSaveFailed] = useState(false);
-  const reducedMotion = useSyncExternalStore(subscribeReducedMotionPreference, currentReducedMotionPreference);
+  const reducedMotion = useReducedMotionPreference();
   const [interfaceScaleText, setInterfaceScaleText] = useState(() => String(interfaceScale));
   const [playerIdText, setPlayerIdText] = useState(() => draft.vrchat_player_id ?? "");
   const playerIdInputId = useId();

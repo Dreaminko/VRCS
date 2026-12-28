@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -13,7 +15,7 @@ use crate::providers::{
 };
 
 use super::cloud::{ensure_asr_profile_ready, profile_api_key, profile_not_found};
-use super::{ApiResult, ServiceContext, api_error};
+use super::{ApiResult, AppState, api_error};
 
 mod target;
 use target::TestTarget;
@@ -36,7 +38,7 @@ struct DiagnosticCheck {
 }
 
 pub(super) async fn credential_test(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(profile_id): Path<String>,
     Query(query): Query<TestProfileQuery>,
 ) -> ApiResult<Json<Value>> {
@@ -212,7 +214,7 @@ async fn test_recognition_service(
 }
 
 async fn test_text_generation(
-    state: &ServiceContext,
+    state: &Arc<AppState>,
     profile: &ApiProfile,
     service: &ProviderServiceDefinition,
     model: &str,
@@ -251,7 +253,7 @@ async fn test_text_generation(
 }
 
 async fn test_translation(
-    state: &ServiceContext,
+    state: &Arc<AppState>,
     profile: &ApiProfile,
     service: &ProviderServiceDefinition,
     config: &crate::config::AppConfig,
@@ -301,7 +303,7 @@ async fn test_translation(
 }
 
 async fn compatible_diagnostic(
-    state: &ServiceContext,
+    state: &Arc<AppState>,
     profile: &ApiProfile,
     target: TestTarget<'_>,
 ) -> ApiResult<Json<Value>> {
@@ -422,7 +424,7 @@ async fn compatible_diagnostic(
 }
 
 async fn discover_model(
-    state: &ServiceContext,
+    state: &Arc<AppState>,
     profile: &ApiProfile,
     service: &ProviderServiceDefinition,
     capability: &str,

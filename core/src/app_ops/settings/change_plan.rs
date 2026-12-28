@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult};
 use crate::config::AppConfig;
-use crate::runtime::SettingsContext;
+use crate::runtime::AppState;
 
 mod capture;
 mod external_api;
@@ -51,7 +53,7 @@ pub(crate) struct SettingsChangePlan {
 
 impl SettingsChangePlan {
     pub(crate) async fn prepare_update(
-        state: &SettingsContext,
+        state: &Arc<AppState>,
         mut candidate: AppConfig,
         has_current_revision: bool,
     ) -> AppOpResult<Box<Self>> {
@@ -76,7 +78,7 @@ impl SettingsChangePlan {
     }
 
     pub(crate) async fn prepare(
-        state: &SettingsContext,
+        state: &Arc<AppState>,
         candidate: AppConfig,
     ) -> AppOpResult<Box<Self>> {
         let current = state.config.config.read().expect("config lock").clone();
@@ -84,7 +86,7 @@ impl SettingsChangePlan {
     }
 
     pub(crate) async fn prepare_profile_update(
-        state: &SettingsContext,
+        state: &Arc<AppState>,
         candidate: AppConfig,
         profile: &crate::config::ApiProfile,
         api_key: &str,
@@ -126,7 +128,7 @@ impl SettingsChangePlan {
     }
 
     async fn build(
-        state: &SettingsContext,
+        state: &Arc<AppState>,
         mut candidate: AppConfig,
         current: AppConfig,
         credential_profile: Option<&str>,
@@ -202,7 +204,7 @@ impl SettingsChangePlan {
 
     pub(crate) async fn apply(
         mut self: Box<Self>,
-        state: &SettingsContext,
+        state: &Arc<AppState>,
     ) -> AppOpResult<SettingsCommitResult> {
         self.capture.stop(state).await;
 
@@ -298,7 +300,7 @@ impl SettingsChangePlan {
         })
     }
 
-    async fn rollback_or(&mut self, state: &SettingsContext, error: AppOpError) -> AppOpError {
+    async fn rollback_or(&mut self, state: &Arc<AppState>, error: AppOpError) -> AppOpError {
         let detail = error.detail.clone();
         match Box::pin(self.rollback(state)).await {
             Ok(()) => error,
@@ -306,7 +308,7 @@ impl SettingsChangePlan {
         }
     }
 
-    async fn rollback(&mut self, state: &SettingsContext) -> Result<(), String> {
+    async fn rollback(&mut self, state: &Arc<AppState>) -> Result<(), String> {
         let mut errors = Vec::new();
         self.capture.stop_for_rollback(state).await;
         if let Err(error) = self
@@ -373,7 +375,7 @@ impl SettingsChangePlan {
 }
 
 pub(crate) async fn reload_external_api_runtime(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     config: &crate::config::ExternalApiConfig,
     token: Option<String>,
 ) -> Result<(), String> {
@@ -381,7 +383,7 @@ pub(crate) async fn reload_external_api_runtime(
 }
 
 pub(crate) async fn reload_mcp_runtime(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     config: &crate::config::McpConfig,
     token: Option<String>,
 ) -> Result<(), String> {
@@ -389,7 +391,7 @@ pub(crate) async fn reload_mcp_runtime(
 }
 
 pub(crate) async fn reload_lan_server_runtime(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     config: &crate::config::LanServerConfig,
     token: Option<String>,
 ) -> Result<(), String> {
@@ -547,7 +549,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let state = crate::runtime::SettingsContext::from_app(&handle.state);
+        let state = Arc::clone(&handle.state);
         let original = state.config.config.read().unwrap().clone();
         let override_session = ActiveLanguageSession::Override {
             snapshot: LanguageRuntimeConfig {

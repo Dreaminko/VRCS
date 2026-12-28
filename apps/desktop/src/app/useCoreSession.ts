@@ -16,8 +16,10 @@ import {
 import { isCurrentSettingsRevision, resetSettingsRevision } from "../settings/api";
 import { registerCoreResetCallback } from "../core-client/startup-api";
 import { useCoreRuntime } from "../core-client/useCoreRuntime";
+import { useHealthSelector } from "../core-client/health-store";
 import { useRuntimeErrors } from "../core-client/useRuntimeErrors";
 import { usePlayerAudioStart } from "../capture/usePlayerAudioStart";
+import { shallowEqual } from "../shared/external-store";
 
 registerCoreResetCallback(resetSettingsRevision);
 registerCoreResetCallback(resetSubtitleStore);
@@ -90,15 +92,18 @@ export function useCoreSession(resourcesActive: boolean) {
   }, [settings.value?.asr, settings.value?.ruby]);
 
   const connection = runtime.startupFailed ? "disconnected" as const : subtitles.connection;
+  const healthVrchatMuteStatus = useHealthSelector(
+    (health) => health?.vrchat_mute_sync ?? null,
+    shallowEqual,
+  );
   const vrchatMuteStatus = subtitles.vrchatMuteStatus
-    ?? runtime.health.value?.vrchat_mute_sync
+    ?? healthVrchatMuteStatus
     ?? null;
 
   const runtimeValue = useMemo(() => ({
     connection,
     ready: runtime.ready,
     startupFailed: runtime.startupFailed,
-    health: runtime.health.value,
     capabilities: runtime.capabilities,
     vrchatMuteStatus,
     error: errors.error,
@@ -121,7 +126,6 @@ export function useCoreSession(resourcesActive: boolean) {
     errors.reportError,
     errors.suppressErrorForSession,
     runtime.capabilities,
-    runtime.health.value,
     runtime.ready,
     runtime.retry,
     runtime.startupFailed,

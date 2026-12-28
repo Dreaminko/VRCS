@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use crate::app_ops::health::health_snapshot;
-use crate::runtime::{AppState, HealthContext};
+use crate::runtime::AppState;
 
 use super::super::settings_patch::McpToolError;
 use super::{PermissionGroup, ToolSpec, empty_schema};
@@ -50,12 +50,7 @@ pub(super) async fn call(
 ) -> Result<Value, McpToolError> {
     match name {
         "vrcs_get_status" => {
-            let health_ctx = HealthContext {
-                config: Arc::clone(&state.config),
-                capture: Arc::clone(&state.capture),
-                integrations: Arc::clone(&state.integrations),
-            };
-            let mut snapshot = health_snapshot(&health_ctx).await;
+            let mut snapshot = health_snapshot(state).await;
             let features = state
                 .config
                 .config

@@ -1,10 +1,10 @@
 use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult};
 use crate::config::AppConfig;
-use crate::runtime::SettingsContext;
+use crate::runtime::AppState;
 use crate::{audio, credentials};
 
 pub(super) async fn validate_candidate(
-    state: &SettingsContext,
+    state: &AppState,
     candidate: &mut AppConfig,
     current: &AppConfig,
 ) -> AppOpResult<()> {

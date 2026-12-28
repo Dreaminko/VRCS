@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 mod bindings;
 mod catalog;
 mod lifecycle;
@@ -15,7 +17,7 @@ use crate::providers::{
     CAPABILITY_TEXT_TRANSLATION,
 };
 
-use super::{ApiResult, SettingsContext, api_error};
+use super::{ApiResult, AppState, api_error};
 use bindings::{
     apply_profile_compatibility_fallbacks, clear_model_bindings,
     credential_reconfirmation_required, disable_cloud_recognition, disable_title_profile,
@@ -126,12 +128,12 @@ pub(super) async fn provider_list() -> Json<Value> {
     Json(json!({ "providers": providers }))
 }
 
-pub(super) async fn profile_list(State(state): State<SettingsContext>) -> ApiResult<Json<Value>> {
+pub(super) async fn profile_list(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
     profile_list_response(&state).await
 }
 
 pub(super) async fn profile_create(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<CreateProfileInput>,
 ) -> ApiResult<Json<Value>> {
     credentials::finish_mutation(async move {
@@ -216,7 +218,7 @@ pub(super) async fn profile_create(
 }
 
 pub(super) async fn profile_update(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Path(profile_id): Path<String>,
     Query(query): Query<ProfileMutationQuery>,
     Json(input): Json<UpdateProfileInput>,
@@ -344,7 +346,7 @@ pub(super) async fn profile_update(
 }
 
 pub(super) async fn profile_delete(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Path(profile_id): Path<String>,
     Query(query): Query<ProfileMutationQuery>,
 ) -> ApiResult<Json<Value>> {
@@ -425,7 +427,7 @@ pub(super) async fn profile_delete(
 }
 
 pub(super) async fn credential_write(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Path(profile_id): Path<String>,
     Json(input): Json<CredentialInput>,
 ) -> ApiResult<Json<Value>> {
@@ -473,7 +475,7 @@ pub(super) async fn credential_write(
 }
 
 pub(super) async fn credential_delete(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Path(profile_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     credentials::finish_mutation(async move {
@@ -518,7 +520,7 @@ pub(super) async fn credential_delete(
 }
 
 pub(super) async fn profile_activate(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<ActiveProfileInput>,
 ) -> ApiResult<Json<Value>> {
     credentials::finish_mutation(async move {
@@ -590,7 +592,7 @@ pub(super) async fn profile_activate(
 }
 
 pub(super) async fn profile_models(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Path(profile_id): Path<String>,
     Query(query): Query<ModelCatalogQuery>,
 ) -> ApiResult<Json<Value>> {
@@ -615,7 +617,7 @@ pub(super) async fn profile_models(
 }
 
 pub(super) async fn profile_service_models(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Path((profile_id, service_id)): Path<(String, String)>,
     Query(query): Query<ModelCatalogQuery>,
 ) -> ApiResult<Json<Value>> {

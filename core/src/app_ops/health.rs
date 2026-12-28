@@ -1,8 +1,8 @@
 use serde_json::{Value, json};
 
-use crate::runtime::{CORE_VERSION, HealthContext};
+use crate::runtime::{AppState, CORE_VERSION};
 
-pub(crate) async fn health_snapshot(state: &HealthContext) -> Value {
+pub(crate) async fn health_snapshot(state: &AppState) -> Value {
     let (config_schema, microphone_enabled, managed_qwen) = {
         let config = state.config.config.read().expect("config lock");
         (

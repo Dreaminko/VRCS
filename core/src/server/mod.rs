@@ -25,7 +25,6 @@ mod provider_diagnostics;
 mod qwen_models;
 mod routes;
 mod ruby;
-mod runtime;
 pub(crate) mod search;
 mod settings;
 mod sse;
@@ -49,10 +48,7 @@ use tower_http::cors::CorsLayer;
 use crate::db::db_call;
 use crate::error::AppError;
 
-pub(crate) use crate::runtime::{
-    AppState, CaptureContext, ContentState, HealthContext, IntegrationState, ModelContext,
-    OutputContext, RealtimeContext, ServiceContext, SettingsContext, revision_token_for,
-};
+pub(crate) use crate::runtime::{AppState, revision_token_for};
 
 const CONFIG_REVISION_HEADER: &str = "x-vrcs-config-revision";
 const ALLOWED_ORIGINS: [&str; 4] = [
@@ -177,7 +173,7 @@ fn token_eq(a: &str, b: &str) -> bool {
 }
 
 async fn authenticate(
-    State(state): State<IntegrationState>,
+    State(state): State<Arc<AppState>>,
     request: Request<axum::body::Body>,
     next: Next,
 ) -> Response {
@@ -188,7 +184,7 @@ async fn authenticate(
             .get(header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
             .unwrap_or("");
-        if !token_eq(supplied, &state.bearer_token) {
+        if !token_eq(supplied, &state.integrations.bearer_token) {
             return api_error(
                 StatusCode::UNAUTHORIZED,
                 "auth.unauthorized",
@@ -318,12 +314,6 @@ mod tests {
         .await
         .unwrap();
 
-        let health_ctx = super::HealthContext {
-            config: Arc::clone(&handle.state.config),
-            capture: Arc::clone(&handle.state.capture),
-            integrations: Arc::clone(&handle.state.integrations),
-        };
-
         // 1. Trigger a delayed speaker pipeline startup (blocked in spawn_blocking audio init).
         let (start_entered_tx, start_entered_rx) = tokio::sync::oneshot::channel();
         let (start_release_tx, start_release_rx) = std::sync::mpsc::channel();
@@ -445,7 +435,7 @@ mod tests {
         // Poll health_snapshot repeatedly while all four components are blocked.
         for _ in 0..5 {
             let poll_started = Instant::now();
-            let snapshot = crate::app_ops::health::health_snapshot(&health_ctx).await;
+            let snapshot = crate::app_ops::health::health_snapshot(&handle.state).await;
             let elapsed = poll_started.elapsed();
             assert!(
                 elapsed < Duration::from_millis(100),

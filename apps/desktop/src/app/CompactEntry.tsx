@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type TransitionEvent } from "react";
 import { ChatboxComposer } from "../chatbox/ChatboxComposer";
+import { useHealthSelector } from "../core-client/health-store";
+import { shallowEqual } from "../shared/external-store";
 import { isUnitextEffectivelyEnabled } from "../settings/feature-availability";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { CompactView } from "../shell/CompactView";
@@ -56,6 +58,13 @@ export function CompactEntry({
   providers: AppWorkspace["providers"];
 }) {
   const { selectionPanelOpen, overlayOpen, resizeCompactWindow } = compact;
+  const { captureRequested, networkCaptureRequested } = useHealthSelector(
+    (health) => ({
+      captureRequested: health?.capture_requested ?? false,
+      networkCaptureRequested: health?.network_capture_requested ?? false,
+    }),
+    shallowEqual,
+  );
   const subtitleHistory = useSubtitleItems();
   const compactSubtitles = useMemo(
     () => subtitlesForCompactView(subtitleHistory, selection.target?.context),
@@ -433,13 +442,13 @@ export function CompactEntry({
         subtitleHistory={subtitleHistory}
         playerName={settings.value?.vrchat_player_id?.trim() || undefined}
         selectionTarget={selection.target}
-        running={runtime.health?.capture_requested ?? false}
+        running={captureRequested}
         vrchatMuted={runtime.vrchatMuteStatus?.muted === true}
-        captureDisabled={!runtime.ready || capture.pending || (!runtime.health?.capture_requested && !capture.available)}
+        captureDisabled={!runtime.ready || capture.pending || (!captureRequested && !capture.available)}
         captureReason={capture.unavailableReason}
         networkCaptureVisible={capture.networkCaptureVisible}
-        networkCaptureRunning={runtime.health?.network_capture_requested ?? false}
-        networkCaptureDisabled={!runtime.ready || capture.networkPending || (!runtime.health?.network_capture_requested && !capture.networkAvailable)}
+        networkCaptureRunning={networkCaptureRequested}
+        networkCaptureDisabled={!runtime.ready || capture.networkPending || (!networkCaptureRequested && !capture.networkAvailable)}
         onNetworkCapture={() => void capture.toggleNetworkCapture()}
         chatboxOpen={chatboxVisible}
         chatboxDisabled={!runtime.ready || overlayOpen}

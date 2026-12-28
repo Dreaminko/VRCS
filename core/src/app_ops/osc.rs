@@ -1,4 +1,4 @@
-use crate::runtime::IntegrationState;
+use crate::runtime::AppState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct UnitextError {
@@ -17,6 +17,10 @@ impl UnitextError {
     }
 }
 
-pub(crate) fn clear_unitext(state: &IntegrationState) -> Result<(), UnitextError> {
-    state.unitext.clear().map_err(UnitextError::from_code)
+pub(crate) fn clear_unitext(state: &AppState) -> Result<(), UnitextError> {
+    state
+        .integrations
+        .unitext
+        .clear()
+        .map_err(UnitextError::from_code)
 }

@@ -18,6 +18,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { sameLanguageSession, useHealthSelector } from "../../core-client/health-store";
 import type { Health } from "../../core-client/types";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import {
@@ -64,7 +65,7 @@ export function AutomationWorkspace({
   active: boolean;
   presets: LanguagePreset[];
   glossarySources?: GlossarySource[];
-  health: Health | null;
+  health?: Health | null;
   vrOverlayEnabled?: boolean;
   wristMenuItems?: readonly VrOverlayWristMenuItemId[];
   onUpdateWristMenuItems?: (items: VrOverlayWristMenuItemId[]) => Promise<void>;
@@ -72,6 +73,22 @@ export function AutomationWorkspace({
 }) {
   const { t } = useTranslation();
   const ws = useAutomationWorkspace(active);
+  const liveHealth = useHealthSelector(
+    (current) => (health === undefined ? {
+      worldName: current?.room_context?.world_name,
+      muted: current?.vrchat_mute_sync?.muted,
+      languageSession: current?.language_session,
+    } : null),
+    (previous, next) => {
+      if (previous === next) return true;
+      if (!previous || !next) return false;
+      return (
+        previous.worldName === next.worldName
+        && previous.muted === next.muted
+        && sameLanguageSession(previous.languageSession, next.languageSession)
+      );
+    },
+  );
   const { showUndoToast } = useUndoToast();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -246,10 +263,12 @@ export function AutomationWorkspace({
     );
   }
 
-  const worldName = health?.room_context?.world_name ?? ws.context?.world_name;
+  const worldName = (health !== undefined ? health?.room_context?.world_name : liveHealth?.worldName)
+    ?? ws.context?.world_name;
   const worldRegion = ws.context?.world_region;
-  const muted = health?.vrchat_mute_sync?.muted ?? ws.context?.muted;
-  const session = health?.language_session;
+  const muted = (health !== undefined ? health?.vrchat_mute_sync?.muted : liveHealth?.muted)
+    ?? ws.context?.muted;
+  const session = health !== undefined ? health?.language_session : liveHealth?.languageSession;
   const sessionLabel = !session || session.kind === "global"
     ? t("automation.context.sessionGlobal")
     : session.kind === "preset"

@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use crate::app_ops::{AppOpResult, capture};
 use crate::config::AppConfig;
-use crate::runtime::SettingsContext;
+use crate::runtime::AppState;
 
 #[derive(Clone, Copy)]
 pub(super) struct CaptureChange {
@@ -14,16 +14,12 @@ pub(super) struct CaptureChange {
 }
 
 impl CaptureChange {
-    pub(super) fn include_credential_change(&mut self, state: &SettingsContext) {
+    pub(super) fn include_credential_change(&mut self, state: &AppState) {
         self.plan = capture::CaptureReloadPlan::all();
         self.reload = state.capture.capture_requested.load(Ordering::SeqCst);
     }
 
-    pub(super) fn between(
-        state: &SettingsContext,
-        current: &AppConfig,
-        candidate: &AppConfig,
-    ) -> Self {
+    pub(super) fn between(state: &AppState, current: &AppConfig, candidate: &AppConfig) -> Self {
         let capture_requested = state.capture.capture_requested.load(Ordering::SeqCst);
         let network_requested = state
             .capture
@@ -63,18 +59,14 @@ impl CaptureChange {
         }
     }
 
-    pub(super) async fn prepare(
-        &self,
-        state: &SettingsContext,
-        candidate: &AppConfig,
-    ) -> AppOpResult<()> {
+    pub(super) async fn prepare(&self, state: &AppState, candidate: &AppConfig) -> AppOpResult<()> {
         if self.reload && self.resume && self.plan.audio_changed() {
             capture::validate_capture_config(state, candidate).await?;
         }
         Ok(())
     }
 
-    pub(super) async fn stop(&self, state: &SettingsContext) {
+    pub(super) async fn stop(&self, state: &AppState) {
         if self.reload {
             capture::stop_pipelines(state, self.plan).await;
         } else if self.stop_network || self.standby_network_restart {
@@ -88,7 +80,7 @@ impl CaptureChange {
         }
     }
 
-    pub(super) async fn stop_for_rollback(&self, state: &SettingsContext) {
+    pub(super) async fn stop_for_rollback(&self, state: &AppState) {
         if self.reload {
             capture::stop_pipelines(state, self.plan).await;
         } else if self.stop_network || self.standby_network_restart {
@@ -98,7 +90,7 @@ impl CaptureChange {
 
     pub(super) async fn start_candidate(
         &self,
-        state: &SettingsContext,
+        state: &AppState,
         candidate: &AppConfig,
     ) -> AppOpResult<()> {
         if self.reload {
@@ -119,7 +111,7 @@ impl CaptureChange {
 
     pub(super) async fn restore(
         &self,
-        state: &SettingsContext,
+        state: &AppState,
         previous: &AppConfig,
     ) -> Result<(), String> {
         if self.stop_network {
