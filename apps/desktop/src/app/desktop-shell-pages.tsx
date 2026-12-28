@@ -2,8 +2,6 @@ import { lazy, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { LoaderCircle } from "lucide-react";
 
-import { useHealthSelector } from "../core-client/health-store";
-import type { Health } from "../core-client/types";
 import { useConversationSummaries } from "../conversations/conversation-store";
 import { MAX_SUBTITLE_HISTORY_ITEMS } from "../subtitles/subtitle-stream";
 import { useSubtitleItems, useTranslatingSubtitleIds } from "../subtitles/subtitle-store";
@@ -60,26 +58,9 @@ export function preloadPage(page: Page) {
   if (page === "settings") void loadSettingsPanel().catch(() => undefined);
 }
 
-export function settingsHealthKey(health: Health | null): string | null {
-  if (!health) return null;
-  return JSON.stringify({
-    ...health,
-    network_players: undefined,
-    player_audio: health.player_audio ? { ...health.player_audio, players: undefined } : undefined,
-    network_capture: health.network_capture ? { ...health.network_capture, players: undefined } : undefined,
-  });
-}
-
-export function isSettingsHealthEqual(previous: Health | null, next: Health | null): boolean {
-  return settingsHealthKey(previous) === settingsHealthKey(next);
-}
-
 const EMPTY_SUBTITLES: Subtitle[] = [];
 
-export function LiveSettingsPanel(props: ComponentProps<typeof SettingsPanel>) {
-  const liveHealth = useHealthSelector((health) => health, isSettingsHealthEqual);
-  return <SettingsPanel {...props} health={liveHealth ?? props.health} />;
-}
+export const LiveSettingsPanel = SettingsPanel;
 
 export function LiveLearningWorkspace({
   openedConversationId,

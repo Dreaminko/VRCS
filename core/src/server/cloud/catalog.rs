@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -9,7 +11,7 @@ use crate::providers::{
     ServiceAdapter,
 };
 
-use super::super::{ApiResult, SettingsContext, api_error};
+use super::super::{ApiResult, AppState, api_error};
 use super::bindings::{
     config_uses_managed_llama, profile_usages_resolved, uses_global_translation_profile,
 };
@@ -314,7 +316,7 @@ where
     profiles
 }
 
-pub(super) async fn profile_list_response(state: &SettingsContext) -> ApiResult<Json<Value>> {
+pub(super) async fn profile_list_response(state: &Arc<AppState>) -> ApiResult<Json<Value>> {
     let mut config = state.config.config.read().expect("config lock").clone();
     config.resolve_model_assignments();
     let include_managed_llama =
@@ -329,7 +331,7 @@ pub(super) async fn profile_list_response(state: &SettingsContext) -> ApiResult<
 }
 
 pub(super) async fn service_models(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     profile: &ApiProfile,
     service: &ProviderServiceDefinition,
     query: ModelCatalogQuery,
@@ -394,7 +396,7 @@ pub(super) async fn service_models(
 }
 
 async fn fetch_service_models(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     profile: &ApiProfile,
     service: &ProviderServiceDefinition,
     api_key: &str,

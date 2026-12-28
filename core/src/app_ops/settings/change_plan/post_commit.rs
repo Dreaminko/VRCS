@@ -6,7 +6,7 @@ use crate::config::AppConfig;
 use crate::conversation_catalog::publish_latest_catalog;
 use crate::credentials;
 use crate::db::db_call;
-use crate::runtime::SettingsContext;
+use crate::runtime::AppState;
 
 pub(super) struct PostCommitUpdates {
     storage_quota_changed: bool,
@@ -33,7 +33,7 @@ impl PostCommitUpdates {
 
     pub(super) async fn apply(
         &self,
-        state: &SettingsContext,
+        state: &AppState,
         candidate: &AppConfig,
         effective_candidate: &AppConfig,
     ) {
@@ -142,7 +142,7 @@ impl PostCommitUpdates {
     }
 }
 
-async fn apply_storage_quota(state: &SettingsContext, max_bytes: u64) {
+async fn apply_storage_quota(state: &AppState, max_bytes: u64) {
     let conversation_catalog = state.content.conversation_catalog_tx.clone();
     let write_db = Arc::clone(&state.content.db);
     if let Err(error) = db_call(Arc::clone(&write_db), move |db| {
@@ -166,7 +166,7 @@ async fn apply_storage_quota(state: &SettingsContext, max_bytes: u64) {
     }
 }
 
-fn refresh_glossaries(state: &SettingsContext, glossary_refresh_ids: Vec<String>) {
+fn refresh_glossaries(state: &AppState, glossary_refresh_ids: Vec<String>) {
     if glossary_refresh_ids.is_empty() {
         return;
     }

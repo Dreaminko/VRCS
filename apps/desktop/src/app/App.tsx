@@ -13,6 +13,8 @@ import type { SettingsCategory } from "../settings/settings-types";
 import { PlayerAudioStartDialog } from "../capture/PlayerAudioStartDialog";
 import { MemoryCompressionDialog } from "../capture/MemoryCompressionControls";
 import { PlatformCapabilitiesContext } from "../core-client/capabilities";
+import { samePlayerAudioSummary, useHealthSelector } from "../core-client/health-store";
+import { shallowEqual } from "../shared/external-store";
 import { createLazyModuleLoader } from "../shared/lazy-module";
 import { SectionErrorBoundary } from "../shared/ui/AppErrorBoundary";
 import { UndoToastProvider } from "../shared/ui/UndoToast";
@@ -63,16 +65,33 @@ function App() {
   const networkAvailable = workspace.runtime.ready && workspace.onboarding.status === "complete"
     && controllerInputSupported
     && workspace.capture.networkCaptureVisible;
-  const dashboardPlayerAudio = workspace.runtime.health?.network_capture ?? workspace.runtime.health?.player_audio;
-  const dashboardCaptureRunning = workspace.runtime.health?.capture_requested ?? false;
+  const vrBridgeHealth = useHealthSelector(
+    (health) => ({
+      captureRequested: health?.capture_requested,
+      captureRunning: health?.capture_running ?? false,
+      networkCaptureRequested: health?.network_capture_requested,
+      networkCaptureRunning: health?.network_capture_running ?? false,
+      playerAudio: health?.network_capture ?? health?.player_audio,
+      chatbox: health?.vrchat_chatbox,
+    }),
+    (previous, next) =>
+      previous.captureRequested === next.captureRequested
+      && previous.captureRunning === next.captureRunning
+      && previous.networkCaptureRequested === next.networkCaptureRequested
+      && previous.networkCaptureRunning === next.networkCaptureRunning
+      && samePlayerAudioSummary(previous.playerAudio, next.playerAudio)
+      && shallowEqual(previous.chatbox, next.chatbox),
+  );
+  const dashboardPlayerAudio = vrBridgeHealth.playerAudio;
+  const dashboardCaptureRunning = vrBridgeHealth.captureRequested ?? false;
   const dashboardCaptureAvailable = workspace.runtime.ready
     && !workspace.capture.pending
     && workspace.onboarding.status === "complete"
     && controllerInputSupported;
-  const dashboardNetworkRunning = workspace.runtime.health?.network_capture_requested ?? false;
+  const dashboardNetworkRunning = vrBridgeHealth.networkCaptureRequested ?? false;
   const dashboardNetworkAvailable = networkAvailable
     && !workspace.capture.networkPending
-    && (Boolean(workspace.runtime.health?.network_capture_requested) || workspace.capture.networkAvailable);
+    && (Boolean(vrBridgeHealth.networkCaptureRequested) || workspace.capture.networkAvailable);
   const dashboardCapture = useMemo(() => ({
     playerAudio: dashboardPlayerAudio,
     running: dashboardCaptureRunning,
@@ -122,20 +141,20 @@ function App() {
                 available={workspace.runtime.ready && workspace.onboarding.status === "complete"
                   && workspace.runtime.capabilities.desktop?.vr.controller_input.supported === true}
                 sceneCapture={vrSceneCapture}
-                requested={workspace.runtime.health?.capture_requested}
+                requested={vrBridgeHealth.captureRequested}
                 getRequested={workspace.capture.getRunning}
-                running={workspace.runtime.health?.capture_running ?? false}
+                running={vrBridgeHealth.captureRunning}
                 busy={workspace.capture.pending}
                 setCaptureRunning={workspace.capture.setCaptureRunning}
                 networkVisible={workspace.capture.networkCaptureVisible}
-                networkRequested={workspace.runtime.health?.network_capture_requested}
+                networkRequested={vrBridgeHealth.networkCaptureRequested}
                 getNetworkRequested={workspace.capture.getNetworkRunning}
-                networkRunning={workspace.runtime.health?.network_capture_running ?? false}
+                networkRunning={vrBridgeHealth.networkCaptureRunning}
                 networkBusy={workspace.capture.networkPending}
                 setNetworkCaptureRunning={workspace.capture.setNetworkCaptureRunning}
                 playerAudioStart={workspace.capture.playerAudioStart}
-                playerAudioStatus={workspace.runtime.health?.network_capture ?? workspace.runtime.health?.player_audio}
-                chatboxStatus={workspace.runtime.health?.vrchat_chatbox}
+                playerAudioStatus={vrBridgeHealth.playerAudio}
+                chatboxStatus={vrBridgeHealth.chatbox}
                 onEpochChange={setControlEpoch}
               />
               <VrDashboardBridgeHost

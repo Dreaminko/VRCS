@@ -7,10 +7,11 @@ use serde_json::{Value, json};
 
 use crate::conversation_catalog::publish_latest_catalog;
 
-use super::{ApiResult, ContentState, api_error, db_call};
+use super::{ApiResult, AppState, api_error, db_call};
 
-pub(super) async fn database_stats(State(state): State<ContentState>) -> ApiResult<Json<Value>> {
+pub(super) async fn database_stats(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
     let stats = state
+        .content
         .db_read_call(|db| db.storage_stats())
         .await
         .map_err(|error| {
@@ -24,10 +25,10 @@ pub(super) async fn database_stats(State(state): State<ContentState>) -> ApiResu
 }
 
 pub(super) async fn clear_subtitle_history(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<Value>> {
-    let conversation_catalog = state.conversation_catalog_tx.clone();
-    let stats = db_call(Arc::clone(&state.db), move |db| {
+    let conversation_catalog = state.content.conversation_catalog_tx.clone();
+    let stats = db_call(Arc::clone(&state.content.db), move |db| {
         let stats = db.clear_subtitle_history()?;
         publish_latest_catalog(db, &conversation_catalog);
         Ok(stats)

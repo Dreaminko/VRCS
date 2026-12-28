@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -14,7 +16,7 @@ use tokio::sync::{broadcast, mpsc};
 use crate::domain_events::{SubtitleLifecycleEvent, UiStatusEvent};
 use crate::models::LiveTranscription;
 
-use super::{ALLOWED_ORIGINS, RealtimeContext, api_error, token_eq};
+use super::{ALLOWED_ORIGINS, AppState, api_error, token_eq};
 
 const WS_OUTBOUND_CAPACITY: usize = 256;
 const WS_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -42,7 +44,7 @@ struct SettingsUpdatedFrame {
 }
 
 pub(super) async fn ws_handler(
-    State(state): State<RealtimeContext>,
+    State(state): State<Arc<AppState>>,
     Query(params): Query<HashMap<String, String>>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
@@ -106,7 +108,7 @@ fn enqueue_text(
     }
 }
 
-pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
+pub(super) async fn handle_socket(state: Arc<AppState>, socket: WebSocket) {
     let mut lifecycle_receiver = state.content.subtitle_output.subscribe();
     let mut ui_status_receiver = state.integrations.domain_events.subscribe_ui_status();
     let mut live_receiver = state.capture.live_tx.subscribe();

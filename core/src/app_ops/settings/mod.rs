@@ -1,9 +1,11 @@
+use std::sync::Arc;
+
 use serde_json::Value;
 
 use crate::config::AppConfig;
 use crate::models::SettingsUpdate;
 use crate::providers;
-use crate::runtime::{SettingsContext, revision_token_for};
+use crate::runtime::{AppState, revision_token_for};
 
 use super::{AppOpError, AppOpErrorKind, AppOpResult};
 
@@ -50,7 +52,7 @@ pub(crate) fn config_from_update(update: SettingsUpdate) -> AppConfig {
 }
 
 pub(crate) async fn commit_candidate(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     candidate: AppConfig,
 ) -> AppOpResult<u64> {
     let _capture_control = state.capture.capture_control.lock().await;
@@ -60,7 +62,7 @@ pub(crate) async fn commit_candidate(
 }
 
 pub(crate) async fn commit_profile_candidate(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     candidate: AppConfig,
     profile: &crate::config::ApiProfile,
     api_key: &str,
@@ -75,7 +77,7 @@ pub(crate) async fn commit_profile_candidate(
 }
 
 pub(crate) async fn apply_settings_update(
-    state: SettingsContext,
+    state: Arc<AppState>,
     candidate: AppConfig,
     expected_revision: Option<String>,
 ) -> AppOpResult<SettingsCommitResult> {
@@ -107,11 +109,11 @@ pub(crate) async fn apply_settings_update(
 }
 
 pub(crate) async fn apply_validated_candidate_update(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     candidate: AppConfig,
     expected_revision: Option<String>,
 ) -> AppOpResult<(u64, AppConfig)> {
-    let state = state.clone();
+    let state = Arc::clone(state);
     crate::credentials::finish_mutation(async move {
         let state = &state;
         let _config_control = state.config.config_control.lock().await;
@@ -137,7 +139,7 @@ pub(crate) async fn apply_validated_candidate_update(
 }
 
 pub(crate) async fn dry_run_candidate_update(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     candidate: AppConfig,
     expected_revision: Option<String>,
 ) -> AppOpResult<u64> {

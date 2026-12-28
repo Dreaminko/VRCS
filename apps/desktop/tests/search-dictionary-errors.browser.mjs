@@ -164,6 +164,7 @@ test("GlobalSearch renders per-domain inline errors with targeted retry and hand
     import { initReactI18next } from 'react-i18next';
     import en from './src/i18n/locales/en-US.json';
     import { GlobalSearchPopover } from './src/search/GlobalSearchPopover';
+    import { publishConversationCatalog } from './src/conversations/conversation-store';
     import { initializeMotionPreference } from './src/shared/app-motion';
     import './src/styles.css';
     import './src/styles/app-shell.css';
@@ -255,6 +256,10 @@ test("GlobalSearch renders per-domain inline errors with targeted retry and hand
       }
     };
 
+    publishConversationCatalog({
+      activeConversationId: 'conv-1',
+      conversations: [{ id: 'conv-1', title: 'Daily Chat', startedAt: '2026-12-20T07:00:00.000Z', subtitleCount: 4 }],
+    });
     const root = createRoot(document.getElementById('root'));
     flushSync(() => {
       root.render(
@@ -263,7 +268,6 @@ test("GlobalSearch renders per-domain inline errors with targeted retry and hand
             enabled={true}
             coreReady={true}
             page="live"
-            conversations={[{ id: 'conv-1', title: 'Daily Chat', startedAt: '2026-12-20T07:00:00.000Z', subtitleCount: 4 }]}
             selectedConversationId="conv-1"
             learningAvailable={true}
             onSelectConversation={noop}
@@ -504,6 +508,7 @@ test("GlobalSearch allows dictionary lookup with active subtitle filters, retrie
     import { initReactI18next } from 'react-i18next';
     import en from './src/i18n/locales/en-US.json';
     import { GlobalSearchPopover } from './src/search/GlobalSearchPopover';
+    import { publishConversationCatalog } from './src/conversations/conversation-store';
     import { initializeMotionPreference } from './src/shared/app-motion';
     import './src/styles.css';
     import './src/styles/app-shell.css';
@@ -590,6 +595,10 @@ test("GlobalSearch allows dictionary lookup with active subtitle filters, retrie
     };
 
     const noop = () => {};
+    publishConversationCatalog({
+      activeConversationId: 'conv-1',
+      conversations: [{ id: 'conv-1', title: 'Daily Chat', startedAt: '2026-12-20T07:00:00.000Z', subtitleCount: 32 }],
+    });
     const root = createRoot(document.getElementById('root'));
     flushSync(() => {
       root.render(
@@ -598,7 +607,6 @@ test("GlobalSearch allows dictionary lookup with active subtitle filters, retrie
             enabled={true}
             coreReady={true}
             page="live"
-            conversations={[{ id: 'conv-1', title: 'Daily Chat', startedAt: '2026-12-20T07:00:00.000Z', subtitleCount: 32 }]}
             selectedConversationId="conv-1"
             learningAvailable={true}
             onSelectConversation={noop}

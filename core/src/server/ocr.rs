@@ -1,14 +1,16 @@
-use super::{ApiResult, ServiceContext, api_error};
+use std::sync::Arc;
+
+use super::{ApiResult, AppState, api_error};
 use axum::{Json, extract::State, http::StatusCode};
 use serde_json::Value;
 pub(super) async fn runtime_status(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
 ) -> Json<crate::ocr::OcrExecutionStatus> {
     Json(state.config.local_ocr.execution_status())
 }
 
 pub(super) async fn model_status(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<crate::ocr::ModelStatus>> {
     state
         .config
@@ -35,7 +37,7 @@ fn ocr_model_error(code: &'static str, error: String) -> (StatusCode, Json<Value
 }
 
 pub(super) async fn model_download(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<(StatusCode, Json<crate::ocr::ModelStatus>)> {
     state
         .config
@@ -46,7 +48,7 @@ pub(super) async fn model_download(
 }
 
 pub(super) async fn model_delete(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<crate::ocr::ModelStatus>> {
     state
         .config

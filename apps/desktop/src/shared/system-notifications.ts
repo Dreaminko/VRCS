@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
+import { createExternalStore, useStoreValue, type StoreListener } from "./external-store.ts";
 import type { AutomationExecutedEvent } from "./protocol/runtime.ts";
 
 export type SystemNotificationTone = "info" | "success" | "warning" | "error";
@@ -82,56 +83,57 @@ export function readSystemNotificationPreferences(): SystemNotificationPreferenc
   }
 }
 
-let cachedPreferences: SystemNotificationPreferences =
-  typeof window !== "undefined"
-    ? readSystemNotificationPreferences()
-    : { ...DEFAULT_SYSTEM_NOTIFICATION_PREFERENCES };
-
-const listeners = new Set<() => void>();
-
-function notifyListeners(): void {
-  for (const listener of listeners) listener();
-}
+let storageListening = false;
 
 function handleStorageEvent(event: StorageEvent): void {
   if (event.key !== null && event.key !== STORAGE_KEY) return;
-  const next = readSystemNotificationPreferences();
-  if (!preferencesEqual(cachedPreferences, next)) {
-    cachedPreferences = next;
-    notifyListeners();
-  }
+  preferencesStore.publish(readSystemNotificationPreferences());
 }
 
+const preferencesStore = createExternalStore<SystemNotificationPreferences>(
+  () => (typeof window !== "undefined"
+    ? readSystemNotificationPreferences()
+    : { ...DEFAULT_SYSTEM_NOTIFICATION_PREFERENCES }),
+  {
+    isEqual: preferencesEqual,
+    onSubscribersChange: (count) => {
+      if (typeof window === "undefined") return;
+      if (count > 0 && !storageListening) {
+        storageListening = true;
+        window.addEventListener("storage", handleStorageEvent);
+      } else if (count === 0 && storageListening) {
+        storageListening = false;
+        window.removeEventListener("storage", handleStorageEvent);
+      }
+    },
+  },
+);
+
 export function currentSystemNotificationPreferences(): SystemNotificationPreferences {
-  return cachedPreferences;
+  return preferencesStore.get();
 }
 
 export function updateSystemNotificationPreferences(
   patch: Partial<SystemNotificationPreferences>,
 ): SystemNotificationPreferences {
-  const next = normalizePreferences({ ...cachedPreferences, ...patch });
-  if (preferencesEqual(cachedPreferences, next)) return cachedPreferences;
-  cachedPreferences = next;
+  const current = preferencesStore.get();
+  const next = normalizePreferences({ ...current, ...patch });
+  if (preferencesEqual(current, next)) return current;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Keep the updated preference in memory when storage is unavailable.
   }
-  notifyListeners();
-  return cachedPreferences;
+  preferencesStore.publish(next);
+  return preferencesStore.get();
 }
 
-export function subscribeSystemNotificationPreferences(listener: () => void): () => void {
-  listeners.add(listener);
-  if (listeners.size === 1 && typeof window !== "undefined") {
-    window.addEventListener("storage", handleStorageEvent);
-  }
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0 && typeof window !== "undefined") {
-      window.removeEventListener("storage", handleStorageEvent);
-    }
-  };
+export function subscribeSystemNotificationPreferences(listener: StoreListener): () => void {
+  return preferencesStore.subscribe(listener);
+}
+
+export function useSystemNotificationPreferences(): SystemNotificationPreferences {
+  return useStoreValue(preferencesStore);
 }
 
 const defaultRuntime: SystemNotificationRuntime = {

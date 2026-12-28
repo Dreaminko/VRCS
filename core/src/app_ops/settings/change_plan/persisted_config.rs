@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::config::{AppConfig, save_config};
-use crate::runtime::SettingsContext;
+use crate::runtime::AppState;
 
 #[derive(Default)]
 pub(super) struct PersistedConfigChange {
@@ -11,7 +11,7 @@ pub(super) struct PersistedConfigChange {
 impl PersistedConfigChange {
     pub(super) async fn apply(
         &mut self,
-        state: &SettingsContext,
+        state: &AppState,
         candidate: &AppConfig,
     ) -> Result<(), String> {
         self.apply_to_path(&state.config.config_path, candidate)
@@ -20,7 +20,7 @@ impl PersistedConfigChange {
 
     pub(super) async fn rollback(
         &mut self,
-        state: &SettingsContext,
+        state: &AppState,
         previous: &AppConfig,
     ) -> Result<(), String> {
         self.rollback_to_path(&state.config.config_path, previous)

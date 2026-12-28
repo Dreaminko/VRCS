@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -9,7 +11,7 @@ use crate::learning::{
     PatchLearningItem,
 };
 
-use super::super::{ApiResult, ServiceContext, api_error};
+use super::super::{ApiResult, AppState, api_error};
 use super::helpers::{
     learning_db_call, learning_db_error, learning_db_read_call, learning_not_found,
     learning_validation_error, load_item, validate_id,
@@ -31,7 +33,7 @@ pub(in crate::server) struct LearningListQuery {
 }
 
 pub(in crate::server) async fn learning_items(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Query(query): Query<LearningListQuery>,
 ) -> ApiResult<Json<Vec<LearningItemSummary>>> {
     let limit = query.limit.unwrap_or(100);
@@ -78,7 +80,7 @@ pub(in crate::server) async fn learning_items(
 }
 
 pub(in crate::server) async fn learning_item_get(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<LearningItem>> {
     validate_id(id)?;
@@ -87,7 +89,7 @@ pub(in crate::server) async fn learning_item_get(
 }
 
 pub(in crate::server) async fn learning_capture_keys(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<Value>> {
     let keys = learning_db_read_call(&state, |db| db.learning_capture_keys())
         .await
@@ -96,7 +98,7 @@ pub(in crate::server) async fn learning_capture_keys(
 }
 
 pub(in crate::server) async fn learning_item_create(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<CreateLearningItem>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let item = learning_db_call(&state, move |db| db.create_learning_item(input))
@@ -106,7 +108,7 @@ pub(in crate::server) async fn learning_item_create(
 }
 
 pub(in crate::server) async fn learning_item_patch(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     Json(patch): Json<PatchLearningItem>,
 ) -> ApiResult<Json<Value>> {
@@ -119,7 +121,7 @@ pub(in crate::server) async fn learning_item_patch(
 }
 
 pub(in crate::server) async fn learning_item_archive(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Value>> {
     validate_id(id)?;
@@ -131,7 +133,7 @@ pub(in crate::server) async fn learning_item_archive(
 }
 
 pub(in crate::server) async fn learning_item_restore(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Value>> {
     validate_id(id)?;
@@ -143,7 +145,7 @@ pub(in crate::server) async fn learning_item_restore(
 }
 
 pub(in crate::server) async fn learning_item_delete(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Value>> {
     validate_id(id)?;
@@ -173,7 +175,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let state = ServiceContext::from_app(&handle.state);
+        let state = Arc::clone(&handle.state);
         let created = learning_db_call(&state, |db| {
             let item = db.create_learning_item(CreateLearningItem {
                 kind: LearningKind::Word,
@@ -323,7 +325,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let state = ServiceContext::from_app(&handle.state);
+        let state = Arc::clone(&handle.state);
 
         learning_db_call(&state, |db| {
             for i in 0..500_i64 {
@@ -472,7 +474,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let state = ServiceContext::from_app(&handle.state);
+        let state = Arc::clone(&handle.state);
 
         // Create an item with subtitle IDs so capture keys are populated.
         let (status, Json(created)) = learning_item_create(

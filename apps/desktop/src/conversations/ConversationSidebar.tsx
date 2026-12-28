@@ -39,7 +39,6 @@ const HOVER_EXIT_MS = 130;
 
 type SidebarProps = {
   open: boolean;
-  conversations?: ConversationSummary[];
   activeId?: string;
   selectedId?: string;
   width: number;
@@ -64,7 +63,6 @@ type SidebarProps = {
 
 export const ConversationSidebar = memo(function ConversationSidebar({
   open,
-  conversations: conversationsProp,
   activeId,
   selectedId,
   width,
@@ -87,8 +85,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
 }: SidebarProps) {
   const { t } = useTranslation();
   const confirmAction = useConfirmAction();
-  const storeConversations = useConversationSummaries(conversationsProp === undefined);
-  const conversations = conversationsProp ?? storeConversations;
+  const conversations = useConversationSummaries();
   const previousSortedRef = useRef<ConversationSummary[]>([]);
   const sortedConversations = useMemo(() => {
     const next = sortConversationsByUpdatedAt(conversations, previousSortedRef.current);

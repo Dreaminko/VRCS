@@ -1,8 +1,10 @@
+use std::sync::Arc;
+
 use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult};
 use crate::config::{AppConfig, LanServerConfig};
 use crate::credentials;
 use crate::lan_server::LanServerRuntimeStatus;
-use crate::runtime::SettingsContext;
+use crate::runtime::AppState;
 
 pub(super) struct LanServerChange {
     reload: bool,
@@ -19,7 +21,7 @@ impl LanServerChange {
 
     pub(super) async fn apply(
         &mut self,
-        state: &SettingsContext,
+        state: &Arc<AppState>,
         candidate: &AppConfig,
     ) -> AppOpResult<()> {
         if !self.reload {
@@ -54,7 +56,7 @@ impl LanServerChange {
 
     pub(super) async fn rollback(
         &mut self,
-        state: &SettingsContext,
+        state: &Arc<AppState>,
         previous: &AppConfig,
     ) -> Result<(), String> {
         if !self.applied {
@@ -72,18 +74,15 @@ impl LanServerChange {
 }
 
 pub(super) async fn reload_lan_server_runtime(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     config: &LanServerConfig,
     token: Option<String>,
 ) -> Result<(), String> {
-    let app_state = state.integrations.app_state().ok_or_else(|| {
-        "VRCS Core state is unavailable for LAN server reconfiguration".to_string()
-    })?;
     let mut server = state.integrations.lan_server.lock().await;
     let result = crate::lan_server::reconfigure(
         &mut server,
         config,
-        app_state.lan_server_deps(),
+        state.lan_server_deps(),
         token,
         state.integrations.shutdown.clone(),
     )

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use std::time::Duration;
 
 use axum::Json;
@@ -13,7 +15,7 @@ use crate::lan_server::{
 };
 
 use super::token_handlers::{self, ReloadFuture, RollbackTokenSpec, TokenInput};
-use super::{ApiResult, SettingsContext, api_error};
+use super::{ApiResult, AppState, api_error};
 
 pub(super) const TOKEN_SPEC: RollbackTokenSpec = RollbackTokenSpec {
     status: credentials::lan_server_token_status,
@@ -29,7 +31,7 @@ pub(super) const TOKEN_SPEC: RollbackTokenSpec = RollbackTokenSpec {
 };
 
 fn reload_lan_server_if_active<'a>(
-    state: &'a SettingsContext,
+    state: &'a Arc<AppState>,
     config: &'a AppConfig,
     token: String,
 ) -> ReloadFuture<'a> {
@@ -66,7 +68,7 @@ pub(super) async fn token_status() -> ApiResult<Json<credentials::CredentialStat
 }
 
 pub(super) async fn runtime_status(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
 ) -> Json<LanServerRuntimeStatus> {
     let mut status = state
         .integrations
@@ -88,14 +90,14 @@ pub(super) async fn runtime_status(
 }
 
 pub(super) async fn token_write(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<TokenInput>,
 ) -> ApiResult<Json<credentials::CredentialStatus>> {
     token_handlers::token_write(TOKEN_SPEC, state, input).await
 }
 
 pub(super) async fn token_delete(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<credentials::CredentialStatus>> {
     token_handlers::token_delete(TOKEN_SPEC, state).await
 }
@@ -114,7 +116,7 @@ pub(super) async fn discover() -> ApiResult<Json<Vec<DiscoveredLanServer>>> {
 }
 
 pub(super) async fn pair_pin_status(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
 ) -> Json<LanPairingPinStatus> {
     let server = state.integrations.lan_server.lock().await;
     Json(
@@ -126,7 +128,7 @@ pub(super) async fn pair_pin_status(
 }
 
 pub(super) async fn pair_pin_create(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<LanPairingPinStatus>> {
     let server = state.integrations.lan_server.lock().await;
     let Some(server) = server.as_ref() else {
@@ -146,7 +148,7 @@ pub(super) async fn pair_pin_create(
 }
 
 pub(super) async fn pair_pin_cancel(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
 ) -> Json<LanPairingPinStatus> {
     let server = state.integrations.lan_server.lock().await;
     if let Some(server) = server.as_ref() {
@@ -156,7 +158,7 @@ pub(super) async fn pair_pin_cancel(
 }
 
 pub(super) async fn pair_request(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<PairRequestInput>,
 ) -> ApiResult<Json<LanPairRequestResponse>> {
     let client_name = local_client_name(&state, input.client_name.as_deref());
@@ -183,7 +185,7 @@ pub(super) async fn pair_with_pin(
     .map_err(|(status, code, detail)| api_error(status, &code, detail))
 }
 
-fn local_client_name(state: &SettingsContext, override_name: Option<&str>) -> Option<String> {
+fn local_client_name(state: &Arc<AppState>, override_name: Option<&str>) -> Option<String> {
     if let Some(name) = override_name.map(str::trim).filter(|s| !s.is_empty()) {
         return Some(name.to_owned());
     }

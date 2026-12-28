@@ -14,7 +14,7 @@ use crate::automation::{
 use crate::db::db_call;
 
 use super::{
-    ApiResult, CaptureContext, api_domain_error, api_error, map_app_op_error, map_text_ai_error,
+    ApiResult, AppState, api_domain_error, api_error, map_app_op_error, map_text_ai_error,
 };
 
 #[derive(Deserialize)]
@@ -45,7 +45,7 @@ fn default_runs_limit() -> usize {
     20
 }
 
-pub(super) async fn list(State(state): State<CaptureContext>) -> ApiResult<Json<Value>> {
+pub(super) async fn list(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
     let snapshot = list_automations_snapshot(&state)
         .await
         .map_err(|err| api_domain_error(err, "automation.list_failed"))?;
@@ -53,7 +53,7 @@ pub(super) async fn list(State(state): State<CaptureContext>) -> ApiResult<Json<
 }
 
 pub(super) async fn create(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<AutomationInput>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     validate_input(&input)
@@ -67,7 +67,7 @@ pub(super) async fn create(
 }
 
 pub(super) async fn update(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Json(input): Json<AutomationInput>,
 ) -> ApiResult<Json<Value>> {
@@ -89,7 +89,7 @@ pub(super) async fn update(
 }
 
 pub(super) async fn set_enabled(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Json(input): Json<ToggleInput>,
 ) -> ApiResult<Json<Value>> {
@@ -109,7 +109,7 @@ pub(super) async fn set_enabled(
 }
 
 pub(super) async fn reorder(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<ReorderInput>,
 ) -> ApiResult<Json<Value>> {
     db_call(Arc::clone(&state.content.db), move |db| {
@@ -121,7 +121,7 @@ pub(super) async fn reorder(
 }
 
 pub(super) async fn delete(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let deleted = db_call(Arc::clone(&state.content.db), move |db| {
@@ -140,7 +140,7 @@ pub(super) async fn delete(
 }
 
 pub(super) async fn set_paused(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<PausedInput>,
 ) -> Json<Value> {
     state.integrations.automation.set_paused(input.paused);
@@ -148,7 +148,7 @@ pub(super) async fn set_paused(
 }
 
 pub(super) async fn run_now(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let rule = state
@@ -170,7 +170,7 @@ pub(super) async fn run_now(
 }
 
 pub(super) async fn test_rule(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     input: Option<Json<Map<String, Value>>>,
 ) -> ApiResult<Json<Value>> {
@@ -219,7 +219,7 @@ pub(super) async fn test_rule(
     Ok(Json(json!({ "run": record })))
 }
 
-pub(super) async fn undo(State(state): State<CaptureContext>) -> ApiResult<Json<Value>> {
+pub(super) async fn undo(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
     let undone = undo_last(&state).await.map_err(map_app_op_error)?;
     Ok(Json(json!({
         "undone": undone.is_some(),
@@ -228,7 +228,7 @@ pub(super) async fn undo(State(state): State<CaptureContext>) -> ApiResult<Json<
 }
 
 pub(super) async fn runs(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Query(query): Query<RunsQuery>,
 ) -> ApiResult<Json<Value>> {
@@ -242,7 +242,7 @@ pub(super) async fn runs(
 }
 
 pub(super) async fn ai_chat(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<AutomationAiChatRequest>,
 ) -> ApiResult<Json<Value>> {
     let response = run_ai_chat(&state, input)

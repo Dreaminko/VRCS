@@ -2,13 +2,13 @@ use std::sync::atomic::Ordering;
 
 use crate::app_ops::{AppOpError, AppOpResult, capture};
 use crate::language_session::ActiveLanguageSession;
-use crate::runtime::CaptureContext;
+use crate::runtime::AppState;
 
 /// Switches the active runtime language session without modifying persisted `config.json`.
 /// Pure post-translation changes apply with zero capture interruption; ASR/live-translation
 /// changes reload only the affected pipelines and roll back on failure.
 pub(crate) async fn switch_active_language_session(
-    state: &CaptureContext,
+    state: &AppState,
     next: ActiveLanguageSession,
 ) -> AppOpResult<ActiveLanguageSession> {
     let _capture_control = state.capture.capture_control.lock().await;
@@ -82,7 +82,7 @@ pub(crate) async fn switch_active_language_session(
 
 /// Applies a runtime-only OSC enabled state without touching persisted `config.json`.
 /// Returns the previous runtime enabled state for undo support.
-pub(crate) fn set_runtime_osc_enabled(state: &CaptureContext, enabled: bool) -> bool {
+pub(crate) fn set_runtime_osc_enabled(state: &AppState, enabled: bool) -> bool {
     let previous = state.integrations.osc.is_enabled();
     if previous == enabled {
         return previous;
@@ -102,7 +102,7 @@ pub(crate) fn set_runtime_osc_enabled(state: &CaptureContext, enabled: bool) -> 
 }
 
 /// Applies a runtime-only UniText enabled state without touching persisted `config.json`.
-pub(crate) fn set_runtime_unitext_enabled(state: &CaptureContext, enabled: bool) -> bool {
+pub(crate) fn set_runtime_unitext_enabled(state: &AppState, enabled: bool) -> bool {
     let previous = state.integrations.unitext.is_enabled();
     if previous == enabled {
         return previous;

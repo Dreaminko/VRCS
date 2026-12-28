@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use std::future::Future;
 use std::pin::Pin;
 
@@ -8,7 +10,7 @@ use serde::Deserialize;
 use crate::config::AppConfig;
 use crate::credentials;
 
-use super::{ApiResult, SettingsContext, api_error};
+use super::{ApiResult, AppState, api_error};
 
 #[derive(Deserialize)]
 pub(super) struct TokenInput {
@@ -29,7 +31,7 @@ pub(super) struct RollbackTokenSpec {
     pub(super) delete_requires_token: fn(&AppConfig) -> bool,
     pub(super) delete_blocked_detail: &'static str,
     pub(super) reload_if_active:
-        for<'a> fn(&'a SettingsContext, &'a AppConfig, String) -> ReloadFuture<'a>,
+        for<'a> fn(&'a Arc<AppState>, &'a AppConfig, String) -> ReloadFuture<'a>,
 }
 
 fn error_code_or(error: &str, prefix: &str, suffix: &str) -> String {
@@ -52,7 +54,7 @@ pub(super) async fn token_status(
 
 pub(super) async fn token_write(
     spec: RollbackTokenSpec,
-    state: SettingsContext,
+    state: Arc<AppState>,
     input: TokenInput,
 ) -> ApiResult<Json<credentials::CredentialStatus>> {
     credentials::finish_mutation(async move {
@@ -120,7 +122,7 @@ pub(super) async fn token_write(
 
 pub(super) async fn token_delete(
     spec: RollbackTokenSpec,
-    state: SettingsContext,
+    state: Arc<AppState>,
 ) -> ApiResult<Json<credentials::CredentialStatus>> {
     credentials::finish_mutation(async move {
         let _config_control = state.config.config_control.lock().await;
@@ -259,7 +261,7 @@ mod tests {
     }
 
     fn mock_reload<'a>(
-        _state: &'a SettingsContext,
+        _state: &'a Arc<AppState>,
         _config: &'a AppConfig,
         token: String,
     ) -> ReloadFuture<'a> {
@@ -288,7 +290,7 @@ mod tests {
         }
     }
 
-    async fn test_handle() -> (tempfile::TempDir, crate::CoreHandle, SettingsContext) {
+    async fn test_handle() -> (tempfile::TempDir, crate::CoreHandle, Arc<AppState>) {
         let directory = tempfile::tempdir().unwrap();
         let config_path = directory.path().join("config.json");
         let handle = crate::start(crate::CoreOptions {
@@ -301,7 +303,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let ctx = SettingsContext::from_app(&handle.state);
+        let ctx = Arc::clone(&handle.state);
         (directory, handle, ctx)
     }
 

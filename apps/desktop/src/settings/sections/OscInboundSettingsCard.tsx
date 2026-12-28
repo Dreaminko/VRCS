@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { OscInboundRuntimeStatus, OscInboundSettings } from "../../integrations/types";
+import type { OscInboundSettings } from "../../integrations/types";
 import { useHealthSelector } from "../../core-client/health-store";
+import { shallowEqual } from "../../shared/external-store";
 import { OscInboundIcon } from "../../shared/ui/OscInboundIcon";
 import { PreferenceToggle } from "../SettingsControls";
 import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
@@ -18,7 +19,6 @@ const DEFAULT_INBOUND: OscInboundSettings = {
 
 export function OscInboundSettingsCard({
   config,
-  runtime,
   oscEnabled,
   oscPort,
   unitextEnabled,
@@ -28,7 +28,6 @@ export function OscInboundSettingsCard({
   onChange,
 }: {
   config: OscInboundSettings | undefined;
-  runtime: OscInboundRuntimeStatus | undefined;
   oscEnabled: boolean;
   oscPort: number;
   unitextEnabled: boolean;
@@ -38,7 +37,7 @@ export function OscInboundSettingsCard({
   onChange: (patch: Partial<OscInboundSettings>) => void;
 }) {
   const { t } = useTranslation();
-  const liveRuntime = useHealthSelector((health) => health?.osc_inbound) ?? runtime;
+  const liveRuntime = useHealthSelector((health) => health?.osc_inbound, shallowEqual);
   const inbound = config ?? DEFAULT_INBOUND;
   const [portText, setPortText] = useState(String(inbound.port));
   const [portError, setPortError] = useState("");

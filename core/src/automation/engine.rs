@@ -20,7 +20,7 @@ use crate::db::db_call;
 use crate::error::AppResult;
 use crate::language_session::ActiveLanguageSession;
 use crate::models::now_iso8601;
-use crate::runtime::{AppState, CaptureContext, ServiceContext};
+use crate::runtime::AppState;
 
 use super::eval::{
     ActionExecutor, ActionOutcome, EmittedNotification, evaluate_conditions, render_template,
@@ -119,7 +119,7 @@ fn weekday_key(day: Weekday) -> &'static str {
 }
 
 pub(crate) fn live_context(
-    state: &CaptureContext,
+    state: &AppState,
     trigger_type: TriggerType,
     previous_world_name: Option<String>,
 ) -> AutomationContext {
@@ -208,7 +208,7 @@ pub(crate) fn live_context(
 }
 
 struct LiveExecutor {
-    state: CaptureContext,
+    state: Arc<AppState>,
     dry_run: bool,
     undo_language: Mutex<Option<ActiveLanguageSession>>,
     undo_osc: Mutex<Option<bool>>,
@@ -219,7 +219,7 @@ struct LiveExecutor {
 }
 
 impl LiveExecutor {
-    fn new(state: CaptureContext, dry_run: bool) -> Self {
+    fn new(state: Arc<AppState>, dry_run: bool) -> Self {
         Self {
             state,
             dry_run,
@@ -524,15 +524,11 @@ impl ActionExecutor for LiveExecutor {
                             notification: None,
                         });
                     }
-                    let service_ctx = ServiceContext {
-                        config: Arc::clone(&self.state.config),
-                        content: Arc::clone(&self.state.content),
-                        integrations: Arc::clone(&self.state.integrations),
-                    };
-                    let catalog =
-                        crate::app_ops::conversations::archive_active_conversation(service_ctx)
-                            .await
-                            .map_err(|err| err.to_string())?;
+                    let catalog = crate::app_ops::conversations::archive_active_conversation(
+                        Arc::clone(&self.state),
+                    )
+                    .await
+                    .map_err(|err| err.to_string())?;
                     if !title.is_empty()
                         && let Some(active) = catalog.conversations.iter().find(|c| c.active)
                     {
@@ -773,7 +769,7 @@ impl ActionExecutor for LiveExecutor {
 }
 
 pub(crate) async fn execute_rule(
-    state: &CaptureContext,
+    state: &Arc<AppState>,
     rule: &AutomationRule,
     ctx: AutomationContext,
     dry_run: bool,
@@ -795,7 +791,7 @@ pub(crate) async fn execute_rule(
 }
 
 pub(crate) async fn dry_run_rule(
-    state: &CaptureContext,
+    state: &Arc<AppState>,
     rule: &AutomationRule,
     overrides: AutomationContextOverrides,
 ) -> AutomationRunRecord {
@@ -816,7 +812,7 @@ pub(crate) async fn dry_run_rule(
 }
 
 pub(crate) async fn list_automations_snapshot(
-    state: &CaptureContext,
+    state: &AppState,
 ) -> AppResult<AutomationListSnapshot> {
     let automations = state
         .content
@@ -835,7 +831,7 @@ pub(crate) async fn list_automations_snapshot(
 
 #[allow(clippy::too_many_arguments)]
 async fn execute_rule_scoped(
-    state: &CaptureContext,
+    state: &Arc<AppState>,
     rule: &AutomationRule,
     ctx: AutomationContext,
     dry_run: bool,
@@ -845,7 +841,7 @@ async fn execute_rule_scoped(
     expected_gen: u64,
 ) -> (AutomationRunRecord, bool) {
     let started_at = now_iso8601();
-    let executor = LiveExecutor::new(state.clone(), dry_run);
+    let executor = LiveExecutor::new(Arc::clone(state), dry_run);
     let outcome = run_definition(
         &rule.definition,
         &ctx,
@@ -934,7 +930,7 @@ async fn execute_rule_scoped(
     (record, outcome.stop_matching)
 }
 
-pub(crate) async fn undo_last(state: &CaptureContext) -> AppOpResult<Option<String>> {
+pub(crate) async fn undo_last(state: &AppState) -> AppOpResult<Option<String>> {
     let snapshot = state
         .integrations
         .automation
@@ -980,7 +976,7 @@ pub(crate) async fn undo_last(state: &CaptureContext) -> AppOpResult<Option<Stri
 }
 
 fn capture_input_from_active_session(
-    state: &CaptureContext,
+    state: &AppState,
 ) -> crate::language_session::CaptureStartInput {
     match &*state
         .config
@@ -1013,7 +1009,7 @@ fn capture_input_from_active_session(
     }
 }
 
-fn current_runtime_glossary_config(state: &CaptureContext) -> GlossaryConfig {
+fn current_runtime_glossary_config(state: &AppState) -> GlossaryConfig {
     let global = state.config.config.read().expect("config lock").clone();
     let mut cfg = crate::config::apply_feature_gates(&global).glossary;
     let live_enabled: HashMap<String, bool> = state
@@ -1037,7 +1033,7 @@ fn current_runtime_glossary_config(state: &CaptureContext) -> GlossaryConfig {
 }
 
 async fn dispatch_trigger(
-    state: &CaptureContext,
+    state: &Arc<AppState>,
     trigger_type: TriggerType,
     previous_world_name: Option<String>,
 ) {
@@ -1106,7 +1102,7 @@ async fn dispatch_trigger(
     }
 }
 
-async fn evaluate_condition_triggers(state: &CaptureContext, fire_edges: bool) {
+async fn evaluate_condition_triggers(state: &Arc<AppState>, fire_edges: bool) {
     if state.integrations.automation.is_paused() {
         return;
     }
@@ -1212,7 +1208,6 @@ pub(crate) fn spawn_automation_engine(
     state: Arc<AppState>,
     mut shutdown: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
-    let capture = CaptureContext::from_app(&state);
     let mut room_rx = state.content.room_context.subscribe();
     let mut log_rx = state.capture.vrchat_log.subscribe();
     let mut mute_rx = state.integrations.vrchat_mute_sync.subscribe();
@@ -1229,14 +1224,14 @@ pub(crate) fn spawn_automation_engine(
         let mut last_world_name = initial_room.world_name;
         let mut last_muted = mute_rx.borrow_and_update().muted;
         if last_scope_id.is_some() {
-            *capture
+            *state
                 .integrations
                 .automation
                 .world_entered_at
                 .lock()
                 .expect("automation entered lock") = Some(Instant::now());
         }
-        evaluate_condition_triggers(&capture, false).await;
+        evaluate_condition_triggers(&state, false).await;
 
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1261,7 +1256,7 @@ pub(crate) fn spawn_automation_engine(
 
                     if scope_changed && next.scope_id.is_none() && last_scope_id.is_some() {
                         let prev_world = last_world_name.clone();
-                        let elapsed = capture
+                        let elapsed = state
                             .integrations
                             .automation
                             .world_entered_at
@@ -1270,13 +1265,13 @@ pub(crate) fn spawn_automation_engine(
                             .take()
                             .map(|t| t.elapsed().as_secs())
                             .unwrap_or(0);
-                        *capture
+                        *state
                             .integrations
                             .automation
                             .last_world_duration_secs
                             .lock()
                             .expect("automation duration lock") = elapsed;
-                        *capture
+                        *state
                             .integrations
                             .automation
                             .last_world_name
@@ -1284,24 +1279,24 @@ pub(crate) fn spawn_automation_engine(
                             .expect("automation last world lock") = prev_world.clone();
                         last_scope_id = None;
                         last_world_name = None;
-                        dispatch_trigger(&capture, TriggerType::VrchatWorldLeft, prev_world).await;
+                        dispatch_trigger(&state, TriggerType::VrchatWorldLeft, prev_world).await;
                     } else if (scope_changed && next.scope_id.is_some() && next.world_name.is_some())
                         || name_appeared
                     {
                         let prev_world = last_world_name.clone();
-                        *capture
+                        *state
                             .integrations
                             .automation
                             .world_entered_at
                             .lock()
                             .expect("automation entered lock") = Some(Instant::now());
-                        *capture
+                        *state
                             .integrations
                             .automation
                             .last_world_duration_secs
                             .lock()
                             .expect("automation duration lock") = 0;
-                        *capture
+                        *state
                             .integrations
                             .automation
                             .last_world_name
@@ -1309,19 +1304,19 @@ pub(crate) fn spawn_automation_engine(
                             .expect("automation last world lock") = prev_world.clone();
                         last_scope_id = next.scope_id;
                         last_world_name = next.world_name;
-                        dispatch_trigger(&capture, TriggerType::VrchatWorldEntered, prev_world).await;
+                        dispatch_trigger(&state, TriggerType::VrchatWorldEntered, prev_world).await;
                     } else {
                         last_scope_id = next.scope_id;
                         if next.world_name.is_some() {
                             last_world_name = next.world_name;
                         }
                     }
-                    evaluate_condition_triggers(&capture, true).await;
+                    evaluate_condition_triggers(&state, true).await;
                 }
                 changed = log_rx.changed() => {
                     if changed.is_ok() {
                         let _ = log_rx.borrow_and_update();
-                        evaluate_condition_triggers(&capture, true).await;
+                        evaluate_condition_triggers(&state, true).await;
                     }
                 }
                 changed = mute_rx.changed() => {
@@ -1333,22 +1328,22 @@ pub(crate) fn spawn_automation_engine(
                         && prev != curr
                     {
                         last_muted = next_muted;
-                        dispatch_trigger(&capture, TriggerType::VrchatMuteChanged, None).await;
+                        dispatch_trigger(&state, TriggerType::VrchatMuteChanged, None).await;
                     } else if next_muted.is_some() {
                         last_muted = next_muted;
                     }
-                    evaluate_condition_triggers(&capture, true).await;
+                    evaluate_condition_triggers(&state, true).await;
                 }
                 changed = capture_rx.changed() => {
                     if changed.is_ok() {
                         let _ = capture_rx.borrow_and_update();
-                        evaluate_condition_triggers(&capture, true).await;
+                        evaluate_condition_triggers(&state, true).await;
                     }
                 }
                 changed = overlay_rx.changed() => {
                     if changed.is_ok() {
                         let _ = overlay_rx.borrow_and_update();
-                        evaluate_condition_triggers(&capture, true).await;
+                        evaluate_condition_triggers(&state, true).await;
                     }
                 }
                 event = lifecycle_rx.recv() => {
@@ -1363,13 +1358,13 @@ pub(crate) fn spawn_automation_engine(
                             {
                                 let trimmed = lang.trim();
                                 if !trimmed.is_empty() {
-                                    *capture
+                                    *state
                                         .integrations
                                         .automation
                                         .last_detected_language
                                         .lock()
                                         .expect("automation last language lock") = Some(trimmed.to_owned());
-                                    evaluate_condition_triggers(&capture, true).await;
+                                    evaluate_condition_triggers(&state, true).await;
                                 }
                             }
                         }
@@ -1378,7 +1373,7 @@ pub(crate) fn spawn_automation_engine(
                     }
                 }
                 _ = tick.tick() => {
-                    evaluate_condition_triggers(&capture, true).await;
+                    evaluate_condition_triggers(&state, true).await;
                 }
             }
         }

@@ -2,6 +2,7 @@ import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction }
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+import { useHealthSelector } from "../core-client/health-store";
 import type { GlobalSearchOpenOptions } from "../search/types";
 import type { ApiSettingsTab } from "../settings/sections/ApiSettingsSection";
 import type { SettingsCategory } from "../settings/settings-types";
@@ -62,7 +63,7 @@ export function useNativeMenuBridge({
   const screenshotAvailable = workspace.runtime.capabilities.desktop?.screenshot.available === true;
   const compactActive = onboardingComplete && workspace.compact.compact;
   const compactLocked = workspace.compact.locked;
-  const captureRunning = workspace.runtime.health?.capture_requested ?? false;
+  const captureRunning = useHealthSelector((health) => health?.capture_requested ?? false);
   const learningAvailable = Boolean(settingsValue?.features.learning);
   const automationAvailable = Boolean(settingsValue?.features.automation);
   const chatboxAvailable = settingsValue !== null;

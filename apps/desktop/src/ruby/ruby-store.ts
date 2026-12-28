@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { request } from "../core-client/transport.ts";
 import { registerCoreResetCallback } from "../core-client/startup-api.ts";
+import { createExternalStore, useStoreValue } from "../shared/external-store.ts";
 import {
   computeSubtitleRubyHint,
   DEFAULT_RUBY_SETTINGS,
@@ -24,16 +25,14 @@ const MAX_BATCH_SIZE = 64;
 const BATCH_WINDOW_MS = 8;
 const STREAMING_THROTTLE_MS = 80;
 
-let currentConfig: RubySettings = DEFAULT_RUBY_SETTINGS;
+const configStore = createExternalStore<RubySettings>(DEFAULT_RUBY_SETTINGS);
+const cacheEpochStore = createExternalStore<number>(0);
 let speakerChannelSingleJa = false;
 let microphoneChannelSingleJa = false;
 let serverRevision: number | null = null;
 let dictionaryReady = false;
-let cacheEpoch = 0;
 let standaloneFetchStarted = false;
 
-const configListeners = new Set<() => void>();
-const cacheListeners = new Set<() => void>();
 const annotationCache = new Map<string, RubyAnnotation>();
 
 interface PendingEntry {
@@ -51,13 +50,8 @@ function applyRootScaleVariable(scale: number) {
   }
 }
 
-function notifyConfigListeners() {
-  for (const listener of configListeners) listener();
-}
-
 function notifyCacheListeners() {
-  cacheEpoch += 1;
-  for (const listener of cacheListeners) listener();
+  cacheEpochStore.update((epoch) => epoch + 1);
 }
 
 export function syncRubyConfig(
@@ -65,6 +59,7 @@ export function syncRubyConfig(
   asr?: { speaker_languages?: readonly string[]; microphone_languages?: readonly string[] } | null,
 ) {
   standaloneFetchStarted = true;
+  const currentConfig = configStore.get();
   const next = normalizeRubySettings(ruby);
   const nextSpeakerJa = isSingleJaLanguageList(asr?.speaker_languages);
   const nextMicJa = isSingleJaLanguageList(asr?.microphone_languages);
@@ -82,7 +77,6 @@ export function syncRubyConfig(
     && next.surfaces.vr_panel === currentConfig.surfaces.vr_panel
     && next.surfaces.anki_export === currentConfig.surfaces.anki_export;
 
-  currentConfig = next;
   speakerChannelSingleJa = nextSpeakerJa;
   microphoneChannelSingleJa = nextMicJa;
   applyRootScaleVariable(next.font_scale);
@@ -92,7 +86,7 @@ export function syncRubyConfig(
     notifyCacheListeners();
   }
   if (!same) {
-    notifyConfigListeners();
+    configStore.publish(next);
   }
 }
 
@@ -132,7 +126,7 @@ export function resetRubyStore() {
 registerCoreResetCallback(resetRubyStore);
 
 export function getRubyConfigSnapshot(): RubySettings {
-  return currentConfig;
+  return configStore.get();
 }
 
 export function resolveSubtitleRubyHint(
@@ -147,26 +141,8 @@ export function resolveSubtitleRubyHint(
   );
 }
 
-function subscribeRubyConfig(listener: () => void) {
-  configListeners.add(listener);
-  return () => {
-    configListeners.delete(listener);
-  };
-}
-
-function subscribeRubyCache(listener: () => void) {
-  cacheListeners.add(listener);
-  return () => {
-    cacheListeners.delete(listener);
-  };
-}
-
-function getCacheEpoch() {
-  return cacheEpoch;
-}
-
 export function useRubyConfig(): RubySettings {
-  return useSyncExternalStore(subscribeRubyConfig, getRubyConfigSnapshot, getRubyConfigSnapshot);
+  return useStoreValue(configStore);
 }
 
 function buildCacheKey(
@@ -300,7 +276,7 @@ export function useRubyAnnotation({
   streaming?: boolean;
   ignoreEnabledGate?: boolean;
 }): RubyAnnotation | null {
-  const epoch = useSyncExternalStore(subscribeRubyCache, getCacheEpoch, getCacheEpoch);
+  const epoch = useStoreValue(cacheEpochStore);
   const effectiveHint = languageHint ?? null;
   const eligible = enabled && mayContainJapaneseRuby(text, script, language);
   const cacheKey = eligible ? buildCacheKey(text, script, language, effectiveHint) : "";

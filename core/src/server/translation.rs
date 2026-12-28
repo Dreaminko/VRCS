@@ -15,7 +15,7 @@ use crate::{
     translation::TranslationPromptBuilder,
 };
 
-use super::{ApiResult, ServiceContext, api_error, api_error_with_params, db_call};
+use super::{ApiResult, AppState, api_error, api_error_with_params, db_call};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,7 +40,7 @@ pub(super) struct PromptPreviewInput {
 }
 
 pub(super) async fn prompt_preview(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<PromptPreviewInput>,
 ) -> ApiResult<Json<Value>> {
     validate_translation_prompt(&input.prompt).map_err(|detail| {
@@ -127,7 +127,7 @@ pub(super) async fn prompt_preview(
 }
 
 fn append_vrcx_context(
-    state: &ServiceContext,
+    state: &Arc<AppState>,
     context: &mut Vec<crate::translation::TranslationContextEntry>,
 ) {
     let enabled = {
@@ -140,7 +140,7 @@ fn append_vrcx_context(
 }
 
 pub(super) async fn translation_preview(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<PreviewInput>,
 ) -> ApiResult<Json<Value>> {
     let result = crate::app_ops::translation::translate_chatbox_text(
@@ -161,7 +161,7 @@ pub(super) async fn translation_preview(
 }
 
 pub(super) async fn subtitle_translate(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(subtitle_id): Path<i64>,
 ) -> ApiResult<Json<Value>> {
     let subtitle = state

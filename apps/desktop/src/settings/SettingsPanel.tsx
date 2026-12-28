@@ -5,7 +5,12 @@ import { prefersReducedMotion } from "../shared/app-motion";
 
 import { audioSelectionErrors } from "./settings-validation";
 import type { AudioDevice } from "../capture/types";
-import type { Health } from "../core-client/types";
+import {
+  sameLanguageSession,
+  samePlayerAudioSummary,
+  useHealthSelector,
+} from "../core-client/health-store";
+import { shallowEqual } from "../shared/external-store";
 import type { DictionarySource } from "../dictionary/types";
 import type { Settings } from "./types";
 import { SettingsTabBar } from "./components/SettingsTabBar";
@@ -36,31 +41,88 @@ import type { ApplySettings } from "./settings-types";
 import { useApiProfileCatalog } from "../providers/useApiProfileCatalog";
 import { usePlatformCapabilities } from "../core-client/capabilities";
 
+export interface SettingsPanelDevices {
+  items: AudioDevice[];
+  ready: boolean;
+  error?: boolean;
+  refresh: () => Promise<void>;
+}
+
+export interface SettingsPanelDictionaries {
+  sources: DictionarySource[];
+  importFile: (
+    file: File,
+    onProgress?: (progress: number) => void,
+  ) => Promise<DictionarySource>;
+  deleteById: (id: number) => Promise<void>;
+}
+
+export interface SettingsPanelActions {
+  startMicrophoneTest: () => Promise<void>;
+  stopMicrophoneTest: () => Promise<void>;
+  refreshSettings: () => Promise<void>;
+  refreshModels: () => Promise<void>;
+  setInterfaceScale: (value: number) => void;
+  save: SettingsSaveHandler;
+  clearSettingsError?: () => void;
+  testOsc: () => Promise<void>;
+  startOnboarding: () => void;
+}
+
+function LiveCaptureSettingsSection(
+  props: Omit<
+    Parameters<typeof CaptureSettingsSection>[0],
+    | "playerAudioStatus"
+    | "chatboxStatus"
+    | "translation"
+    | "microphoneRunning"
+    | "transcriptionRunning"
+    | "microphoneTestRunning"
+  >,
+) {
+  const audioHealth = useHealthSelector(
+    (health) => ({
+      playerAudioStatus: health?.network_capture ?? health?.player_audio,
+      chatboxStatus: health?.vrchat_chatbox,
+      languageSession: health?.language_session,
+      microphoneRunning: Boolean(health?.capture_running && health.microphone_device),
+      transcriptionRunning: health?.capture_requested ?? false,
+      microphoneTestRunning: health?.microphone_test_running ?? false,
+    }),
+    (previous, next) =>
+      previous.microphoneRunning === next.microphoneRunning
+      && previous.transcriptionRunning === next.transcriptionRunning
+      && previous.microphoneTestRunning === next.microphoneTestRunning
+      && samePlayerAudioSummary(previous.playerAudioStatus, next.playerAudioStatus)
+      && shallowEqual(previous.chatboxStatus, next.chatboxStatus)
+      && sameLanguageSession(previous.languageSession, next.languageSession),
+  );
+  const sessionTranslation = audioHealth.languageSession && audioHealth.languageSession.kind !== "global"
+    ? audioHealth.languageSession.translation
+    : props.draft.translation;
+
+  return (
+    <CaptureSettingsSection
+      {...props}
+      playerAudioStatus={audioHealth.playerAudioStatus}
+      chatboxStatus={audioHealth.chatboxStatus}
+      translation={sessionTranslation}
+      microphoneRunning={audioHealth.microphoneRunning}
+      transcriptionRunning={audioHealth.transcriptionRunning}
+      microphoneTestRunning={audioHealth.microphoneTestRunning}
+    />
+  );
+}
+
 export function SettingsPanel({
   initialCategory = "system",
   navigationTarget = null,
   settings,
-  health,
   playerAudioStart,
   interfaceScale,
   devices,
-  devicesReady,
-  devicesError = false,
-  onStartMicrophoneTest,
-  onStopMicrophoneTest,
   dictionaries,
-  disabled,
-  modelStatus,
-  onRefresh,
-  onRefreshSettings,
-  onImportDictionary,
-  onDeleteDictionary,
-  onModelsChanged,
-  onInterfaceScaleChange,
-  onSave,
-  onClearSettingsError,
-  onTestOsc,
-  onStartOnboarding,
+  actions,
   updater,
 }: {
   initialCategory?: SettingsCategory;
@@ -71,35 +133,23 @@ export function SettingsPanel({
     token: number;
   } | null;
   settings: Settings;
-  health: Health | null;
   playerAudioStart?: PlayerAudioStart;
   interfaceScale: number;
-  devices: AudioDevice[];
-  devicesReady: boolean;
-  devicesError?: boolean;
-  onStartMicrophoneTest: () => Promise<void>;
-  onStopMicrophoneTest: () => Promise<void>;
-  dictionaries: DictionarySource[];
-  disabled: boolean;
-  modelStatus: string;
-  onRefresh: () => Promise<void>;
-  onRefreshSettings: () => Promise<void>;
-  onImportDictionary: (
-    file: File,
-    onProgress?: (progress: number) => void,
-  ) => Promise<DictionarySource>;
-  onDeleteDictionary: (id: number) => Promise<void>;
-  onModelsChanged: () => Promise<void>;
-  onInterfaceScaleChange: (value: number) => void;
-  onSave: SettingsSaveHandler;
-  onClearSettingsError?: () => void;
-  onTestOsc: () => Promise<void>;
-  onStartOnboarding: () => void;
+  devices: SettingsPanelDevices;
+  dictionaries: SettingsPanelDictionaries;
+  actions: SettingsPanelActions;
   updater: AppUpdaterState;
 }) {
   const { t, i18n } = useTranslation();
   const capabilities = usePlatformCapabilities();
   const locale = i18n.resolvedLanguage ?? "en-US";
+  const { captureRequested, modelStatus } = useHealthSelector(
+    (health) => ({
+      captureRequested: health?.capture_requested ?? false,
+      modelStatus: health?.asr_status ?? "unknown",
+    }),
+    shallowEqual,
+  );
   const surfaceRef = useRef<HTMLElement>(null);
   const [requestedCategory, setActiveCategory] = useState<SettingsCategory>(initialCategory);
   const [apiTab, setApiTab] = useState<ApiSettingsTab>("models");
@@ -127,12 +177,12 @@ export function SettingsPanel({
     });
   }, [activeCategory, navigationTarget, settings.features]);
   const apiProfileCatalog = useApiProfileCatalog();
-  const draftController = useSettingsDraft(settings, onSave);
+  const draftController = useSettingsDraft(settings, actions.save);
   const desktop = useDesktopPreferences();
   const asr = useAsrModels({
     active: activeCategory === "recognition" || (activeCategory === "api" && apiTab === "local"),
     settings,
-    onModelsChanged,
+    onModelsChanged: actions.refreshModels,
     draftController,
     apiProfiles: apiProfileCatalog.profiles,
     providerDefinitions: apiProfileCatalog.providerDefinitions,
@@ -177,30 +227,28 @@ export function SettingsPanel({
   });
   const dictionary = useDictionaryActions({
     locale,
-    onImport: onImportDictionary,
-    onDelete: onDeleteDictionary,
+    onImport: dictionaries.importFile,
+    onDelete: dictionaries.deleteById,
   });
 
   const { draft, saveState } = draftController;
   const applySettings: ApplySettings = (update, afterSave, afterError) => draftController.applySettings(
     (current) => applyModelDefaults(update(current)), afterSave, afterError,
   );
-  const sessionTranslation = health?.language_session && health.language_session.kind !== "global"
-    ? health.language_session.translation : draft.translation;
 
-  const outputDevices = devices.filter((device) => device.is_loopback);
-  const microphoneDevices = devices.filter((device) => !device.is_loopback);
-  const deviceErrors = devicesReady
-    ? audioSelectionErrors(draft, devices, (key) => t(key))
+  const outputDevices = devices.items.filter((device) => device.is_loopback);
+  const microphoneDevices = devices.items.filter((device) => !device.is_loopback);
+  const deviceErrors = devices.ready
+    ? audioSelectionErrors(draft, devices.items, (key) => t(key))
     : [];
 
   const debugRows = createDebugRows({
     draft,
     modelStatus,
-    disabled,
+    disabled: captureRequested,
     outputDeviceCount: outputDevices.length,
     microphoneDeviceCount: microphoneDevices.length,
-    dictionaryCount: dictionaries.length,
+    dictionaryCount: dictionaries.sources.length,
     locale,
     t,
   });
@@ -222,15 +270,15 @@ export function SettingsPanel({
           uiLanguagePreference={desktop.uiLanguagePreference}
           interfaceScale={interfaceScale}
           onUpdateDesktop={desktop.updateDesktop}
-          onInterfaceScaleChange={onInterfaceScaleChange}
+          onInterfaceScaleChange={actions.setInterfaceScale}
           onUpdateUiLanguage={desktop.updateUiLanguage}
-          onboardingDisabled={health?.capture_requested ?? false}
-          onStartOnboarding={onStartOnboarding}
+          onboardingDisabled={captureRequested}
+          onStartOnboarding={actions.startOnboarding}
           locale={locale}
           draft={draft}
           applySettings={applySettings}
           updater={updater}
-          transcriptionRunning={health?.capture_requested ?? false}
+          transcriptionRunning={captureRequested}
           profiles={apiProfileCatalog.profiles}
           debugRows={debugRows}
         />
@@ -249,28 +297,22 @@ export function SettingsPanel({
       )}
 
       {activeCategory === "audio" && (
-        <CaptureSettingsSection
+        <LiveCaptureSettingsSection
           draft={draft}
-          playerAudioStatus={health?.network_capture ?? health?.player_audio}
           playerAudioStart={playerAudioStart}
-          chatboxStatus={health?.vrchat_chatbox}
-          translation={sessionTranslation}
           profiles={apiProfileCatalog.profiles}
           onOpenTranslation={() => setActiveCategory("translation")}
-          devices={devices}
-          devicesReady={devicesReady}
-          devicesError={devicesError}
-          microphoneRunning={Boolean(health?.capture_running && health.microphone_device)}
-          transcriptionRunning={health?.capture_requested ?? false}
-          microphoneTestRunning={health?.microphone_test_running ?? false}
+          devices={devices.items}
+          devicesReady={devices.ready}
+          devicesError={devices.error ?? false}
           deviceErrors={deviceErrors}
           outputDevices={outputDevices}
           microphoneDevices={microphoneDevices}
           saveState={saveState}
-          onRefresh={onRefresh}
+          onRefresh={devices.refresh}
           applySettings={applySettings}
-          onStartMicrophoneTest={onStartMicrophoneTest}
-          onStopMicrophoneTest={onStopMicrophoneTest}
+          onStartMicrophoneTest={actions.startMicrophoneTest}
+          onStopMicrophoneTest={actions.stopMicrophoneTest}
         />
       )}
 
@@ -289,7 +331,7 @@ export function SettingsPanel({
           draft={draft}
           apiProfiles={apiProfileCatalog.profiles}
           applySettings={applySettings}
-          onClearSettingsError={onClearSettingsError}
+          onClearSettingsError={actions.clearSettingsError}
         />
       )}
 
@@ -298,14 +340,14 @@ export function SettingsPanel({
           settings={draft}
           profiles={apiProfileCatalog.profiles}
           applySettings={applySettings}
-          onRefreshSettings={onRefreshSettings}
+          onRefreshSettings={actions.refreshSettings}
           onOpenRecognition={() => setActiveCategory("recognition")}
           activeTab={apiTab}
           onTabChange={setApiTab}
           asrModels={recognitionModels}
           asrActions={recognitionActions}
           saveState={saveState}
-          disabled={disabled}
+          disabled={captureRequested}
         />
       )}
 
@@ -314,7 +356,7 @@ export function SettingsPanel({
           settings={draft}
           locale={locale}
           selectionLookupEnabled={draft.dictionary.selection_lookup_enabled}
-          dictionaries={dictionaries}
+          dictionaries={dictionaries.sources}
           dictionaryBusy={dictionary.busy}
           dictionaryMessage={dictionary.message}
           dictionaryMessageError={dictionary.messageError}
@@ -336,10 +378,9 @@ export function SettingsPanel({
         <ConnectionSettingsSection
           features={settings.features}
           draft={draft}
-          health={health}
           saveState={saveState}
           applySettings={applySettings}
-          onTest={onTestOsc}
+          onTest={actions.testOsc}
           highlightRequest={navigationTarget?.category === "connections" && navigationTarget.highlightText
             ? { text: navigationTarget.highlightText, token: navigationTarget.token }
             : null}

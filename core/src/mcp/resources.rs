@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use crate::app_ops::health::health_snapshot;
 use crate::config::FeatureConfig;
 use crate::db::db_call;
-use crate::runtime::{AppState, HealthContext};
+use crate::runtime::AppState;
 
 use super::settings_patch::{McpToolError, get_settings_catalog_payload, get_settings_payload};
 
@@ -87,12 +87,7 @@ pub(crate) async fn read_resource(state: &Arc<AppState>, uri: &str) -> Result<Va
         .clone();
     match uri {
         "vrcs://status/runtime" => {
-            let health_ctx = HealthContext {
-                config: Arc::clone(&state.config),
-                capture: Arc::clone(&state.capture),
-                integrations: Arc::clone(&state.integrations),
-            };
-            let payload = health_snapshot(&health_ctx).await;
+            let payload = health_snapshot(state).await;
             resource_text(uri, payload)
         }
         "vrcs://settings/current" => {

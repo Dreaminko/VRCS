@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::http::StatusCode;
 use serde_json::Value;
@@ -5,10 +7,10 @@ use serde_json::Value;
 use crate::config::{ApiProfile, AppConfig};
 use crate::credentials;
 
-use super::super::{ApiResult, SettingsContext, api_error, capture, settings};
+use super::super::{ApiResult, AppState, api_error, capture, settings};
 
 pub(super) async fn commit_profile_config(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     mut candidate: AppConfig,
 ) -> ApiResult<()> {
     candidate.resolve_model_assignments();
@@ -20,7 +22,7 @@ pub(super) async fn commit_profile_config(
 }
 
 pub(super) async fn reload_after_credential_change(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     config: &AppConfig,
     profile: &ApiProfile,
     previous: Option<String>,

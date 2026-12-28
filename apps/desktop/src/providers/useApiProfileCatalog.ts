@@ -1,5 +1,6 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 
+import { createExternalStore, useStoreValue } from "../shared/external-store";
 import { providersApi } from "./api";
 import type { ApiProfileView, ProviderDefinition } from "./types";
 
@@ -10,25 +11,24 @@ interface ApiProfileCatalog {
   error: unknown;
 }
 
-let catalog: ApiProfileCatalog = { profiles: [], providerDefinitions: [], loading: true, error: null };
+const catalogStore = createExternalStore<ApiProfileCatalog>({
+  profiles: [],
+  providerDefinitions: [],
+  loading: true,
+  error: null,
+});
 let loaded = false;
 let requestVersion = 0;
 let pending: Promise<void> | undefined;
 let definitions: Promise<ProviderDefinition[]> | undefined;
-const listeners = new Set<() => void>();
 
 function publish(patch: Partial<ApiProfileCatalog>) {
-  catalog = { ...catalog, ...patch };
-  listeners.forEach((listener) => listener());
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  catalogStore.update((current) => ({ ...current, ...patch }));
 }
 
 export function refreshApiProfileCatalog(force = false): Promise<void> {
   if (!force && pending) return pending;
+  const catalog = catalogStore.get();
   const hasCredentialError = catalog.profiles.some((profile) => profile.status === "credential_error");
   if (!force && loaded && !catalog.error && !hasCredentialError) return Promise.resolve();
   const version = ++requestVersion;
@@ -54,7 +54,7 @@ export function refreshApiProfileCatalog(force = false): Promise<void> {
 }
 
 export function useApiProfileCatalog(enabled = true): ApiProfileCatalog {
-  const snapshot = useSyncExternalStore(subscribe, () => catalog);
+  const snapshot = useStoreValue(catalogStore);
   useEffect(() => {
     if (enabled) void refreshApiProfileCatalog().catch(() => undefined);
   }, [enabled]);

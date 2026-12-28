@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -10,7 +12,7 @@ use crate::app_ops::search::{
 };
 use crate::db::subtitle_search::SubtitleSearchRequest;
 
-use super::{ApiResult, ContentState, api_error};
+use super::{ApiResult, AppState, api_error};
 
 fn map_search_error(error: SubtitleSearchError) -> (StatusCode, Json<Value>) {
     api_error(StatusCode::UNPROCESSABLE_ENTITY, error.code, error.detail)
@@ -39,7 +41,7 @@ pub(super) struct SubtitleFacetsQuery {
 }
 
 pub(super) async fn subtitles(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
     Query(input): Query<SubtitleSearchQuery>,
 ) -> ApiResult<Json<Value>> {
     let limit = parse_bounded(input.limit.as_deref(), DEFAULT_LIMIT, MAX_LIMIT, "limit")
@@ -48,6 +50,7 @@ pub(super) async fn subtitles(
         .map_err(map_search_error)?;
     let request = build_search_request(input, limit, offset).map_err(map_search_error)?;
     let page = state
+        .content
         .db_read_call(move |db| db.search_subtitles_filtered(&request))
         .await
         .map_err(|error| {
@@ -61,11 +64,12 @@ pub(super) async fn subtitles(
 }
 
 pub(super) async fn facets(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
     Query(input): Query<SubtitleFacetsQuery>,
 ) -> ApiResult<Json<Value>> {
     let conversation_id = clean_opt(input.conversation_id);
     let result = state
+        .content
         .db_read_call(move |db| db.subtitle_search_facets(conversation_id.as_deref()))
         .await
         .map_err(|error| {

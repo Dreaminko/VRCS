@@ -1,6 +1,12 @@
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  createExternalStore,
+  useStoreSelector,
+  useStoreValue,
+  type StoreListener,
+} from "../shared/external-store";
 import { catalogConversation, sameCoreConversation } from "./conversation-state";
 import {
   conversationsFromCatalog,
@@ -9,70 +15,46 @@ import {
   type CoreConversation,
 } from "./conversations";
 
-type Listener = () => void;
-
 const EMPTY_CONVERSATIONS: ConversationSummary[] = [];
-
 const nullCatalogSnapshot = (): ConversationCatalog | null => null;
-const noopSubscribe = () => () => undefined;
 
-let currentCatalog: ConversationCatalog | null = null;
-let currentSelectedConversationId: string | null = null;
-
-const catalogListeners = new Set<Listener>();
-const selectedIdListeners = new Set<Listener>();
-
-function notify(listeners: Set<Listener>): void {
-  for (const listener of listeners) listener();
-}
+const catalogStore = createExternalStore<ConversationCatalog | null>(null);
+const selectedIdStore = createExternalStore<string | null>(null);
 
 export function getConversationCatalog(): ConversationCatalog | null {
-  return currentCatalog;
+  return catalogStore.get();
 }
 
 export function publishConversationCatalog(next: ConversationCatalog | null): boolean {
-  if (next === currentCatalog) return false;
-  currentCatalog = next;
-  notify(catalogListeners);
-  return true;
+  return catalogStore.publish(next);
 }
 
-export function subscribeConversationCatalog(listener: Listener): () => void {
-  catalogListeners.add(listener);
-  return () => {
-    catalogListeners.delete(listener);
-  };
+export function subscribeConversationCatalog(listener: StoreListener): () => void {
+  return catalogStore.subscribe(listener);
 }
 
 export function getSelectedConversationId(): string | null {
-  return currentSelectedConversationId;
+  return selectedIdStore.get();
 }
 
 export function publishSelectedConversationId(next: string | null): boolean {
-  if (next === currentSelectedConversationId) return false;
-  currentSelectedConversationId = next;
-  notify(selectedIdListeners);
-  return true;
+  return selectedIdStore.publish(next);
 }
 
-export function subscribeSelectedConversationId(listener: Listener): () => void {
-  selectedIdListeners.add(listener);
-  return () => {
-    selectedIdListeners.delete(listener);
-  };
+export function subscribeSelectedConversationId(listener: StoreListener): () => void {
+  return selectedIdStore.subscribe(listener);
 }
 
 export function resetConversationStore(): void {
-  publishConversationCatalog(null);
-  publishSelectedConversationId(null);
+  catalogStore.reset();
+  selectedIdStore.reset();
 }
 
 export function useConversationCatalogValue(enabled = true): ConversationCatalog | null {
-  return useSyncExternalStore(
-    enabled ? subscribeConversationCatalog : noopSubscribe,
-    enabled ? getConversationCatalog : nullCatalogSnapshot,
-    nullCatalogSnapshot,
-  );
+  return useStoreValue(catalogStore, {
+    enabled,
+    disabledValue: nullCatalogSnapshot,
+  });
 }
 
 export function useConversationCatalogSelector<T>(
@@ -80,49 +62,11 @@ export function useConversationCatalogSelector<T>(
   isEqual: (previous: T, next: T) => boolean = Object.is,
   enabled = true,
 ): T {
-  const selectorRef = useRef(selector);
-  const isEqualRef = useRef(isEqual);
-  selectorRef.current = selector;
-  isEqualRef.current = isEqual;
-  const cacheRef = useRef<{
-    hasValue: boolean;
-    catalog: ConversationCatalog | null;
-    selector: (catalog: ConversationCatalog | null) => T;
-    value: T;
-  }>({
-    hasValue: false,
-    catalog: null,
-    selector,
-    value: undefined as T,
+  return useStoreSelector(catalogStore, selector, {
+    isEqual,
+    enabled,
+    disabledState: nullCatalogSnapshot,
   });
-
-  const getSnapshot = useCallback(() => {
-    const catalog = enabled ? getConversationCatalog() : null;
-    const currentSelector = selectorRef.current;
-    const cached = cacheRef.current;
-    if (cached.hasValue && cached.catalog === catalog && cached.selector === currentSelector) {
-      return cached.value;
-    }
-    const next = currentSelector(catalog);
-    if (cached.hasValue && isEqualRef.current(cached.value, next)) {
-      cached.catalog = catalog;
-      cached.selector = currentSelector;
-      return cached.value;
-    }
-    cacheRef.current = {
-      hasValue: true,
-      catalog,
-      selector: currentSelector,
-      value: next,
-    };
-    return next;
-  }, [enabled]);
-
-  return useSyncExternalStore(
-    enabled ? subscribeConversationCatalog : noopSubscribe,
-    getSnapshot,
-    getSnapshot,
-  );
 }
 
 export function useConversationSummaries(enabled = true): ConversationSummary[] {

@@ -1137,7 +1137,6 @@ test("Requirement 8: ConnectionSettingsSection passes OSC test error reason thro
     runner.render(() => ConnectionSettingsSection({
       draft,
       features: draft.features,
-      health: null,
       saveState: "idle",
       applySettings: () => undefined,
       onTest: async () => { throw nextError; },
