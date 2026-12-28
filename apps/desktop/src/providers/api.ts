@@ -78,7 +78,7 @@ export const providersApi = {
   ) => {
     const query = new URLSearchParams({ capability });
     if (serviceId) query.set("service_id", serviceId);
-    if (model?.trim()) query.set("model", model.trim());
+    if (model !== undefined) query.set("model", model.trim());
     return request<ConnectionDiagnostic>(
       `/api/profile/${profileId}/test?${query.toString()}`,
       { method: "POST", signal: options?.signal, timeoutMs: options?.timeoutMs ?? 125_000 },
