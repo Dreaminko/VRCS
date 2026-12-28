@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -7,7 +9,7 @@ use serde_json::{Value, json};
 use crate::config::JaRubyScript;
 use crate::ruby::{JA_SUDACHI_ASSET_ID, RubyAnnotation, RubyAssetStatus};
 
-use super::{ApiResult, ServiceContext, api_error, api_error_with_params};
+use super::{ApiResult, AppState, api_error, api_error_with_params};
 
 const MAX_BATCH_ITEMS: usize = 64;
 const MAX_ITEM_CHARS: usize = 4_000;
@@ -68,7 +70,7 @@ fn ruby_asset_error(code: &'static str, error: String) -> (StatusCode, Json<Valu
 }
 
 pub(super) async fn annotate(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Json(request): Json<RubyAnnotateRequest>,
 ) -> ApiResult<Json<RubyAnnotateResponse>> {
     if request.items.len() > MAX_BATCH_ITEMS {
@@ -113,7 +115,7 @@ pub(super) async fn annotate(
 }
 
 pub(super) async fn assets_list(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<RubyAssetsListResponse>> {
     let status = state
         .config
@@ -127,7 +129,7 @@ pub(super) async fn assets_list(
 }
 
 pub(super) async fn asset_download(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> ApiResult<(StatusCode, Json<RubyAssetStatus>)> {
     ensure_asset_id(&id)?;
@@ -140,7 +142,7 @@ pub(super) async fn asset_download(
 }
 
 pub(super) async fn asset_cancel(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<RubyAssetStatus>> {
     ensure_asset_id(&id)?;
@@ -149,7 +151,7 @@ pub(super) async fn asset_cancel(
 }
 
 pub(super) async fn asset_delete(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<RubyAssetStatus>> {
     ensure_asset_id(&id)?;

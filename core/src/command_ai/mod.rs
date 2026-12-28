@@ -31,7 +31,7 @@ use crate::mcp::settings_patch::{McpToolError, update_settings_with_patch};
 use crate::mcp::tools::{
     call_tool_internal, compose_and_preview_chatbox, send_chatbox_with_source,
 };
-use crate::runtime::{AppState, CaptureContext, ServiceContext};
+use crate::runtime::AppState;
 
 use self::prompt::{
     ModelStep, ParsedPlan, build_base_input, build_context_catalog, build_instructions,
@@ -485,13 +485,12 @@ pub(crate) async fn execute(
             let input: Args = serde_json::from_value(req.params).map_err(|err| {
                 CommandExecuteError::invalid("command_ai.invalid_params", err.to_string())
             })?;
-            let cap_ctx = CaptureContext::from_app(state);
             match input.action.as_str() {
                 "start" => {
                     let CaptureStartOutcome {
                         device,
                         microphone_device,
-                    } = start_capture(&cap_ctx, CaptureStartInput::default())
+                    } = start_capture(state, CaptureStartInput::default())
                         .await
                         .map_err(|err| CommandExecuteError::invalid(err.code, err.detail))?;
                     json!({
@@ -501,7 +500,7 @@ pub(crate) async fn execute(
                     })
                 }
                 "stop" => {
-                    stop_capture(&cap_ctx).await;
+                    stop_capture(state).await;
                     json!({ "running": false })
                 }
                 _ => {
@@ -513,10 +512,11 @@ pub(crate) async fn execute(
             }
         }
         CommandActionKind::NewConversation => {
-            let svc_ctx = ServiceContext::from_app(state);
-            let catalog = archive_active_conversation(svc_ctx).await.map_err(|err| {
-                CommandExecuteError::invalid("conversations.create_failed", err.to_string())
-            })?;
+            let catalog = archive_active_conversation(Arc::clone(state))
+                .await
+                .map_err(|err| {
+                    CommandExecuteError::invalid("conversations.create_failed", err.to_string())
+                })?;
             json!({
                 "active_id": catalog.conversations.iter().find(|c| c.active).map(|c| c.id.as_str()),
                 "count": catalog.conversations.len(),

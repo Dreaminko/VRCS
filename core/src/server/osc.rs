@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -5,10 +7,10 @@ use serde_json::{Value, json};
 
 use crate::app_ops::osc::{UnitextError, clear_unitext};
 
-use super::{ApiResult, IntegrationState, api_error};
+use super::{ApiResult, AppState, api_error};
 
-pub(super) async fn test_message(State(state): State<IntegrationState>) -> ApiResult<Json<Value>> {
-    state.osc.queue_test().map_err(|code| {
+pub(super) async fn test_message(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
+    state.integrations.osc.queue_test().map_err(|code| {
         let (status, detail) = match code {
             "osc.disabled" => (StatusCode::CONFLICT, "OSC chatbox output is disabled"),
             "osc.blocked_vrchat_muted" => (
@@ -26,8 +28,9 @@ pub(super) async fn test_message(State(state): State<IntegrationState>) -> ApiRe
     Ok(Json(json!({ "queued": true })))
 }
 
-pub(super) async fn test_unitext(State(state): State<IntegrationState>) -> ApiResult<Json<Value>> {
+pub(super) async fn test_unitext(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
     state
+        .integrations
         .unitext
         .queue_test()
         .map_err(UnitextError::from_code)
@@ -36,7 +39,7 @@ pub(super) async fn test_unitext(State(state): State<IntegrationState>) -> ApiRe
 }
 
 pub(super) async fn clear_unitext_handler(
-    State(state): State<IntegrationState>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<Value>> {
     clear_unitext(&state).map_err(map_unitext_http_error)?;
     Ok(Json(json!({ "cleared": true })))

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -5,7 +7,7 @@ use serde::Deserialize;
 
 use crate::credentials;
 
-use super::{ApiResult, ServiceContext, api_error};
+use super::{ApiResult, AppState, api_error};
 
 #[derive(Deserialize)]
 pub(super) struct TokenInput {
@@ -26,13 +28,13 @@ pub(super) async fn token_status() -> ApiResult<Json<credentials::CredentialStat
 }
 
 pub(super) async fn runtime_status(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
 ) -> Json<crate::vrcx::VrcxRuntimeStatus> {
     Json(state.integrations.vrcx.status())
 }
 
 pub(super) async fn token_write(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<TokenInput>,
 ) -> ApiResult<Json<credentials::CredentialStatus>> {
     credentials::finish_mutation(async move {
@@ -85,7 +87,7 @@ pub(super) async fn token_write(
 }
 
 pub(super) async fn token_delete(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<credentials::CredentialStatus>> {
     credentials::finish_mutation(async move {
         let _config_control = state.config.config_control.lock().await;
@@ -131,7 +133,7 @@ pub(super) async fn token_delete(
 }
 
 pub(super) async fn test_connection(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<crate::vrcx::VrcxRuntimeStatus>> {
     let token = credentials::blocking(credentials::read_vrcx_token_for_use)
         .await

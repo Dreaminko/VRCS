@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -6,9 +8,9 @@ use serde_json::{Value, json};
 use crate::anki as anki_service;
 use crate::models::CardRequest;
 
-use super::{ApiResult, ServiceContext, api_error, api_error_with_params};
+use super::{ApiResult, AppState, api_error, api_error_with_params};
 
-pub(super) async fn anki_status(State(state): State<ServiceContext>) -> Json<Value> {
+pub(super) async fn anki_status(State(state): State<Arc<AppState>>) -> Json<Value> {
     let config = state
         .config
         .config
@@ -20,7 +22,7 @@ pub(super) async fn anki_status(State(state): State<ServiceContext>) -> Json<Val
 }
 
 pub(crate) async fn anki_add_card(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Json(card): Json<CardRequest>,
 ) -> ApiResult<Json<Value>> {
     card.validate()

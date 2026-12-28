@@ -8,7 +8,7 @@ use crate::app_ops::search::{
 };
 use crate::app_ops::translation::translate_chatbox_text;
 use crate::config::FeatureKey;
-use crate::runtime::{AppState, ServiceContext};
+use crate::runtime::AppState;
 
 use super::super::settings_patch::McpToolError;
 use super::{PermissionGroup, ToolSpec, parse_args};
@@ -355,9 +355,8 @@ pub(super) async fn call(
                     "text must contain 1 to 2000 characters",
                 ));
             }
-            let svc_ctx = ServiceContext::from_app(state);
             let res = translate_chatbox_text(
-                &svc_ctx,
+                state,
                 text,
                 input.source_language.as_deref(),
                 input.target_language.as_deref(),

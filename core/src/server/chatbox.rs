@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -6,10 +8,10 @@ use serde_json::{Value, json};
 use crate::app_ops::chatbox as chatbox_ops;
 use crate::chatbox::{ChatboxComposeInput, ChatboxPreferences, preview_chatbox_with_limit};
 
-use super::{ApiResult, OutputContext, api_error, map_app_op_error};
+use super::{ApiResult, AppState, api_error, map_app_op_error};
 
 pub(super) async fn preview(
-    State(state): State<OutputContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<ChatboxComposeInput>,
 ) -> ApiResult<Json<Value>> {
     let (send_osc, send_unitext) = chatbox_ops::resolve_outputs(
@@ -23,7 +25,7 @@ pub(super) async fn preview(
     Ok(Json(json!(preview)))
 }
 
-pub(super) async fn get_preferences(State(state): State<OutputContext>) -> Json<Value> {
+pub(super) async fn get_preferences(State(state): State<Arc<AppState>>) -> Json<Value> {
     let prefs = state
         .content
         .chatbox_preferences
@@ -34,7 +36,7 @@ pub(super) async fn get_preferences(State(state): State<OutputContext>) -> Json<
 }
 
 pub(super) async fn update_preferences(
-    State(state): State<OutputContext>,
+    State(state): State<Arc<AppState>>,
     Json(prefs): Json<ChatboxPreferences>,
 ) -> ApiResult<Json<Value>> {
     if prefs.target_language.chars().count() > crate::providers::MAX_TRANSLATION_LANGUAGE_LENGTH
@@ -55,7 +57,7 @@ pub(super) async fn update_preferences(
 }
 
 pub(super) async fn send(
-    State(state): State<OutputContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<ChatboxComposeInput>,
 ) -> ApiResult<Json<Value>> {
     chatbox_ops::send_input(&state, input, "manual")

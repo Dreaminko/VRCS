@@ -13,7 +13,7 @@ use crate::learning::{
 };
 
 use super::super::sse::{sse_error_event, sse_event, sse_response};
-use super::super::{ApiResult, ServiceContext};
+use super::super::{ApiResult, AppState};
 use super::analysis::learning_ai_config;
 use super::helpers::{
     learning_db_call, learning_validation_error, load_editable_item, validate_id,
@@ -28,7 +28,7 @@ fn sse_learning_error(error: &LearningError) -> Result<Event, Infallible> {
 }
 
 pub(in crate::server) async fn learning_item_analysis_stream(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     Json(mut request): Json<AnalyzeLearningItemRequest>,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
@@ -83,7 +83,7 @@ pub(in crate::server) async fn learning_item_analysis_stream(
 }
 
 pub(in crate::server) async fn selection_query_stream(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Json(mut request): Json<SelectionQueryRequest>,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
     let (profiles, learning) = learning_ai_config(&state)?;
@@ -173,7 +173,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let state = ServiceContext::from_app(&handle.state);
+        let state = Arc::clone(&handle.state);
         {
             let mut config = state.config.config.write().unwrap();
             config.asr.api_profiles.push(crate::config::ApiProfile {

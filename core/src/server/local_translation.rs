@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiResult, ServiceContext, api_error};
+use super::{ApiResult, AppState, api_error};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -15,12 +15,12 @@ pub(super) struct DownloadInput {
     revision: String,
 }
 
-pub(super) async fn status(State(state): State<ServiceContext>) -> ApiResult<Json<Value>> {
+pub(super) async fn status(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
     Ok(Json(status_value(&state).await?))
 }
 
 pub(super) async fn download(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<DownloadInput>,
 ) -> ApiResult<Json<Value>> {
     crate::platform_capabilities::require_local_translation().map_err(|code| {
@@ -53,13 +53,13 @@ pub(super) async fn download(
     Ok(Json(status_value(&state).await?))
 }
 
-pub(super) async fn cancel(State(state): State<ServiceContext>) -> ApiResult<Json<Value>> {
+pub(super) async fn cancel(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
     state.content.local_translation_models.cancel().await;
     Ok(Json(status_value(&state).await?))
 }
 
 pub(super) async fn delete(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     require_model(&id)?;
@@ -88,7 +88,7 @@ pub(super) async fn delete(
     })))
 }
 
-async fn status_value(state: &ServiceContext) -> ApiResult<Value> {
+async fn status_value(state: &Arc<AppState>) -> ApiResult<Value> {
     let models = Arc::clone(&state.content.local_translation_models);
     let model = tokio::task::spawn_blocking(move || models.status())
         .await

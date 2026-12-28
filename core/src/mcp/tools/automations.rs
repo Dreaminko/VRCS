@@ -10,7 +10,7 @@ use crate::automation::{
 };
 use crate::config::FeatureKey;
 use crate::db::db_call;
-use crate::runtime::{AppState, CaptureContext};
+use crate::runtime::AppState;
 
 use super::super::settings_patch::McpToolError;
 use super::{PermissionGroup, ToolSpec, empty_schema, parse_args};
@@ -215,16 +215,14 @@ pub(super) fn handles(name: &str) -> bool {
 }
 
 pub(crate) async fn list_automations_payload(state: &Arc<AppState>) -> Result<Value, McpToolError> {
-    let cap_ctx = CaptureContext::from_app(state);
-    let snapshot = list_automations_snapshot(&cap_ctx)
+    let snapshot = list_automations_snapshot(state)
         .await
         .map_err(|error| McpToolError::new("automation.list_failed", error.to_string()))?;
     Ok(json!(snapshot))
 }
 
 pub(crate) fn automation_catalog_payload(state: &Arc<AppState>) -> Value {
-    let cap_ctx = CaptureContext::from_app(state);
-    let context = live_context(&cap_ctx, TriggerType::Manual, None);
+    let context = live_context(state, TriggerType::Manual, None);
     let cfg = state.config.config.read().expect("config lock").clone();
     build_automation_catalog(&cfg, &context)
 }
@@ -275,7 +273,6 @@ pub(super) async fn call(
                 Some(value) => Some(value),
             };
             let overrides: AutomationContextOverrides = parse_args(Value::Object(obj))?;
-            let cap_ctx = CaptureContext::from_app(state);
             let rule = if let Some(draft_val) = draft {
                 let draft = normalize_automation_input_value(draft_val)?;
                 AutomationRule::from_draft(id.unwrap_or_else(|| "draft".into()), draft)
@@ -303,7 +300,7 @@ pub(super) async fn call(
                     })?
             };
 
-            let record = dry_run_rule(&cap_ctx, &rule, overrides).await;
+            let record = dry_run_rule(state, &rule, overrides).await;
             Ok(json!({ "run": record }))
         }
         "vrcs_create_automation" => {
@@ -412,9 +409,8 @@ pub(super) async fn call(
                 .await
                 .map_err(|error| McpToolError::new("automation.load_failed", error.to_string()))?
                 .ok_or_else(|| McpToolError::new("automation.not_found", "Automation not found"))?;
-            let cap_ctx = CaptureContext::from_app(state);
-            let ctx = live_context(&cap_ctx, TriggerType::Manual, None);
-            let (record, _) = execute_rule(&cap_ctx, &rule, ctx, false, false, None, 0).await;
+            let ctx = live_context(state, TriggerType::Manual, None);
+            let (record, _) = execute_rule(state, &rule, ctx, false, false, None, 0).await;
             let undo = state.integrations.automation.undo_info();
             Ok(json!({ "run": record, "undo": undo }))
         }

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 
@@ -5,7 +7,7 @@ use crate::config::AppConfig;
 use crate::credentials;
 
 use super::token_handlers::{self, ReloadFuture, RollbackTokenSpec, TokenInput};
-use super::{ApiResult, SettingsContext};
+use super::{ApiResult, AppState};
 
 pub(super) const TOKEN_SPEC: RollbackTokenSpec = RollbackTokenSpec {
     status: credentials::external_api_token_status,
@@ -25,7 +27,7 @@ pub(super) const TOKEN_SPEC: RollbackTokenSpec = RollbackTokenSpec {
 };
 
 fn reload_external_api_if_active<'a>(
-    state: &'a SettingsContext,
+    state: &'a Arc<AppState>,
     config: &'a AppConfig,
     token: String,
 ) -> ReloadFuture<'a> {
@@ -43,7 +45,7 @@ pub(super) async fn token_status() -> ApiResult<Json<credentials::CredentialStat
 }
 
 pub(super) async fn runtime_status(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
 ) -> Json<crate::external_api::ExternalApiRuntimeStatus> {
     Json(
         state
@@ -56,14 +58,14 @@ pub(super) async fn runtime_status(
 }
 
 pub(super) async fn token_write(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<TokenInput>,
 ) -> ApiResult<Json<credentials::CredentialStatus>> {
     token_handlers::token_write(TOKEN_SPEC, state, input).await
 }
 
 pub(super) async fn token_delete(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<credentials::CredentialStatus>> {
     token_handlers::token_delete(TOKEN_SPEC, state).await
 }
