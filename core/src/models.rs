@@ -152,6 +152,8 @@ pub struct SettingsUpdate {
     pub ocr: VrOcrConfig,
     #[serde(default)]
     pub vision: crate::config::VisionConfig,
+    #[serde(default)]
+    pub ruby: crate::config::RubyConfig,
 }
 
 #[derive(Debug, Clone, Deserialize)]

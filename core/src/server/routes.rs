@@ -10,7 +10,7 @@ use crate::yomitan;
 use super::{
     AppState, anki, automations, capabilities, capture, chatbox, cloud, command_ai, conversations,
     dictionary, external, glossaries, health, lan, learning, local_llama, local_translation, mcp,
-    ocr, osc, provider_diagnostics, qwen_models, search, settings, storage, translation,
+    ocr, osc, provider_diagnostics, qwen_models, ruby, search, settings, storage, translation,
     update_ui_language, vrcx, ws,
 };
 
@@ -168,6 +168,11 @@ pub(super) fn cloud_and_models_routes() -> Router<Arc<AppState>> {
         )
         .route("/api/ocr/models/download", post(ocr::model_download))
         .route("/api/ocr/runtime", get(ocr::runtime_status))
+        .route("/api/ruby/annotate", post(ruby::annotate))
+        .route("/api/ruby/assets", get(ruby::assets_list))
+        .route("/api/ruby/assets/{id}/download", post(ruby::asset_download))
+        .route("/api/ruby/assets/{id}/cancel", post(ruby::asset_cancel))
+        .route("/api/ruby/assets/{id}", delete(ruby::asset_delete))
         .route("/api/providers", get(cloud::provider_list))
         .route(
             "/api/profile",

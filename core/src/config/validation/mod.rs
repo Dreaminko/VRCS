@@ -7,6 +7,7 @@ mod language;
 mod model_assignment;
 mod ocr;
 mod recognition;
+mod ruby;
 mod runtime;
 mod shared;
 mod translation;
@@ -121,6 +122,7 @@ impl AppConfig {
         conversation_titles::validate_conversation_titles(self)?;
         runtime::validate_vrchat_player_id(&self.vrchat_player_id)?;
         ocr::validate_ocr(self)?;
+        ruby::validate_ruby(&self.ruby)?;
         Ok(())
     }
 }

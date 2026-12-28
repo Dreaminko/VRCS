@@ -13,6 +13,7 @@ pub(super) struct PostCommitUpdates {
     vrcx_changed: bool,
     vr_overlay_changed: bool,
     vision_changed: bool,
+    ruby_changed: bool,
     local_inference_changed: bool,
     local_translation_changed: bool,
     ocr_device_changed: bool,
@@ -30,6 +31,7 @@ impl PostCommitUpdates {
             local_translation_changed: candidate.local_translation != current.local_translation,
             ocr_device_changed: candidate.ocr.device != current.ocr.device
                 || candidate.ocr.gpu_device != current.ocr.gpu_device,
+            ruby_changed: candidate.ruby != current.ruby,
             vision_changed: candidate.vision != current.vision
                 || candidate.features != current.features
                 || current.vision.profile_id.as_ref().is_some_and(|id| {
@@ -102,6 +104,16 @@ impl PostCommitUpdates {
                 .config
                 .vision_config_tx
                 .send_replace(crate::config::apply_feature_gates(candidate).vision);
+        }
+        if self.ruby_changed {
+            state
+                .config
+                .ruby_service
+                .update_config(candidate.ruby.clone());
+            state
+                .config
+                .ruby_config_tx
+                .send_replace(candidate.ruby.clone());
         }
         if !candidate.features.ocr {
             state.config.local_ocr.cancel_download().await;

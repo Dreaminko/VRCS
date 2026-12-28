@@ -65,6 +65,7 @@ const GITHUB_PROXIES: [&str; 4] = [
     "https://gh.ddlc.top/",
 ];
 const PYPI_OFFICIAL_PREFIX: &str = "https://files.pythonhosted.org/packages/";
+pub(crate) const SUDACHIDICT_CORE_WHEEL_URL: &str = "https://files.pythonhosted.org/packages/3d/6a/9dddc36e33ff7f86e394315a77b90d0f41bfd161e011d77a8397662d53e0/sudachidict_core-20261015-py3-none-any.whl";
 const PYPI_MIRRORS: [&str; 5] = [
     "https://pypi.tuna.tsinghua.edu.cn/packages/",
     "https://mirrors.aliyun.com/pypi/packages/",
@@ -284,7 +285,9 @@ fn github_mirrors(official: &str) -> Option<Vec<String>> {
 }
 
 fn pypi_mirrors(official: &str) -> Option<Vec<String>> {
-    if !crate::ort_runtime::PINNED_WHEEL_URLS.contains(&official) {
+    if !crate::ort_runtime::PINNED_WHEEL_URLS.contains(&official)
+        && official != SUDACHIDICT_CORE_WHEEL_URL
+    {
         return None;
     }
     let rest = official.strip_prefix(PYPI_OFFICIAL_PREFIX)?;
@@ -416,6 +419,19 @@ mod tests {
 
         *auto.pypi_probe.lock().await = Some(Mirror);
         assert_eq!(auto.urls(official).await, expected_mirror_first);
+
+        let sudachi_rest = SUDACHIDICT_CORE_WHEEL_URL
+            .strip_prefix(PYPI_OFFICIAL_PREFIX)
+            .unwrap();
+        let mut expected_sudachi: Vec<String> = PYPI_MIRRORS
+            .iter()
+            .map(|prefix| format!("{prefix}{sudachi_rest}"))
+            .collect();
+        expected_sudachi.push(SUDACHIDICT_CORE_WHEEL_URL.to_owned());
+        assert_eq!(
+            auto.urls(SUDACHIDICT_CORE_WHEEL_URL).await,
+            expected_sudachi
+        );
     }
 
     #[tokio::test]

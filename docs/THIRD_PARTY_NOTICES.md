@@ -6,6 +6,7 @@ notices and license terms remain applicable.
 - Tauri — MIT OR Apache-2.0
 - whatlang (local original-language inference) — MIT
 - ferrous-opencc (Simplified/Traditional Chinese conversion) — Apache-2.0
+- sudachi.rs and SudachiDict (Japanese morphological analysis and readings) — Apache-2.0
 - vrchat-output-log — MIT OR Apache-2.0
 - React and React DOM — MIT
 - react-markdown and remark-gfm — MIT
@@ -59,3 +60,5 @@ and remain subject to the upstream Apache-2.0 license. Local image processing
 follows the PaddleX reference algorithms, Copyright PaddlePaddle Authors.
 The ONNX Runtime dynamic library is downloaded on demand when local VAD,
 Smart Turn, or local OCR is used, and remains subject to the MIT license.
+The SudachiDict core dictionary is downloaded on demand through Ruby annotation
+settings and remains subject to the upstream Apache-2.0 license.

@@ -47,6 +47,7 @@ pub(crate) fn config_from_update(update: SettingsUpdate) -> AppConfig {
         vr_overlay: update.vr_overlay,
         ocr: update.ocr,
         vision: update.vision,
+        ruby: update.ruby,
     }
 }
 

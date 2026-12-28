@@ -9,9 +9,11 @@ pub(super) struct ModelDirectoryChange {
     pub(super) candidate_path: PathBuf,
     previous_path: PathBuf,
     previous_ocr_path: PathBuf,
+    previous_ruby_path: PathBuf,
     models_moved: bool,
     translation_moved: bool,
     ocr_moved: bool,
+    ruby_moved: bool,
 }
 
 impl ModelDirectoryChange {
@@ -36,9 +38,11 @@ impl ModelDirectoryChange {
             candidate_path,
             previous_path: state.capture.model_manager.model_dir(),
             previous_ocr_path: state.config.local_ocr.model_dir(),
+            previous_ruby_path: state.config.ruby_service.model_dir(),
             models_moved: false,
             translation_moved: false,
             ocr_moved: false,
+            ruby_moved: false,
         }
     }
 
@@ -58,12 +62,18 @@ impl ModelDirectoryChange {
             self.translation_moved = true;
             move_ocr_directory(state, crate::ocr::model_directory(&self.candidate_path)).await?;
             self.ocr_moved = true;
+            move_ruby_directory(state, crate::ruby::model_directory(&self.candidate_path)).await?;
+            self.ruby_moved = true;
         }
         Ok(())
     }
 
     pub(super) async fn rollback(&mut self, state: &SettingsContext) -> Result<(), String> {
-        if !self.models_moved && !self.translation_moved && !self.ocr_moved {
+        if !self.models_moved
+            && !self.translation_moved
+            && !self.ocr_moved
+            && !self.ruby_moved
+        {
             return Ok(());
         }
         state.content.local_translation_models.cancel().await;
@@ -78,6 +88,12 @@ impl ModelDirectoryChange {
         }
         if let Err(error) = state.content.plamo_runtime.stop().await {
             errors.push(error);
+        }
+        if self.ruby_moved {
+            match move_ruby_directory(state, self.previous_ruby_path.clone()).await {
+                Ok(()) => self.ruby_moved = false,
+                Err(error) => errors.push(error),
+            }
         }
         if self.ocr_moved {
             match move_ocr_directory(state, self.previous_ocr_path.clone()).await {
@@ -124,4 +140,8 @@ async fn move_translation_models(
 
 async fn move_ocr_directory(state: &SettingsContext, path: PathBuf) -> Result<(), String> {
     state.config.local_ocr.move_model_dir(path).await
+}
+
+async fn move_ruby_directory(state: &SettingsContext, path: PathBuf) -> Result<(), String> {
+    state.config.ruby_service.move_model_dir(path).await
 }
