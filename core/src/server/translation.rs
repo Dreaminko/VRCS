@@ -106,10 +106,13 @@ pub(super) async fn prompt_preview(
             "context_char_count": context.iter().map(|entry| entry.text.chars().count()).sum::<usize>(),
         })));
     }
+    let glossary_source = (!prompt.cache_optimization_enabled)
+        .then_some(input.source_language.as_deref())
+        .flatten();
     let glossary = state
         .content
         .glossary
-        .llm_snapshot_for(input.source_language.as_deref(), target);
+        .llm_snapshot_for(glossary_source, target);
     let builder =
         TranslationPromptBuilder::new(&prompt).with_formatted_glossary(glossary.formatted());
     let builder = match room_context.as_ref() {

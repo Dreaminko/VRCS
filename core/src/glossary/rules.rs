@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::config::{
     AsrConfig, GlossaryCategory, GlossaryEntry, MAX_EFFECTIVE_GLOSSARY_ENTRIES,
@@ -180,9 +180,28 @@ fn lookup_target<'a>(targets: &'a BTreeMap<String, String>, target_lang: &str) -
     base_fallback
 }
 
+struct SeenRuleSlot {
+    first_index: usize,
+    first_lang: Option<String>,
+    seen_langs: HashSet<Option<String>>,
+}
+
+fn with_source_lang_note(note: Option<&str>, lang: Option<&str>) -> Option<String> {
+    let note = note.map(str::trim).filter(|n| !n.is_empty());
+    match (lang, note) {
+        (Some(lang), Some(note)) => Some(format!("source_lang={lang}; {note}")),
+        (Some(lang), None) => Some(format!("source_lang={lang}")),
+        (None, Some(note)) => Some(note.to_owned()),
+        (None, None) => None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn push_resolved_rule(
     rules: &mut Vec<ResolvedGlossaryRule>,
-    keys: &mut HashSet<(String, bool)>,
+    keys: &mut HashMap<(String, bool), SeenRuleSlot>,
+    allow_lang_homographs: bool,
+    rule_source_lang: Option<&str>,
     source: &str,
     target: Option<&str>,
     category: GlossaryCategory,
@@ -204,7 +223,19 @@ fn push_resolved_rule(
         },
         case_sensitive,
     );
-    if keys.insert(key) {
+    let normalized_lang = rule_source_lang.and_then(canonical_glossary_language_tag);
+    let Some(slot) = keys.get_mut(&key) else {
+        let idx = rules.len();
+        let mut seen_langs = HashSet::new();
+        seen_langs.insert(normalized_lang.clone());
+        keys.insert(
+            key,
+            SeenRuleSlot {
+                first_index: idx,
+                first_lang: normalized_lang,
+                seen_langs,
+            },
+        );
         rules.push(ResolvedGlossaryRule {
             source: source.to_owned(),
             target: target.map(str::to_owned),
@@ -215,7 +246,28 @@ fn push_resolved_rule(
                 .filter(|n| !n.is_empty())
                 .map(str::to_owned),
         });
+        return;
+    };
+    if !allow_lang_homographs
+        || normalized_lang.is_none()
+        || slot.first_lang.is_none()
+        || !slot.seen_langs.insert(normalized_lang.clone())
+        || rules[slot.first_index].target.as_deref() == target
+    {
+        return;
     }
+    if slot.seen_langs.len() == 2 {
+        let existing_note = rules[slot.first_index].note.clone();
+        rules[slot.first_index].note =
+            with_source_lang_note(existing_note.as_deref(), slot.first_lang.as_deref());
+    }
+    rules.push(ResolvedGlossaryRule {
+        source: source.to_owned(),
+        target: target.map(str::to_owned),
+        category,
+        case_sensitive,
+        note: with_source_lang_note(note, normalized_lang.as_deref()),
+    });
 }
 
 pub(crate) fn resolve_rules(
@@ -224,7 +276,8 @@ pub(crate) fn resolve_rules(
     target_lang: &str,
 ) -> Vec<ResolvedGlossaryRule> {
     let mut rules = Vec::new();
-    let mut keys = HashSet::new();
+    let mut keys = HashMap::new();
+    let allow_lang_homographs = source_lang.is_none();
 
     for entry in entries {
         if rules.len() >= MAX_EFFECTIVE_GLOSSARY_ENTRIES {
@@ -246,6 +299,8 @@ pub(crate) fn resolve_rules(
                 push_resolved_rule(
                     &mut rules,
                     &mut keys,
+                    allow_lang_homographs,
+                    entry.source_lang.as_deref(),
                     &entry.source,
                     Some(target),
                     entry.category,
@@ -256,6 +311,8 @@ pub(crate) fn resolve_rules(
                     push_resolved_rule(
                         &mut rules,
                         &mut keys,
+                        allow_lang_homographs,
+                        entry.source_lang.as_deref(),
                         alias,
                         Some(target),
                         entry.category,
@@ -267,6 +324,8 @@ pub(crate) fn resolve_rules(
                 push_resolved_rule(
                     &mut rules,
                     &mut keys,
+                    allow_lang_homographs,
+                    entry.source_lang.as_deref(),
                     &entry.source,
                     None,
                     entry.category,
@@ -277,6 +336,8 @@ pub(crate) fn resolve_rules(
                     push_resolved_rule(
                         &mut rules,
                         &mut keys,
+                        allow_lang_homographs,
+                        entry.source_lang.as_deref(),
                         alias,
                         None,
                         entry.category,
@@ -319,6 +380,8 @@ pub(crate) fn resolve_rules(
                         push_resolved_rule(
                             &mut rules,
                             &mut keys,
+                            allow_lang_homographs,
+                            cand_lang,
                             cand_term,
                             Some(out),
                             entry.category,

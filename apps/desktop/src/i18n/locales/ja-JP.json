@@ -1811,6 +1811,7 @@
         "previewPrompt": "ローカルプレビュー",
         "promptPreviewTitle": "次の LLM リクエストのシステム指示",
         "contextPreview": "最近の原文 {{count}} 件、{{chars}} 文字を添付",
+        "cacheOptimization": "プロンプトキャッシュの最適化",
         "contextEnabled": "最近の原文を添付",
         "contextSourcesTitle": "原文のソース",
         "contextSources": {

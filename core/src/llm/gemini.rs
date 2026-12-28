@@ -28,15 +28,9 @@ pub(super) async fn generate(
         &request,
         details.as_ref(),
     )?;
-    let request = generation_request(
-        http,
-        profile,
-        api_key,
-        request.model,
-        &body,
-        on_progress.is_some(),
-    )?;
-    generate_response(request, on_progress).await
+    let model = request.model;
+    let request = generation_request(http, profile, api_key, model, &body, on_progress.is_some())?;
+    generate_response(request, model, on_progress).await
 }
 
 pub(super) async fn generate_with_image(
@@ -58,15 +52,9 @@ pub(super) async fn generate_with_image(
         &request,
         details.as_ref(),
     )?;
-    let request = generation_request(
-        http,
-        profile,
-        api_key,
-        request.model,
-        &body,
-        on_progress.is_some(),
-    )?;
-    generate_response(request, on_progress).await
+    let model = request.model;
+    let request = generation_request(http, profile, api_key, model, &body, on_progress.is_some())?;
+    generate_response(request, model, on_progress).await
 }
 
 fn generation_request(
@@ -101,6 +89,7 @@ fn generation_request(
 
 async fn generate_response(
     request: reqwest::RequestBuilder,
+    model: &str,
     on_progress: Option<&LlmProgress>,
 ) -> Result<String, LlmError> {
     let response = request.send().await.map_err(network_error)?;
@@ -109,9 +98,10 @@ async fn generate_response(
         return Err(response_error(response).await);
     }
     if let Some(progress) = on_progress {
-        return stream_response(response, progress).await;
+        return stream_response(response, model, progress).await;
     }
     let value = response.json().await.map_err(invalid_response)?;
+    trace_usage(&value, model);
     parse_response(&value)
 }
 
@@ -253,6 +243,7 @@ fn model_id(model: &str) -> Result<&str, LlmError> {
 
 async fn stream_response(
     response: reqwest::Response,
+    model: &str,
     on_progress: &LlmProgress,
 ) -> Result<String, LlmError> {
     let mut chunks = response.bytes_stream();
@@ -260,17 +251,39 @@ async fn stream_response(
     let mut output = String::new();
     let mut event_data = String::new();
     let mut completed = false;
+    let mut last_usage: Option<Value> = None;
     while let Some(chunk) = chunks.next().await {
         buffer.extend_from_slice(&chunk.map_err(network_error)?);
         while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
             let line = buffer.drain(..=newline).collect::<Vec<_>>();
-            completed |= process_sse_line(&line, &mut event_data, &mut output, on_progress)?;
+            completed |= process_sse_line(
+                &line,
+                &mut event_data,
+                &mut output,
+                &mut last_usage,
+                on_progress,
+            )?;
         }
     }
     if !buffer.is_empty() {
-        completed |= process_sse_line(&buffer, &mut event_data, &mut output, on_progress)?;
+        completed |= process_sse_line(
+            &buffer,
+            &mut event_data,
+            &mut output,
+            &mut last_usage,
+            on_progress,
+        )?;
     }
-    completed |= process_sse_line(b"\n", &mut event_data, &mut output, on_progress)?;
+    completed |= process_sse_line(
+        b"\n",
+        &mut event_data,
+        &mut output,
+        &mut last_usage,
+        on_progress,
+    )?;
+    if let Some(usage) = &last_usage {
+        trace_usage(usage, model);
+    }
     completed_response(output, completed)
 }
 
@@ -278,6 +291,7 @@ fn process_sse_line(
     line: &[u8],
     event_data: &mut String,
     output: &mut String,
+    last_usage: &mut Option<Value>,
     on_progress: &LlmProgress,
 ) -> Result<bool, LlmError> {
     let line = std::str::from_utf8(line).map_err(|error| LlmError {
@@ -294,19 +308,55 @@ fn process_sse_line(
     if !line.is_empty() || event_data.is_empty() {
         return Ok(false);
     }
-    let value = serde_json::from_str(event_data).map_err(|error| LlmError {
+    let value: Value = serde_json::from_str(event_data).map_err(|error| LlmError {
         code: "llm.invalid_response",
         detail: error.to_string(),
         retryable: false,
         retry_after: None,
     })?;
     event_data.clear();
+    if value.get("usageMetadata").is_some() {
+        *last_usage = Some(value.clone());
+    }
     let completed = response_completed(&value)?;
     if let Some(text) = extract_raw_text(&value) {
         output.push_str(&text);
         on_progress(output);
     }
     Ok(completed)
+}
+
+fn trace_usage(value: &Value, model: &str) {
+    let Some(usage) = value.get("usageMetadata") else {
+        return;
+    };
+    let prompt_tokens = usage
+        .get("promptTokenCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let completion_tokens = usage
+        .get("candidatesTokenCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let reasoning_tokens = usage
+        .get("thoughtsTokenCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let prompt_cache_hit_tokens = usage
+        .get("cachedContentTokenCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let prompt_cache_miss_tokens = prompt_tokens.saturating_sub(prompt_cache_hit_tokens);
+    tracing::info!(
+        provider = "Google Gemini",
+        model,
+        prompt_tokens,
+        completion_tokens,
+        reasoning_tokens,
+        prompt_cache_hit_tokens,
+        prompt_cache_miss_tokens,
+        "LLM token usage"
+    );
 }
 
 fn response_completed(value: &Value) -> Result<bool, LlmError> {
@@ -676,7 +726,9 @@ mod tests {
             let partial =
                 "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}]}}]}\n\n";
             let response = sse_response(vec![format!("{partial}data: {event}\n\n").into_bytes()]);
-            let error = stream_response(response, &|_| {}).await.unwrap_err();
+            let error = stream_response(response, "gemini-2.5-flash", &|_| {})
+                .await
+                .unwrap_err();
             assert!(error.detail.contains(reason), "{error:?}");
             assert_eq!(error.retryable, retryable);
         }
@@ -693,7 +745,7 @@ mod tests {
         );
         let chunks = stream.as_bytes().iter().map(|byte| vec![*byte]).collect();
         assert_eq!(
-            stream_response(sse_response(chunks), &|_| {})
+            stream_response(sse_response(chunks), "gemini-2.5-flash", &|_| {})
                 .await
                 .unwrap(),
             "你好"
@@ -845,6 +897,7 @@ mod tests {
     fn appends_stream_chunks() {
         let mut output = String::new();
         let mut event_data = String::new();
+        let mut last_usage = None;
         let snapshots = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let captured = std::sync::Arc::clone(&snapshots);
         let progress = move |text: &str| captured.lock().unwrap().push(text.to_owned());
@@ -852,18 +905,34 @@ mod tests {
             br#"data: {"candidates":[{"content":{"parts":[{"text":"hel"}]}}]}"#,
             &mut event_data,
             &mut output,
+            &mut last_usage,
             &progress,
         )
         .unwrap();
-        process_sse_line(b"\n", &mut event_data, &mut output, &progress).unwrap();
+        process_sse_line(
+            b"\n",
+            &mut event_data,
+            &mut output,
+            &mut last_usage,
+            &progress,
+        )
+        .unwrap();
         process_sse_line(
             br#"data: {"candidates":[{"content":{"parts":[{"text":" lo"}]}}]}"#,
             &mut event_data,
             &mut output,
+            &mut last_usage,
             &progress,
         )
         .unwrap();
-        process_sse_line(b"\n", &mut event_data, &mut output, &progress).unwrap();
+        process_sse_line(
+            b"\n",
+            &mut event_data,
+            &mut output,
+            &mut last_usage,
+            &progress,
+        )
+        .unwrap();
         assert_eq!(output, "hel lo");
         assert_eq!(*snapshots.lock().unwrap(), ["hel", "hel lo"]);
     }

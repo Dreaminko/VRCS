@@ -40,6 +40,12 @@ pub struct LlmRequest<'a> {
     pub reasoning_control: Option<ReasoningSetting>,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct LlmCacheHints<'a> {
+    pub static_prefix_len: usize,
+    pub prompt_cache_key: Option<&'a str>,
+}
+
 pub type LlmProgress = dyn Fn(&str) + Send + Sync;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -328,6 +334,26 @@ impl LlmClient {
         request: LlmRequest<'_>,
         on_progress: Option<&LlmProgress>,
     ) -> Result<String, LlmError> {
+        self.generate_for_capability_with_cache(
+            profile,
+            api_key,
+            capability,
+            request,
+            LlmCacheHints::default(),
+            on_progress,
+        )
+        .await
+    }
+
+    pub(crate) async fn generate_for_capability_with_cache(
+        &self,
+        profile: &ApiProfile,
+        api_key: &str,
+        capability: &str,
+        request: LlmRequest<'_>,
+        cache_hints: LlmCacheHints<'_>,
+        on_progress: Option<&LlmProgress>,
+    ) -> Result<String, LlmError> {
         let started = Instant::now();
         let model = request.model.to_owned();
         let input_chars = request.input.chars().count();
@@ -339,10 +365,18 @@ impl LlmClient {
         let result = match providers::resolve_profile_capability(profile, capability) {
             Ok(resolved) => match resolved.service.adapter {
                 ServiceAdapter::OpenAiResponses => {
-                    openai::generate(&self.http, profile, api_key, request, on_progress).await
+                    openai::generate_with_cache(
+                        &self.http,
+                        profile,
+                        api_key,
+                        request,
+                        cache_hints,
+                        on_progress,
+                    )
+                    .await
                 }
                 ServiceAdapter::OpenAiChatCompletions { behavior } => {
-                    openai_compatible::generate(
+                    openai_compatible::generate_with_cache(
                         &self.http,
                         profile,
                         api_key,
@@ -350,12 +384,21 @@ impl LlmClient {
                         resolved.provider.display_name,
                         behavior,
                         details.as_ref(),
+                        cache_hints,
                         on_progress,
                     )
                     .await
                 }
                 ServiceAdapter::AlibabaChatCompletions => {
-                    alibaba::generate(&self.http, profile, api_key, request, on_progress).await
+                    alibaba::generate_with_cache(
+                        &self.http,
+                        profile,
+                        api_key,
+                        request,
+                        cache_hints,
+                        on_progress,
+                    )
+                    .await
                 }
                 ServiceAdapter::GeminiGenerateContent => {
                     gemini::generate(&self.http, profile, api_key, request, on_progress).await

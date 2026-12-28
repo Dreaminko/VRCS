@@ -21,6 +21,7 @@ import type {
   TranslationBackend,
 } from "../types";
 import { PreferenceToggle } from "../SettingsControls";
+import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { translationPromptVariableError } from "./translation-prompt-validation";
@@ -269,6 +270,17 @@ export function TranslationEnhancementSettings({
           </div>
         )}
 
+        {!local && (
+          <div className={`translation-context-setting ${(translation.prompt.cache_optimization_enabled ?? true) ? "enabled" : ""}`}>
+            <PreferenceToggle
+              title={t("settings.translation.cacheOptimization")}
+              checked={translation.prompt.cache_optimization_enabled ?? true}
+              disabled={disabled}
+              onChange={(cache_optimization_enabled) => update({ cache_optimization_enabled })}
+            />
+          </div>
+        )}
+
         <div className={`translation-context-setting ${translation.prompt.context_enabled ? "enabled" : ""}`}>
           <PreferenceToggle
             title={t("settings.translation.contextEnabled")}
@@ -276,7 +288,7 @@ export function TranslationEnhancementSettings({
             disabled={disabled}
             onChange={(context_enabled) => update({ context_enabled })}
           />
-          {translation.prompt.context_enabled && (
+          <SettingsDisclosure open={translation.prompt.context_enabled}>
             <div className="translation-context-panel">
               <div className="translation-context-group">
                 <strong className="translation-context-group-title">
@@ -349,7 +361,7 @@ export function TranslationEnhancementSettings({
                   : "settings.translation.contextPrivacyCloud")}</span>
               </div>}
             </div>
-          )}
+          </SettingsDisclosure>
         </div>
 
       </div>

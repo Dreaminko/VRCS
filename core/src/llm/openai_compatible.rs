@@ -12,7 +12,7 @@ use super::http::{
     completion_error, invalid_response, network_error, response_status_error_for_provider,
 };
 use super::reasoning::{self, InlineReasoningFilter};
-use super::{LlmError, LlmProgress, LlmRequest};
+use super::{LlmCacheHints, LlmError, LlmProgress, LlmRequest};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct SamplingOverrides {
@@ -81,10 +81,12 @@ pub(super) async fn generate_with_sampling(
         None,
         model_details,
         sampling,
+        LlmCacheHints::default(),
     )
     .await
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn generate(
     http: &reqwest::Client,
@@ -96,7 +98,33 @@ pub(super) async fn generate(
     model_details: Option<&super::openrouter::ModelDetails>,
     on_progress: Option<&LlmProgress>,
 ) -> Result<String, LlmError> {
-    generate_chat_completion(
+    generate_with_cache(
+        http,
+        profile,
+        api_key,
+        request,
+        provider_name,
+        behavior,
+        model_details,
+        LlmCacheHints::default(),
+        on_progress,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn generate_with_cache(
+    http: &reqwest::Client,
+    profile: &ApiProfile,
+    api_key: &str,
+    request: LlmRequest<'_>,
+    provider_name: &str,
+    behavior: OpenAiProtocolBehavior,
+    model_details: Option<&super::openrouter::ModelDetails>,
+    cache_hints: LlmCacheHints<'_>,
+    on_progress: Option<&LlmProgress>,
+) -> Result<String, LlmError> {
+    generate_chat_completion_with_sampling(
         http,
         chat_completions_url(profile)?,
         api_key,
@@ -107,6 +135,8 @@ pub(super) async fn generate(
         on_progress,
         None,
         model_details,
+        None,
+        cache_hints,
     )
     .await
 }
@@ -138,6 +168,7 @@ pub(super) async fn generate_with_image(
     .await
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn generate_standard(
     http: &reqwest::Client,
@@ -149,7 +180,33 @@ pub(super) async fn generate_standard(
     behavior: OpenAiProtocolBehavior,
     on_progress: Option<&LlmProgress>,
 ) -> Result<String, LlmError> {
-    generate_chat_completion(
+    generate_standard_with_cache(
+        http,
+        profile,
+        endpoint,
+        api_key,
+        request,
+        provider_name,
+        behavior,
+        LlmCacheHints::default(),
+        on_progress,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn generate_standard_with_cache(
+    http: &reqwest::Client,
+    profile: &ApiProfile,
+    endpoint: String,
+    api_key: &str,
+    request: LlmRequest<'_>,
+    provider_name: &str,
+    behavior: OpenAiProtocolBehavior,
+    cache_hints: LlmCacheHints<'_>,
+    on_progress: Option<&LlmProgress>,
+) -> Result<String, LlmError> {
+    generate_chat_completion_with_sampling(
         http,
         endpoint,
         api_key,
@@ -160,6 +217,8 @@ pub(super) async fn generate_standard(
         on_progress,
         None,
         None,
+        None,
+        cache_hints,
     )
     .await
 }
@@ -276,6 +335,7 @@ async fn generate_chat_completion(
         image,
         model_details,
         None,
+        LlmCacheHints::default(),
     )
     .await
 }
@@ -293,8 +353,11 @@ async fn generate_chat_completion_with_sampling(
     image: Option<&[u8]>,
     model_details: Option<&super::openrouter::ModelDetails>,
     sampling: Option<SamplingOverrides>,
+    cache_hints: LlmCacheHints<'_>,
 ) -> Result<String, LlmError> {
     let mut body = chat_completion_body(&request, behavior, on_progress.is_some());
+    apply_explicit_cache_control(&mut body, profile, &request, cache_hints);
+    apply_streaming_usage_options(&mut body, profile, behavior, on_progress.is_some());
     if profile.provider == OPENROUTER_PROVIDER {
         super::openrouter::apply_reasoning(&mut body, model_details, request.thinking_enabled);
     }
@@ -425,6 +488,99 @@ fn chat_completion_body(
         stream,
     );
     body
+}
+
+fn apply_explicit_cache_control(
+    body: &mut Value,
+    profile: &ApiProfile,
+    request: &LlmRequest<'_>,
+    cache_hints: LlmCacheHints<'_>,
+) {
+    let prefix_len = cache_hints.static_prefix_len;
+    if prefix_len == 0
+        || prefix_len > request.instructions.len()
+        || !request.instructions.is_char_boundary(prefix_len)
+    {
+        return;
+    }
+    let model = request.model.trim().to_ascii_lowercase();
+    let is_openrouter_anthropic = profile.provider == OPENROUTER_PROVIDER
+        && (model.starts_with("anthropic/") || model.starts_with("claude-"));
+    if !is_openrouter_anthropic {
+        return;
+    }
+    let static_part = request.instructions[..prefix_len].trim_end();
+    let min_tokens = if model.contains("haiku") {
+        2_048
+    } else {
+        1_024
+    };
+    if estimated_min_tokens(static_part) < min_tokens {
+        return;
+    }
+    let dynamic_part = request.instructions[prefix_len..].trim_start();
+    let blocks = if dynamic_part.is_empty() {
+        json!([
+            {
+                "type": "text",
+                "text": static_part,
+                "cache_control": { "type": "ephemeral" }
+            }
+        ])
+    } else {
+        json!([
+            {
+                "type": "text",
+                "text": static_part,
+                "cache_control": { "type": "ephemeral" }
+            },
+            {
+                "type": "text",
+                "text": dynamic_part
+            }
+        ])
+    };
+    if let Some(system_msg) = body["messages"]
+        .as_array_mut()
+        .and_then(|messages| messages.first_mut())
+        .filter(|msg| msg["role"] == "system")
+    {
+        system_msg["content"] = blocks;
+    }
+}
+
+fn estimated_min_tokens(text: &str) -> usize {
+    let mut ascii_bytes = 0usize;
+    let mut non_ascii_chars = 0usize;
+    for ch in text.chars() {
+        if ch.is_ascii() {
+            ascii_bytes += 1;
+        } else {
+            non_ascii_chars += 1;
+        }
+    }
+    ascii_bytes / 4 + non_ascii_chars
+}
+
+fn apply_streaming_usage_options(
+    body: &mut Value,
+    profile: &ApiProfile,
+    behavior: OpenAiProtocolBehavior,
+    stream: bool,
+) {
+    if !stream || body.get("stream_options").is_some() {
+        return;
+    }
+    if profile.provider == OPENROUTER_PROVIDER
+        || matches!(
+            behavior,
+            OpenAiProtocolBehavior::Alibaba
+                | OpenAiProtocolBehavior::DeepSeek
+                | OpenAiProtocolBehavior::Mimo
+        )
+    {
+        body["stream_options"] = json!({ "include_usage": true });
+    }
 }
 
 fn apply_profile_thinking_mode(body: &mut Value, profile: &ApiProfile) {
@@ -871,31 +1027,48 @@ fn trace_usage(value: &Value, provider_name: &str, model: &str) {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
     });
+    let prompt_tokens = usage
+        .get("prompt_tokens")
+        .or_else(|| usage.get("input_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let completion_tokens = usage
+        .get("completion_tokens")
+        .or_else(|| usage.get("output_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let reasoning_tokens = usage
+        .pointer("/completion_tokens_details/reasoning_tokens")
+        .or_else(|| usage.pointer("/output_tokens_details/reasoning_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let prompt_cache_hit_tokens = usage
+        .get("prompt_cache_hit_tokens")
+        .or_else(|| usage.pointer("/prompt_tokens_details/cached_tokens"))
+        .or_else(|| usage.pointer("/input_tokens_details/cached_tokens"))
+        .or_else(|| usage.get("cache_read_input_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let prompt_cache_write_tokens = usage
+        .pointer("/prompt_tokens_details/cache_write_tokens")
+        .or_else(|| usage.get("cache_creation_input_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let prompt_cache_miss_tokens = usage
+        .get("prompt_cache_miss_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or_else(|| prompt_tokens.saturating_sub(prompt_cache_hit_tokens));
     tracing::info!(
         provider = provider_name,
         model,
         finish_reason,
         generation_id,
-        prompt_tokens = usage
-            .get("prompt_tokens")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(0),
-        completion_tokens = usage
-            .get("completion_tokens")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(0),
-        reasoning_tokens = usage
-            .pointer("/completion_tokens_details/reasoning_tokens")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(0),
-        prompt_cache_hit_tokens = usage
-            .get("prompt_cache_hit_tokens")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(0),
-        prompt_cache_miss_tokens = usage
-            .get("prompt_cache_miss_tokens")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(0),
+        prompt_tokens,
+        completion_tokens,
+        reasoning_tokens,
+        prompt_cache_hit_tokens,
+        prompt_cache_miss_tokens,
+        prompt_cache_write_tokens,
         "LLM token usage"
     );
 }
@@ -2514,5 +2687,95 @@ mod tests {
         server.abort();
         assert_eq!(err.code, "llm.timeout");
         assert!(err.retryable);
+    }
+
+    #[test]
+    fn explicit_cache_control_gates_on_openrouter_anthropic_and_token_floor() {
+        let openrouter = ApiProfile {
+            provider: OPENROUTER_PROVIDER.into(),
+            ..ApiProfile::default()
+        };
+        let custom = ApiProfile {
+            provider: OPENAI_COMPATIBLE_PROVIDER.into(),
+            ..ApiProfile::default()
+        };
+
+        // Short prefix below 1,024 tokens keeps plain string content.
+        let short_req = LlmRequest {
+            model: "anthropic/claude-sonnet-4-5",
+            instructions: "Static rules.\n\nDynamic history.",
+            input: "Hello",
+            max_output_tokens: None,
+            thinking_enabled: false,
+            reasoning_control: None,
+        };
+        let mut short_body =
+            chat_completion_body(&short_req, OpenAiProtocolBehavior::Standard, false);
+        apply_explicit_cache_control(
+            &mut short_body,
+            &openrouter,
+            &short_req,
+            LlmCacheHints {
+                static_prefix_len: "Static rules.".len(),
+                prompt_cache_key: None,
+            },
+        );
+        assert!(short_body["messages"][0]["content"].is_string());
+
+        // Long static prefix >= 1,024 tokens splits into cached static block + dynamic tail block.
+        let static_prefix = "あ".repeat(1_200);
+        let full_instructions = format!("{static_prefix}\n\nRecent line");
+        let long_req = LlmRequest {
+            model: "anthropic/claude-sonnet-4-5",
+            instructions: &full_instructions,
+            input: "Hello",
+            max_output_tokens: None,
+            thinking_enabled: false,
+            reasoning_control: None,
+        };
+        let mut or_body = chat_completion_body(&long_req, OpenAiProtocolBehavior::Standard, true);
+        apply_explicit_cache_control(
+            &mut or_body,
+            &openrouter,
+            &long_req,
+            LlmCacheHints {
+                static_prefix_len: static_prefix.len(),
+                prompt_cache_key: None,
+            },
+        );
+        apply_streaming_usage_options(
+            &mut or_body,
+            &openrouter,
+            OpenAiProtocolBehavior::Standard,
+            true,
+        );
+        let blocks = or_body["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0]["text"], static_prefix);
+        assert_eq!(blocks[0]["cache_control"], json!({ "type": "ephemeral" }));
+        assert_eq!(blocks[1]["text"], "Recent line");
+        assert!(blocks[1].get("cache_control").is_none());
+        assert_eq!(or_body["stream_options"], json!({ "include_usage": true }));
+
+        // Generic openai_compatible endpoints keep plain string content and no unsolicited stream_options.
+        let mut custom_body =
+            chat_completion_body(&long_req, OpenAiProtocolBehavior::Standard, true);
+        apply_explicit_cache_control(
+            &mut custom_body,
+            &custom,
+            &long_req,
+            LlmCacheHints {
+                static_prefix_len: static_prefix.len(),
+                prompt_cache_key: None,
+            },
+        );
+        apply_streaming_usage_options(
+            &mut custom_body,
+            &custom,
+            OpenAiProtocolBehavior::Standard,
+            true,
+        );
+        assert!(custom_body["messages"][0]["content"].is_string());
+        assert!(custom_body.get("stream_options").is_none());
     }
 }

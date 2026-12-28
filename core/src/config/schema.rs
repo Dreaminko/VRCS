@@ -318,6 +318,7 @@ mod tests {
         assert_keys(
             &value["translation"]["prompt"],
             [
+                "cache_optimization_enabled",
                 "context_enabled",
                 "include_chatbox",
                 "include_microphone",
@@ -653,6 +654,26 @@ mod tests {
         assert!(!round_trip.unitext.show_player_id);
         assert_eq!(
             serde_json::to_value(round_trip).unwrap()["unitext"]["show_player_id"],
+            false
+        );
+    }
+
+    #[test]
+    fn translation_prompt_cache_optimization_defaults_true_and_round_trips_false() {
+        let mut value = serde_json::to_value(AppConfig::default()).unwrap();
+        value["translation"]["prompt"]
+            .as_object_mut()
+            .unwrap()
+            .remove("cache_optimization_enabled");
+        let config: AppConfig = serde_json::from_value(value).unwrap();
+        assert!(config.translation.prompt.cache_optimization_enabled);
+
+        let mut updated = serde_json::to_value(config).unwrap();
+        updated["translation"]["prompt"]["cache_optimization_enabled"] = false.into();
+        let round_trip: AppConfig = serde_json::from_value(updated).unwrap();
+        assert!(!round_trip.translation.prompt.cache_optimization_enabled);
+        assert_eq!(
+            serde_json::to_value(round_trip).unwrap()["translation"]["prompt"]["cache_optimization_enabled"],
             false
         );
     }

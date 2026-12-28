@@ -156,6 +156,7 @@ fn format_context_lines(
     max_chars: usize,
 ) -> Vec<String> {
     let mut lines = Vec::new();
+    let mut speaker_line = None;
     if let Some(room) = room_context {
         if let Some(world) = room
             .world_name
@@ -165,16 +166,14 @@ fn format_context_lines(
         {
             lines.push(format!("World: {world}"));
         }
-        if let Some(speaker) = room.current_speaker.as_ref() {
-            let label = speaker.label.trim();
-            let display = speaker.display_name.trim();
-            if !label.is_empty() && !display.is_empty() {
-                lines.push(format!("Speaker: {label} ({display})"));
-            }
-        }
-        let participants: Vec<String> = room
-            .participants
-            .iter()
+        let mut sorted_participants: Vec<_> = room.participants.iter().collect();
+        sorted_participants.sort_by(|a, b| {
+            crate::room_context::label_sort_key(&a.label)
+                .cmp(&crate::room_context::label_sort_key(&b.label))
+                .then_with(|| a.display_name.cmp(&b.display_name))
+        });
+        let participants: Vec<String> = sorted_participants
+            .into_iter()
             .filter_map(|member| {
                 let label = member.label.trim();
                 let display = member.display_name.trim();
@@ -184,10 +183,18 @@ fn format_context_lines(
         if !participants.is_empty() {
             lines.push(format!("Participants: {}", participants.join(", ")));
         }
+        if let Some(speaker) = room.current_speaker.as_ref() {
+            let label = speaker.label.trim();
+            let display = speaker.display_name.trim();
+            if !label.is_empty() && !display.is_empty() {
+                speaker_line = Some(format!("Speaker: {label} ({display})"));
+            }
+        }
     }
 
     let mut used_chars = lines
         .iter()
+        .chain(speaker_line.iter())
         .map(|line| line.chars().count() + 1)
         .sum::<usize>();
     let mut recent = Vec::new();
@@ -212,6 +219,9 @@ fn format_context_lines(
     }
     recent.reverse();
     lines.extend(recent);
+    if let Some(speaker) = speaker_line {
+        lines.push(speaker);
+    }
     lines
 }
 

@@ -1811,6 +1811,7 @@
         "previewPrompt": "本機預覽",
         "promptPreviewTitle": "下一次 LLM 請求的系統指令",
         "contextPreview": "最近 {{count}} 則原文，共 {{chars}} 個字元",
+        "cacheOptimization": "提示詞快取最佳化",
         "contextEnabled": "附帶最近原文",
         "contextSourcesTitle": "原文來源",
         "contextSources": {

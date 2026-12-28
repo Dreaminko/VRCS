@@ -5,16 +5,17 @@ use crate::providers::OpenAiProtocolBehavior;
 
 use super::http::list_models as parse_models;
 use super::openai_compatible;
-use super::{LlmError, LlmProgress, LlmRequest};
+use super::{LlmCacheHints, LlmError, LlmProgress, LlmRequest};
 
-pub(super) async fn generate(
+pub(super) async fn generate_with_cache(
     http: &reqwest::Client,
     profile: &ApiProfile,
     api_key: &str,
     request: LlmRequest<'_>,
+    cache_hints: LlmCacheHints<'_>,
     on_progress: Option<&LlmProgress>,
 ) -> Result<String, LlmError> {
-    openai_compatible::generate_standard(
+    openai_compatible::generate_standard_with_cache(
         http,
         profile,
         format!("{}/chat/completions", base_url(profile)?),
@@ -23,6 +24,7 @@ pub(super) async fn generate(
         crate::providers::definition(&profile.provider)
             .map_or("Alibaba Cloud", |provider| provider.display_name),
         OpenAiProtocolBehavior::Alibaba,
+        cache_hints,
         on_progress,
     )
     .await

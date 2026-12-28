@@ -29,6 +29,7 @@ export interface TranslationTargetSettings {
 
 export interface TranslationPromptSettings {
   system_prompt: string;
+  cache_optimization_enabled?: boolean;
   context_enabled: boolean;
   include_speaker: boolean;
   include_microphone: boolean;

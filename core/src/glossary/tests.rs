@@ -1037,3 +1037,49 @@ Ida3ng8jyc/daQltRmYWEnDHo0HS+2g5rfiajw2N7fksATF9cTmANABp\n\
 
     canary_server.abort();
 }
+
+#[test]
+fn target_locked_llm_snapshot_disambiguates_cross_language_homographs() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = GlossaryStore::new(
+        directory.path().join("cache.json"),
+        GlossaryConfig {
+            sources: vec![local("multi")],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let de_gift = GlossaryEntry {
+        source: "Gift".into(),
+        source_lang: Some("de".into()),
+        targets: BTreeMap::from([("zh-Hans".into(), "毒药".into())]),
+        category: GlossaryCategory::Custom,
+        case_sensitive: false,
+        ..Default::default()
+    };
+    let en_gift = GlossaryEntry {
+        source: "Gift".into(),
+        source_lang: Some("en".into()),
+        targets: BTreeMap::from([("zh-Hans".into(), "礼物".into())]),
+        category: GlossaryCategory::Custom,
+        case_sensitive: false,
+        ..Default::default()
+    };
+    let plain = GlossaryEntry {
+        source: "VRChat".into(),
+        source_lang: Some("en".into()),
+        targets: BTreeMap::from([("zh-Hans".into(), "VRChat".into())]),
+        category: GlossaryCategory::Game,
+        case_sensitive: true,
+        ..Default::default()
+    };
+    store
+        .set_local_entries("multi", vec![de_gift, en_gift, plain])
+        .unwrap();
+
+    let snap = store.llm_snapshot_for(None, "zh-Hans");
+    let formatted = snap.formatted();
+    assert!(formatted.contains("\"Gift\" => \"毒药\" (source_lang=de)"));
+    assert!(formatted.contains("\"Gift\" => \"礼物\" (source_lang=en)"));
+    assert!(formatted.contains("\"VRChat\" => \"VRChat\"\n"));
+}

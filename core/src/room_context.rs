@@ -13,6 +13,18 @@ use crate::vrchat_log;
 
 pub(crate) use crate::models::{sanitize_display_name, sanitize_world_name};
 
+pub(crate) const MAX_PROMPT_PARTICIPANTS: usize = 16;
+
+pub(crate) fn label_sort_key(label: &str) -> (u8, u64, &str) {
+    match label
+        .strip_prefix('p')
+        .and_then(|num| num.parse::<u64>().ok())
+    {
+        Some(index) => (0, index, ""),
+        None => (1, 0, label),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RoomContextAvailability {
@@ -53,6 +65,7 @@ pub(crate) struct RoomContextSnapshot {
     pub availability: RoomContextAvailability,
     pub tier: RoomContextTier,
     pub members: Vec<RoomMember>,
+    pub prompt_roster: HashSet<String>,
     pub validity: TaskValidity,
 }
 
@@ -65,6 +78,7 @@ impl Default for RoomContextSnapshot {
             availability: RoomContextAvailability::Unavailable,
             tier: RoomContextTier::None,
             members: Vec::new(),
+            prompt_roster: HashSet::new(),
             validity: TaskValidity::new(),
         }
     }
@@ -78,6 +92,7 @@ impl PartialEq for RoomContextSnapshot {
             && self.availability == other.availability
             && self.tier == other.tier
             && self.members == other.members
+            && self.prompt_roster == other.prompt_roster
     }
 }
 
@@ -168,6 +183,7 @@ struct State {
     network_active: bool,
     network_stream_ready: bool,
     network_members: Vec<RoomMember>,
+    prompt_roster: HashSet<String>,
     label_map: HashMap<String, String>,
     next_label: u64,
     validity: TaskValidity,
@@ -189,6 +205,7 @@ impl State {
             network_active: false,
             network_stream_ready: false,
             network_members: Vec::new(),
+            prompt_roster: HashSet::new(),
             label_map: HashMap::new(),
             next_label: 1,
             validity: TaskValidity::new(),
@@ -200,6 +217,7 @@ impl State {
         self.validity.invalidate();
         self.validity = TaskValidity::new();
         self.network_members.clear();
+        self.prompt_roster.clear();
         self.network_stream_ready = false;
         self.label_map.clear();
         self.next_label = 1;
@@ -241,6 +259,7 @@ impl State {
         let next_scope = self.log_room_key.clone();
         let next_world = self.log_world_name.clone();
         let next_members = self.network_members.clone();
+        let next_roster = self.prompt_roster.clone();
         let changed = {
             let current = tx.borrow();
             current.scope_id != next_scope
@@ -248,6 +267,7 @@ impl State {
                 || current.availability != availability
                 || current.tier != tier
                 || current.members != next_members
+                || current.prompt_roster != next_roster
         };
         if !changed {
             return;
@@ -260,6 +280,7 @@ impl State {
             availability,
             tier,
             members: next_members,
+            prompt_roster: next_roster,
             validity: self.validity.clone(),
         });
     }
@@ -361,6 +382,7 @@ impl NetworkCapturePublisher {
         if !active && !consumers.any() {
             state.network_stream_ready = false;
             state.network_members.clear();
+            state.prompt_roster.clear();
         }
         state.publish(&self.store.tx);
     }
@@ -371,6 +393,7 @@ impl NetworkCapturePublisher {
         state.network_stream_ready = ready;
         if !ready {
             state.network_members.clear();
+            state.prompt_roster.clear();
         }
         state.publish(&self.store.tx);
     }
@@ -448,6 +471,7 @@ impl NetworkCapturePublisher {
                 member.order,
             )
         });
+        update_prompt_roster(&mut state.prompt_roster, &members);
         state.network_members = members;
         state.publish(&self.store.tx);
     }
@@ -465,7 +489,41 @@ impl NetworkCapturePublisher {
         state.network_active = false;
         state.network_stream_ready = false;
         state.network_members.clear();
+        state.prompt_roster.clear();
         state.publish(&self.store.tx);
+    }
+}
+
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
+fn update_prompt_roster(roster: &mut HashSet<String>, members: &[RoomMember]) {
+    roster.retain(|key| members.iter().any(|member| &member.speaker_key == key));
+    for incoming in members.iter().filter(|m| m.selected || m.active) {
+        if roster.contains(&incoming.speaker_key) {
+            continue;
+        }
+        if roster.len() < MAX_PROMPT_PARTICIPANTS {
+            roster.insert(incoming.speaker_key.clone());
+            continue;
+        }
+        let victim = members
+            .iter()
+            .rev()
+            .find(|candidate| {
+                roster.contains(&candidate.speaker_key)
+                    && !candidate.selected
+                    && (incoming.selected || !candidate.active)
+            })
+            .map(|candidate| candidate.speaker_key.clone());
+        if let Some(victim) = victim {
+            roster.remove(&victim);
+            roster.insert(incoming.speaker_key.clone());
+        }
+    }
+    for member in members {
+        if roster.len() >= MAX_PROMPT_PARTICIPANTS {
+            break;
+        }
+        roster.insert(member.speaker_key.clone());
     }
 }
 
@@ -603,5 +661,81 @@ mod tests {
         assert_eq!(sanitize_world_name("\x00\u{202A}\t  "), None);
         let long = "あ".repeat(150);
         assert_eq!(sanitize_world_name(&long).unwrap().chars().count(), 128);
+    }
+
+    #[test]
+    fn sticky_prompt_roster_resists_distance_and_activity_jitter_in_crowded_rooms() {
+        use crate::config::VrchatContextConfig;
+        use crate::translation::context::room_translation_context;
+
+        let store = RoomContextStore::default();
+        let publisher = store.network_publisher();
+        let reader = store.reader();
+        store.sync_log(&log_snapshot(Some(101), Some("Crowded Plaza")));
+        publisher.set_consumers(NetworkConsumers {
+            voice: true,
+            chatbox: true,
+        });
+        publisher.set_stream_ready(true);
+
+        let build_players = |active_idx: Option<usize>, closer_seventeenth: bool| {
+            (1..=20usize)
+                .map(|i| {
+                    let dist = if closer_seventeenth && i == 17 {
+                        1.5
+                    } else {
+                        i as f64 * 2.0
+                    };
+                    player(
+                        &format!("t{i}"),
+                        i as u64,
+                        Some(&format!("User{i}")),
+                        Some(&format!("usr_{i}")),
+                        false,
+                        active_idx == Some(i),
+                        Some(dist),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+
+        publisher.replace_members(&build_players(None, false));
+        let vrchat_cfg = VrchatContextConfig {
+            include_in_asr_context: false,
+            include_in_translation_context: true,
+            include_world_name: true,
+        };
+        let initial_ctx = room_translation_context(&reader.snapshot(), &vrchat_cfg, None).unwrap();
+        assert_eq!(initial_ctx.participants.len(), MAX_PROMPT_PARTICIPANTS);
+        let labels: Vec<&str> = initial_ctx
+            .participants
+            .iter()
+            .map(|p| p.label.as_str())
+            .collect();
+        // Numeric label sort places p2 before p10.
+        assert_eq!(labels[0], "p1");
+        assert_eq!(labels[1], "p2");
+        assert_eq!(labels[9], "p10");
+        assert_eq!(labels[15], "p16");
+
+        // Distance shift (User17 walks close silently) and existing member speaking do not churn participants.
+        publisher.replace_members(&build_players(Some(5), true));
+        let jitter_ctx = room_translation_context(&reader.snapshot(), &vrchat_cfg, None).unwrap();
+        assert_eq!(jitter_ctx.participants, initial_ctx.participants);
+
+        // When User18 outside the roster actively speaks, they enter the sticky roster and remain after stopping.
+        publisher.replace_members(&build_players(Some(18), false));
+        let after_new_speaker =
+            room_translation_context(&reader.snapshot(), &vrchat_cfg, None).unwrap();
+        assert!(
+            after_new_speaker
+                .participants
+                .iter()
+                .any(|p| p.display_name == "User18")
+        );
+        publisher.replace_members(&build_players(None, false));
+        let after_silence =
+            room_translation_context(&reader.snapshot(), &vrchat_cfg, None).unwrap();
+        assert_eq!(after_silence.participants, after_new_speaker.participants);
     }
 }

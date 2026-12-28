@@ -178,7 +178,7 @@ Regional providers derive their HTTP/WebSocket endpoints from `region` (and `wor
   - `model_selection`: `{ "use_default_model": true, "backend": "api", "profile_id": null, "model": "" }`
   - `speaker_targets`: `[ { "target_language": "zh-Hans", "use_default_model": true, "backend": "api", "profile_id": null, "model": "", "thinking_enabled": false } ]`
   - `microphone_targets`: `[ { "target_language": "en", ... } ]`
-  - `prompt`: `system_prompt` (default translation prompt with `{glossary}{context}` placeholders), `context_enabled: true`, `include_speaker: true`, `include_microphone: true`, `include_chatbox: true`, `max_messages: 5`, `max_chars: 4000`.
+  - `prompt`: `system_prompt` (default translation prompt with `{glossary}{context}` placeholders), `cache_optimization_enabled: true`, `context_enabled: true`, `include_speaker: true`, `include_microphone: true`, `include_chatbox: true`, `max_messages: 5`, `max_chars: 4000`.
 - Supports `backend: "api"` or `backend: "plamo_local"` and optional `reasoning_control`.
 
 #### `local_inference`

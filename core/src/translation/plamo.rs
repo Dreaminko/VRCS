@@ -51,7 +51,9 @@ pub(crate) fn build_prompt_with_room_context(
     validate_content("translation text", text)?;
 
     let mut prompt = "<|plamo:tag|>dataset<|plamo:msg|>translation".to_owned();
-    let mut context_lines = room_context.map(format_room_lines).unwrap_or_default();
+    let (mut context_lines, speaker_line) = room_context
+        .map(format_room_lines)
+        .unwrap_or_else(|| (Vec::new(), None));
     if let Some(room) = room_context {
         for entry in context {
             let text = entry.text.trim();
@@ -78,6 +80,9 @@ pub(crate) fn build_prompt_with_room_context(
             validate_content("translation context", &body)?;
             context_lines.push(body);
         }
+    }
+    if let Some(speaker) = speaker_line {
+        context_lines.push(speaker);
     }
     if !context_lines.is_empty() {
         prompt.push_str("<|plamo:tag|>context<|plamo:msg|>");
@@ -459,23 +464,19 @@ fn clean_plamo_text(text: &str) -> Option<&str> {
     (!trimmed.is_empty() && !trimmed.contains("<|plamo:")).then_some(trimmed)
 }
 
-fn format_room_lines(room: &RoomTranslationContext) -> Vec<String> {
+fn format_room_lines(room: &RoomTranslationContext) -> (Vec<String>, Option<String>) {
     let mut lines = Vec::new();
     if let Some(world) = room.world_name.as_deref().and_then(clean_plamo_text) {
         lines.push(format!("World: {world}"));
     }
-    if let Some(speaker) = room.current_speaker.as_ref().and_then(|speaker| {
-        Some(format!(
-            "{} ({})",
-            clean_plamo_text(&speaker.label)?,
-            clean_plamo_text(&speaker.display_name)?
-        ))
-    }) {
-        lines.push(format!("Speaker: {speaker}"));
-    }
-    let participants: Vec<_> = room
-        .participants
-        .iter()
+    let mut sorted_participants: Vec<_> = room.participants.iter().collect();
+    sorted_participants.sort_by(|a, b| {
+        crate::room_context::label_sort_key(&a.label)
+            .cmp(&crate::room_context::label_sort_key(&b.label))
+            .then_with(|| a.display_name.cmp(&b.display_name))
+    });
+    let participants: Vec<_> = sorted_participants
+        .into_iter()
         .filter_map(|member| {
             Some(format!(
                 "{} ({})",
@@ -487,7 +488,14 @@ fn format_room_lines(room: &RoomTranslationContext) -> Vec<String> {
     if !participants.is_empty() {
         lines.push(format!("Participants: {}", participants.join(", ")));
     }
-    lines
+    let speaker = room.current_speaker.as_ref().and_then(|speaker| {
+        Some(format!(
+            "Speaker: {} ({})",
+            clean_plamo_text(&speaker.label)?,
+            clean_plamo_text(&speaker.display_name)?
+        ))
+    });
+    (lines, speaker)
 }
 
 fn context_start_within_budget(context: &[TranslationContextEntry], max_chars: usize) -> usize {
