@@ -239,8 +239,6 @@ pub fn run() {
                 },
             ));
             app.manage(vr_overlay::Manager::new(app.handle().clone()));
-            #[cfg(any(windows, linux_vr))]
-            app.manage(vr_overlay::surface::SurfaceHub::default());
             custom_font::restore_vr_overlay_font(app.handle());
             app.manage(desktop_ocr::Manager::new(app.handle().clone()));
             app.manage(desktop_vision::Manager::new(app.handle().clone()));

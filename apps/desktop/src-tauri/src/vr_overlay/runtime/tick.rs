@@ -25,9 +25,7 @@ use crate::vr_overlay::backend::{Backend, BackendKind};
 use crate::vr_overlay::presentation::{HeadsetPresentation, WristPresentation};
 use crate::vr_overlay::process::openvr_server_pid;
 
-fn handle_disabled_tick(app: &AppHandle, state: &mut WorkerState, status: &mut VrOverlayStatus) {
-    #[cfg(not(any(windows, linux_vr)))]
-    let _ = app;
+fn handle_disabled_tick(state: &mut WorkerState, status: &mut VrOverlayStatus) {
     #[cfg(windows)]
     {
         state.ocr.unavailable(false);
@@ -36,7 +34,7 @@ fn handle_disabled_tick(app: &AppHandle, state: &mut WorkerState, status: &mut V
     #[cfg(linux_vr)]
     state.reset_ui();
     #[cfg(any(windows, linux_vr))]
-    crate::vr_overlay::surface::release_gpu(app);
+    crate::vr_overlay::surface::release_gpu(&mut state.surfaces.store);
     if let Some(mut backend) = state.conn.backend.take() {
         backend.hide_all();
     }
@@ -358,11 +356,14 @@ fn tick_ui_and_ocr(
             dialogue_retention: dialogue_retention(state),
             menu_edit_overlay,
         };
-        let (events, focused) =
-            state
-                .surfaces
-                .ui
-                .tick_with_cadence(app, backend, &state.config, &state.controls, tick);
+        let (events, focused) = state.surfaces.ui.tick_with_cadence(
+            &mut state.surfaces.store,
+            app,
+            backend,
+            &state.config,
+            &state.controls,
+            tick,
+        );
         if edit_active {
             let ocr_active = state.ocr.owns_input()
                 || state.ocr.vision.visible()
@@ -389,7 +390,7 @@ fn tick_ui_and_ocr(
             }
             let dark = lock_unpoisoned(&state.controls).dark();
             state.ocr.tick_with_cadence(
-                app,
+                &mut state.surfaces.store,
                 backend,
                 &state.ocr_config,
                 &state.config.wrist,
@@ -416,17 +417,19 @@ fn tick_ui_and_ocr(
             dialogue_retention: dialogue_retention(state),
             menu_edit_overlay,
         };
-        let _ =
-            state
-                .surfaces
-                .ui
-                .tick_with_cadence(app, backend, &state.config, &state.controls, tick);
+        let _ = state.surfaces.ui.tick_with_cadence(
+            &mut state.surfaces.store,
+            app,
+            backend,
+            &state.config,
+            &state.controls,
+            tick,
+        );
     }
 }
 
 #[cfg(any(windows, linux_vr))]
 fn refresh_headset_surface(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     backend: &mut Backend,
@@ -434,7 +437,12 @@ fn refresh_headset_surface(
     match state
         .surfaces
         .headset
-        .refresh(app, backend, OverlayKind::Headset, None)
+        .refresh(
+            &mut state.surfaces.store,
+            backend,
+            OverlayKind::Headset,
+            None,
+        )
         .and_then(|visible| {
             if visible {
                 backend.show(OverlayKind::Headset)?;
@@ -491,7 +499,7 @@ pub(super) fn tick(
     }
 
     if !available {
-        handle_disabled_tick(app, state, status);
+        handle_disabled_tick(state, status);
         return;
     }
     refresh_probe_if_due(state, status);
@@ -556,10 +564,13 @@ pub(super) fn tick(
     }
     #[cfg(any(windows, linux_vr))]
     {
-        let modal = state
-            .surfaces
-            .player_audio
-            .tick(app, &mut backend, &state.controls, business);
+        let modal = state.surfaces.player_audio.tick(
+            &mut state.surfaces.store,
+            app,
+            &mut backend,
+            &state.controls,
+            business,
+        );
         let (edit_active, menu_edit_overlay) = sync_layout_edit_state(state, &mut backend);
         tick_ui_and_ocr(
             app,
@@ -576,17 +587,17 @@ pub(super) fn tick(
     #[cfg(not(any(windows, linux_vr)))]
     let edit_active = false;
     if business || edit_active {
-        update_headset(app, state, status, &mut backend);
-        update_wrist(app, state, status, &mut backend);
+        update_headset(state, status, &mut backend);
+        update_wrist(state, status, &mut backend);
     } else {
         #[cfg(any(windows, linux_vr))]
         {
-            refresh_headset_surface(app, state, status, &mut backend);
-            refresh_wrist(app, state, status, &mut backend);
+            refresh_headset_surface(state, status, &mut backend);
+            refresh_wrist(state, status, &mut backend);
         }
     }
     #[cfg(any(windows, linux_vr))]
-    update_edit_toolbar(app, state, &mut backend);
+    update_edit_toolbar(state, &mut backend);
     update_dashboard(app, state, status, &mut backend, business);
     let headset_failed =
         state.config.headset.enabled && status.headset.state == ResourceState::Error;

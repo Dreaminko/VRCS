@@ -76,6 +76,7 @@ impl SurfaceId {
             Self::EditToolbar => (960, 272),
         }
     }
+    #[cfg(any(debug_assertions, test))]
     pub(crate) fn region_count(self) -> usize {
         match self {
             Self::Menu => 80,
@@ -328,7 +329,6 @@ pub struct SurfaceState {
     pub pointer: Option<[f32; 2]>,
 }
 
-// Matches the fields that reset the reader viewport in VrSurface.tsx.
 #[cfg(windows)]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct ReaderIdentity(
@@ -365,21 +365,21 @@ pub(crate) fn reader_identity(_view: &SurfaceView) -> Option<ReaderIdentity> {
     None
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(test, derive(Deserialize, Serialize))]
 pub struct Region {
     pub id: u8,
     pub bounds: [f32; 4],
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub circle: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, serde(default, skip_serializing_if = "Option::is_none"))]
     pub dashboard: Option<DashboardCommand>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, serde(default, skip_serializing_if = "Option::is_none"))]
     pub menu: Option<super::wrist_menu::Command>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(test, derive(Deserialize, Serialize))]
 pub struct Panel {
     pub bounds: [f32; 4],
     pub radius: [f32; 2],
@@ -403,23 +403,30 @@ impl Panel {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(Deserialize, Serialize))]
 pub struct SurfaceLayout {
     pub key: SurfaceKey,
     pub regions: Vec<Region>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, serde(default, skip_serializing_if = "Option::is_none"))]
     pub menu_bounds: Option<[f32; 4]>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, serde(default, skip_serializing_if = "Vec::is_empty"))]
     pub panels: Vec<Panel>,
+    #[cfg_attr(
+        not(any(windows, debug_assertions, test, feature = "vr-preview")),
+        allow(dead_code)
+    )]
     pub page_count: usize,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(not(any(windows, debug_assertions, test)), allow(dead_code))]
+    #[cfg_attr(test, serde(default, skip_serializing_if = "Vec::is_empty"))]
     pub unplaced: Vec<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(not(any(debug_assertions, test)), allow(dead_code))]
+    #[cfg_attr(test, serde(default, skip_serializing_if = "Option::is_none"))]
     pub capture_bounds: Option<[u32; 4]>,
 }
 
 impl SurfaceLayout {
+    #[cfg(any(debug_assertions, test))]
     pub fn validate(&self, surface: SurfaceId) -> Result<(), String> {
         if let Some([l, t, r, b]) = self.capture_bounds {
             let (width, height) = surface.size();

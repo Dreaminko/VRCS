@@ -18,6 +18,7 @@ use super::layout_edit::LayoutEditSession;
 use super::ocr_wrist::LaserEvent;
 use super::placement::{Mode, Placement, Request};
 use super::pose::SpaceId;
+use super::surface::SurfaceStore;
 
 pub use state::PlacementRequest;
 pub(in crate::vr_overlay) use state::{DialogueRetentionKey, UiTick};
@@ -76,34 +77,46 @@ impl UiRuntime {
         self.pointer.current_origin
     }
 
-    pub fn finish_surfaces(&mut self, app: &AppHandle, mut backend: Option<&mut Backend>) {
+    pub fn finish_surfaces(
+        &mut self,
+        surfaces: &mut SurfaceStore,
+        mut backend: Option<&mut Backend>,
+    ) {
         self.menu
             .surface
-            .finish_tick(app, backend.as_deref_mut(), OverlayKind::WristMenu);
+            .finish_tick(surfaces, backend.as_deref_mut(), OverlayKind::WristMenu);
         self.menu.panel_surface.finish_tick(
-            app,
+            surfaces,
             backend.as_deref_mut(),
             OverlayKind::WristMenuPanel,
         );
         self.dialogue
             .surface
-            .finish_tick(app, backend, OverlayKind::Wrist);
+            .finish_tick(surfaces, backend, OverlayKind::Wrist);
     }
 
-    pub fn stop_surfaces(&mut self, app: &AppHandle, mut backend: Option<&mut Backend>) {
+    pub fn stop_surfaces(
+        &mut self,
+        surfaces: &mut SurfaceStore,
+        mut backend: Option<&mut Backend>,
+    ) {
         self.menu
             .surface
-            .stop(app, backend.as_deref_mut(), OverlayKind::WristMenu);
-        self.menu
-            .panel_surface
-            .stop(app, backend.as_deref_mut(), OverlayKind::WristMenuPanel);
-        self.dialogue.surface.stop(app, backend, OverlayKind::Wrist);
+            .stop(surfaces, backend.as_deref_mut(), OverlayKind::WristMenu);
+        self.menu.panel_surface.stop(
+            surfaces,
+            backend.as_deref_mut(),
+            OverlayKind::WristMenuPanel,
+        );
+        self.dialogue
+            .surface
+            .stop(surfaces, backend, OverlayKind::Wrist);
     }
 
-    pub fn confirm_frames(&mut self, app: &AppHandle, accepted: bool) {
-        self.menu.surface.confirm_frame(app, accepted);
-        self.menu.panel_surface.confirm_frame(app, accepted);
-        self.dialogue.surface.confirm_frame(app, accepted);
+    pub fn confirm_frames(&mut self, accepted: bool) {
+        self.menu.surface.confirm_frame(accepted);
+        self.menu.panel_surface.confirm_frame(accepted);
+        self.dialogue.surface.confirm_frame(accepted);
     }
 
     pub fn fast_tick(&self) -> bool {
@@ -271,6 +284,7 @@ impl UiRuntime {
 
     pub fn tick_with_cadence(
         &mut self,
+        surfaces: &mut SurfaceStore,
         app: &AppHandle,
         backend: &mut Backend,
         config: &VrOverlayConfig,
@@ -283,8 +297,8 @@ impl UiRuntime {
         let (view, players, players_revision, _) = frame.snapshot.as_ref();
         let vis = self.update_visibility(backend, config, &frame, players, &tick, now);
         let mut targets =
-            self.collect_interaction_targets(app, backend, config, &frame, &vis, &tick);
-        let routed = self.route_pointer_and_scroll(app, backend, &frame, &targets, elapsed);
+            self.collect_interaction_targets(surfaces, backend, config, &frame, &vis, &tick);
+        let routed = self.route_pointer_and_scroll(surfaces, backend, &frame, &targets, elapsed);
         let mut events = routed.laser_events;
         let action = if frame.edit_active {
             self.dispatch_layout_edit_events(
@@ -322,7 +336,7 @@ impl UiRuntime {
             action,
         );
         self.present_menu_surfaces(
-            app,
+            surfaces,
             backend,
             config,
             &frame,

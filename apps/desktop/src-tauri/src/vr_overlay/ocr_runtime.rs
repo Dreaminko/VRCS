@@ -9,7 +9,7 @@ use super::{
     ocr_wrist::Button,
     ocr_wrist::{Action, LaserEvent, Pointer, Reader, View},
     pose::{DeviceId, SpaceId},
-    surface::{SurfaceHub, SurfaceRenderer, render_ocr_result_direct},
+    surface::{SurfaceRenderer, SurfaceStore, render_ocr_result_direct},
     surface_frame as frame,
     surface_protocol::{READER_DRAG_REGION, SurfaceId, SurfaceKey, SurfaceView},
     transform,
@@ -24,7 +24,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use tauri::{AppHandle, Manager as _};
 use tokio::sync::{mpsc, watch};
 use vrcs_core::{
     VrOcrConfig, VrOcrDisplayMode,
@@ -424,13 +423,20 @@ impl OcrRuntime {
     }
 
     // Call after the previous OpenVR backend has released its submitted textures.
-    pub fn finish_surfaces(&mut self, app: &AppHandle, mut backend: Option<&mut Backend>) {
+    pub fn finish_surfaces(
+        &mut self,
+        surfaces: &mut SurfaceStore,
+        mut backend: Option<&mut Backend>,
+    ) {
         self.reader_surface
-            .finish_tick(app, backend.as_deref_mut(), OverlayKind::OcrWrist);
-        self.progress_surface
-            .finish_tick(app, backend.as_deref_mut(), OverlayKind::OcrProgress);
+            .finish_tick(surfaces, backend.as_deref_mut(), OverlayKind::OcrWrist);
+        self.progress_surface.finish_tick(
+            surfaces,
+            backend.as_deref_mut(),
+            OverlayKind::OcrProgress,
+        );
         self.selection_surface
-            .finish_tick(app, backend.as_deref_mut(), OverlayKind::OcrFrame);
+            .finish_tick(surfaces, backend.as_deref_mut(), OverlayKind::OcrFrame);
         if self.result_targets.iter().any(Option::is_some)
             && self
                 .result_hidden_since
@@ -446,13 +452,17 @@ impl OcrRuntime {
         }
     }
 
-    pub fn stop_surfaces(&mut self, app: &AppHandle, mut backend: Option<&mut Backend>) {
+    pub fn stop_surfaces(
+        &mut self,
+        surfaces: &mut SurfaceStore,
+        mut backend: Option<&mut Backend>,
+    ) {
         self.reader_surface
-            .stop(app, backend.as_deref_mut(), OverlayKind::OcrWrist);
+            .stop(surfaces, backend.as_deref_mut(), OverlayKind::OcrWrist);
         self.progress_surface
-            .stop(app, backend.as_deref_mut(), OverlayKind::OcrProgress);
+            .stop(surfaces, backend.as_deref_mut(), OverlayKind::OcrProgress);
         self.selection_surface
-            .stop(app, backend.as_deref_mut(), OverlayKind::OcrFrame);
+            .stop(surfaces, backend.as_deref_mut(), OverlayKind::OcrFrame);
         if let Some(backend) = backend {
             backend.clear_ocr_results();
         }
@@ -507,7 +517,7 @@ impl OcrRuntime {
     #[allow(clippy::too_many_arguments)]
     pub fn tick_with_cadence(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &mut Backend,
         config: &VrOcrConfig,
         wrist: &vrcs_core::VrOverlayWristConfig,
@@ -530,7 +540,8 @@ impl OcrRuntime {
             backend.reset(OverlayKind::OcrWrist);
             self.unavailable(false);
             backend.cancel_ocr_capture();
-            if let Err(error) = self.update_feedback(app, backend, player_progress, dark, business)
+            if let Err(error) =
+                self.update_feedback(surfaces, backend, player_progress, dark, business)
             {
                 backend.reset(OverlayKind::OcrProgress);
                 self.progress_surface.reset();
@@ -539,9 +550,9 @@ impl OcrRuntime {
             return;
         }
         let result = self
-            .update(app, backend, config, wrist, dark, business)
+            .update(surfaces, backend, config, wrist, dark, business)
             .and_then(|_| {
-                if self.update_result(app, backend, config, dark, business)? {
+                if self.update_result(surfaces, backend, config, dark, business)? {
                     let blocks = self.reading_blocks(config.display_mode);
                     self.reader.sync(self.status.scan_id, &blocks);
                     self.reader_dirty = true;
@@ -580,7 +591,7 @@ impl OcrRuntime {
             self.wrist_view = None;
             self.vision
                 .render_with_cadence(
-                    app,
+                    surfaces,
                     backend,
                     &mut self.reader_surface,
                     wrist,
@@ -596,7 +607,7 @@ impl OcrRuntime {
                     self.status.wrist_error = None;
                 })
         } else {
-            self.update_wrist(app, backend, config, wrist, dark, business)
+            self.update_wrist(surfaces, backend, config, wrist, dark, business)
         };
         if let Err(error) = wrist_result {
             backend.reset(OverlayKind::OcrWrist);
@@ -620,7 +631,8 @@ impl OcrRuntime {
             };
             feedback.finish(state, std::time::Instant::now());
         }
-        if let Err(error) = self.update_feedback(app, backend, player_progress, dark, business) {
+        if let Err(error) = self.update_feedback(surfaces, backend, player_progress, dark, business)
+        {
             if self.status.progress_error.as_deref() != Some(error.as_str()) {
                 tracing::warn!(error, "OCR progress overlay unavailable");
             }
@@ -645,7 +657,7 @@ impl OcrRuntime {
 
     fn update_feedback(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &mut Backend,
         player_progress: Option<&super::ocr_progress::ProgressView>,
         dark: bool,
@@ -654,7 +666,7 @@ impl OcrRuntime {
         if !business {
             return self
                 .progress_surface
-                .refresh(app, backend, OverlayKind::OcrProgress, None)
+                .refresh(surfaces, backend, OverlayKind::OcrProgress, None)
                 .and_then(|visible| {
                     if visible {
                         backend.show(OverlayKind::OcrProgress)
@@ -679,7 +691,7 @@ impl OcrRuntime {
             return Err(error);
         }
         let visible = self.progress_surface.present(
-            app,
+            surfaces,
             backend,
             OverlayKind::OcrProgress,
             SurfaceView::OcrProgress {
@@ -843,7 +855,7 @@ impl OcrRuntime {
 
     fn update(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &mut Backend,
         config: &VrOcrConfig,
         wrist: &vrcs_core::VrOverlayWristConfig,
@@ -1043,7 +1055,7 @@ impl OcrRuntime {
                     .preview();
                 backend.ensure_ocr_plane(OverlayKind::OcrFrame, &plane, origin)?;
                 let ready = self.selection_surface.present(
-                    app,
+                    surfaces,
                     backend,
                     OverlayKind::OcrFrame,
                     SurfaceView::OcrSelection { dark },
@@ -1254,7 +1266,7 @@ impl OcrRuntime {
 
     fn update_wrist(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &mut Backend,
         config: &VrOcrConfig,
         subtitle_wrist: &vrcs_core::VrOverlayWristConfig,
@@ -1278,7 +1290,7 @@ impl OcrRuntime {
             let hovered = super::surface_protocol::reader_hover(self.wrist_hovered);
             let pressed = self.reader_drag.is_some().then_some(READER_DRAG_REGION);
             let visible = self.reader_surface.refresh(
-                app,
+                surfaces,
                 backend,
                 OverlayKind::OcrWrist,
                 Some((hovered, pressed, None)),
@@ -1355,7 +1367,7 @@ impl OcrRuntime {
             let mut reader = view.clone();
             reader.hovered = None;
             let visible = self.reader_surface.present(
-                app,
+                surfaces,
                 backend,
                 OverlayKind::OcrWrist,
                 SurfaceView::Reader {
@@ -1369,7 +1381,7 @@ impl OcrRuntime {
                 pressed,
             )?;
             self.wrist_buttons.clear();
-            if let Some(layout) = app.state::<SurfaceHub>().layout(SurfaceId::Reader) {
+            if let Some(layout) = surfaces.layout(SurfaceId::Reader) {
                 self.reader.clamp_page(layout.page_count);
                 self.wrist_pages = layout.page_count;
                 self.wrist_buttons = layout.reader_buttons();
@@ -1506,7 +1518,7 @@ impl OcrRuntime {
 
     fn update_result(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &mut Backend,
         config: &VrOcrConfig,
         dark: bool,
@@ -1581,7 +1593,7 @@ impl OcrRuntime {
                 let (layout, captured) = {
                     let mut cap = target.borrow_mut();
                     render_ocr_result_direct(
-                        app,
+                        surfaces,
                         adapter_index,
                         &mut cap,
                         key,

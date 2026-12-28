@@ -2,10 +2,11 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager};
+#[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
+use tauri::AppHandle;
 
 use super::backend::{Backend, OverlayKind};
 use super::gpu_ui::{GpuUiEngine, SurfaceRuntimeState};
@@ -25,50 +26,35 @@ thread_local! {
 }
 
 #[cfg(windows)]
-pub(super) fn release_gpu(app: &AppHandle) {
+pub(super) fn release_gpu(surfaces: &mut SurfaceStore) {
     D3D11_PAINTER.with(|cell| {
         *cell.borrow_mut() = None;
     });
-    crate::vr_overlay::sync::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
+    surfaces.engine = None;
 }
 
 #[cfg(all(linux_vr, target_arch = "x86_64"))]
-pub(super) fn release_gpu(app: &AppHandle) {
+pub(super) fn release_gpu(surfaces: &mut SurfaceStore) {
     VULKAN_PAINTER.with(|cell| {
         *cell.borrow_mut() = None;
     });
-    crate::vr_overlay::sync::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
+    surfaces.engine = None;
 }
 
 #[cfg(not(any(windows, all(linux_vr, target_arch = "x86_64"))))]
-pub(super) fn release_gpu(app: &AppHandle) {
-    crate::vr_overlay::sync::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
+pub(super) fn release_gpu(surfaces: &mut SurfaceStore) {
+    surfaces.engine = None;
 }
 
+#[derive(Default)]
 struct Entry {
     active: bool,
-    generation: u32,
     state: Option<SurfaceState>,
     layout: Option<Arc<SurfaceLayout>>,
     runtime: SurfaceRuntimeState,
     dirty: bool,
     #[cfg(windows)]
     last_anim_paint: Option<Instant>,
-}
-
-impl Default for Entry {
-    fn default() -> Self {
-        Self {
-            active: false,
-            generation: 1,
-            state: None,
-            layout: None,
-            runtime: SurfaceRuntimeState::default(),
-            dirty: false,
-            #[cfg(windows)]
-            last_anim_paint: None,
-        }
-    }
 }
 
 #[cfg(any(windows, test))]
@@ -111,7 +97,7 @@ impl Entry {
                 .as_ref()
                 .map_or(1, |state| state.key.revision.wrapping_add(1).max(1));
             let key = SurfaceKey {
-                generation: self.generation,
+                generation: 1,
                 revision,
             };
             let scroll_key = self
@@ -179,14 +165,14 @@ fn menu_progress_changed(a: &SurfaceView, b: &SurfaceView) -> bool {
     }
 }
 
-struct HubInner {
+pub(crate) struct SurfaceStore {
     entries: [Entry; 12],
     engine: Option<GpuUiEngine>,
     locale: String,
     custom_font: Option<String>,
 }
 
-impl Default for HubInner {
+impl Default for SurfaceStore {
     fn default() -> Self {
         Self {
             entries: std::array::from_fn(|_| Entry::default()),
@@ -209,70 +195,46 @@ fn init_engine(locale: &str, custom_font: Option<&str>) -> GpuUiEngine {
     engine
 }
 
-#[cfg(windows)]
-impl HubInner {
+impl SurfaceStore {
+    #[cfg(windows)]
     fn engine_mut(&mut self) -> &mut GpuUiEngine {
         let locale = &self.locale;
         let custom_font = self.custom_font.as_deref();
         self.engine
             .get_or_insert_with(|| init_engine(locale, custom_font))
     }
-}
 
-#[derive(Default)]
-pub struct SurfaceHub(Mutex<HubInner>);
-
-impl SurfaceHub {
     pub(super) fn needs_fast_tick(&self) -> bool {
         let now = Instant::now();
-        let inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
-        inner
-            .entries
+        self.entries
             .iter()
             .any(|entry| entry.active && (entry.dirty || entry.needs_animation_tick(now)))
     }
 
-    pub fn generation(&self, surface: SurfaceId) -> u32 {
-        crate::vr_overlay::sync::lock_unpoisoned(&self.0).entries[surface.index()].generation
-    }
-
     pub fn layout(&self, surface: SurfaceId) -> Option<Arc<SurfaceLayout>> {
-        let inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
-        let entry = &inner.entries[surface.index()];
+        let entry = &self.entries[surface.index()];
         entry.active.then(|| entry.layout.clone()).flatten()
     }
 
-    pub fn pointer_layout(&self, surface: SurfaceId) -> Option<Arc<SurfaceLayout>> {
-        self.layout(surface)
-    }
-
-    pub fn point(
-        &self,
-        _app: &AppHandle,
-        surface: SurfaceId,
-        point: Option<[f32; 2]>,
-    ) -> Result<(), String> {
-        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
-        let entry = &mut inner.entries[surface.index()];
+    pub fn point(&mut self, surface: SurfaceId, point: Option<[f32; 2]>) {
+        let entry = &mut self.entries[surface.index()];
         let point = point.filter(|p| {
             entry.layout.is_some() && p.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))
         });
         if let Some(state) = &mut entry.state {
             state.pointer = point;
         }
-        Ok(())
     }
 
-    pub fn scroll_reader(&self, app: &AppHandle, delta: f32) -> Result<(), String> {
-        self.scroll(app, SurfaceId::Reader, delta)
+    pub fn scroll_reader(&mut self, delta: f32) {
+        self.scroll(SurfaceId::Reader, delta);
     }
 
-    pub fn scroll(&self, _app: &AppHandle, surface: SurfaceId, delta: f32) -> Result<(), String> {
+    pub fn scroll(&mut self, surface: SurfaceId, delta: f32) {
         if !delta.is_finite() || delta == 0.0 {
-            return Ok(());
+            return;
         }
-        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
-        let entry = &mut inner.entries[surface.index()];
+        let entry = &mut self.entries[surface.index()];
         if GpuUiEngine::apply_scroll(
             surface,
             delta,
@@ -281,23 +243,18 @@ impl SurfaceHub {
         ) {
             entry.dirty = true;
         }
-        Ok(())
     }
 
-    pub(super) fn set_locale(&self, locale: &str) {
+    pub(super) fn set_locale(&mut self, locale: &str) {
         let trimmed = locale.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() || self.locale == trimmed {
             return;
         }
-        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
-        if inner.locale == trimmed {
-            return;
-        }
-        inner.locale = trimmed.to_owned();
-        if let Some(engine) = inner.engine.as_mut()
+        self.locale = trimmed.to_owned();
+        if let Some(engine) = self.engine.as_mut()
             && engine.text.set_locale(trimmed)
         {
-            for entry in &mut inner.entries {
+            for entry in &mut self.entries {
                 if entry.active {
                     entry.dirty = true;
                 }
@@ -305,17 +262,15 @@ impl SurfaceHub {
         }
     }
 
-    pub(crate) fn set_custom_font(&self, custom_font: Option<String>) {
-        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
-        if inner.custom_font == custom_font {
+    pub(crate) fn set_custom_font(&mut self, custom_font: Option<String>) {
+        if self.custom_font == custom_font {
             return;
         }
-        inner.custom_font = custom_font;
-        let next_font = inner.custom_font.clone();
-        if let Some(engine) = inner.engine.as_mut()
-            && engine.text.set_custom_font(next_font.as_deref())
+        self.custom_font = custom_font;
+        if let Some(engine) = self.engine.as_mut()
+            && engine.text.set_custom_font(self.custom_font.as_deref())
         {
-            for entry in &mut inner.entries {
+            for entry in &mut self.entries {
                 if entry.active {
                     entry.dirty = true;
                 }
@@ -324,28 +279,64 @@ impl SurfaceHub {
     }
 
     pub(super) fn publish(
-        &self,
-        _app: &AppHandle,
+        &mut self,
         surface: SurfaceId,
         view: SurfaceView,
         hovered: Option<u8>,
         pressed: Option<u8>,
-    ) -> Result<Option<SurfaceKey>, String> {
-        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
-        let entry = &mut inner.entries[surface.index()];
-        let key = entry.set_state(view, hovered, pressed);
-        Ok(Some(key))
+    ) -> SurfaceKey {
+        self.entries[surface.index()].set_state(view, hovered, pressed)
     }
 
-    fn set_active(&self, surface: SurfaceId, active: bool) {
-        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
-        let entry = &mut inner.entries[surface.index()];
+    fn set_active(&mut self, surface: SurfaceId, active: bool) {
+        let entry = &mut self.entries[surface.index()];
         if entry.active != active {
             entry.active = active;
             if active {
                 entry.dirty = true;
             }
         }
+    }
+
+    #[cfg(any(windows, all(linux_vr, target_arch = "x86_64")))]
+    fn render_entry(
+        &mut self,
+        surface: SurfaceId,
+        now: Instant,
+    ) -> Result<Option<(SurfaceKey, super::gpu_ui::draw::DrawList)>, String> {
+        let locale = &self.locale;
+        let custom_font = self.custom_font.as_deref();
+        let engine = self
+            .engine
+            .get_or_insert_with(|| init_engine(locale, custom_font));
+        let entry = &mut self.entries[surface.index()];
+        let Some(state) = entry.state.as_ref() else {
+            return Ok(None);
+        };
+        let key = state.key;
+        let (layout, draw) = engine.render_surface(state, &mut entry.runtime, now);
+        #[cfg(any(debug_assertions, test))]
+        {
+            let geometry_unchanged = entry.layout.as_ref().is_some_and(|prev| {
+                prev.key == layout.key
+                    && prev.regions == layout.regions
+                    && prev.panels == layout.panels
+                    && prev.menu_bounds == layout.menu_bounds
+                    && prev.unplaced == layout.unplaced
+                    && prev.page_count == layout.page_count
+                    && prev.capture_bounds == layout.capture_bounds
+            });
+            if !geometry_unchanged {
+                layout.validate(surface)?;
+            }
+        }
+        entry.layout = Some(Arc::new(layout));
+        entry.dirty = false;
+        #[cfg(windows)]
+        {
+            entry.last_anim_paint = Some(now);
+        }
+        Ok(Some((key, draw)))
     }
 }
 
@@ -398,7 +389,7 @@ impl SurfaceRenderer {
 
     pub fn finish_tick(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         mut backend: Option<&mut Backend>,
         kind: OverlayKind,
     ) {
@@ -418,7 +409,7 @@ impl SurfaceRenderer {
             backend.hide(kind);
         }
         if self.active {
-            app.state::<SurfaceHub>().set_active(self.surface, false);
+            surfaces.set_active(self.surface, false);
             self.active = false;
         }
         self.visible_frame = false;
@@ -435,23 +426,27 @@ impl SurfaceRenderer {
         }
     }
 
-    pub fn stop(&mut self, app: &AppHandle, backend: Option<&mut Backend>, kind: OverlayKind) {
+    pub fn stop(
+        &mut self,
+        surfaces: &mut SurfaceStore,
+        backend: Option<&mut Backend>,
+        kind: OverlayKind,
+    ) {
         self.requested = false;
-        self.finish_tick(app, backend, kind);
+        self.finish_tick(surfaces, backend, kind);
     }
 
-    pub(super) fn request(&mut self, app: &AppHandle) -> Result<(), String> {
+    pub(super) fn request(&mut self, surfaces: &mut SurfaceStore) {
         self.requested = true;
         if !self.active {
-            app.state::<SurfaceHub>().set_active(self.surface, true);
+            surfaces.set_active(self.surface, true);
             self.active = true;
         }
-        Ok(())
     }
 
     pub fn present(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &mut Backend,
         kind: OverlayKind,
         view: SurfaceView,
@@ -459,63 +454,54 @@ impl SurfaceRenderer {
         pressed: Option<u8>,
     ) -> Result<bool, String> {
         self.requested = true;
-        let hub = app.state::<SurfaceHub>();
         if !self.active {
-            hub.set_active(self.surface, true);
+            surfaces.set_active(self.surface, true);
             self.active = true;
         }
-        self.published_key = hub.publish(app, self.surface, view, hovered, pressed)?;
-        self.service(app, backend, kind)
+        self.published_key = Some(surfaces.publish(self.surface, view, hovered, pressed));
+        self.service(surfaces, backend, kind)
     }
 
     pub fn refresh(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &mut Backend,
         kind: OverlayKind,
         feedback: Option<(Option<u8>, Option<u8>, Option<f32>)>,
     ) -> Result<bool, String> {
-        let hub = app.state::<SurfaceHub>();
+        let entry = &mut surfaces.entries[self.surface.index()];
+        if !entry.active {
+            return Ok(false);
+        }
+        self.requested = true;
+        if let Some((hovered, pressed, progress)) = feedback
+            && let Some(state) = entry.state.as_mut()
         {
-            let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
-            let entry = &mut inner.entries[self.surface.index()];
-            if !entry.active {
-                return Ok(false);
+            let mut changed = state.hovered != hovered || state.pressed != pressed;
+            state.hovered = hovered;
+            state.pressed = pressed;
+            if let SurfaceView::Menu { hold_progress, .. } = &mut state.view {
+                changed |= *hold_progress != progress;
+                *hold_progress = progress;
             }
-            self.requested = true;
-            if let Some((hovered, pressed, progress)) = feedback
-                && let Some(state) = entry.state.as_mut()
-            {
-                let mut changed = state.hovered != hovered || state.pressed != pressed;
-                state.hovered = hovered;
-                state.pressed = pressed;
-                if let SurfaceView::Menu { hold_progress, .. } = &mut state.view {
-                    changed |= *hold_progress != progress;
-                    *hold_progress = progress;
-                }
-                if changed {
-                    entry.dirty = true;
-                }
+            if changed {
+                entry.dirty = true;
             }
         }
-        self.service(app, backend, kind)
+        self.service(surfaces, backend, kind)
     }
 
     fn service(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &mut Backend,
         kind: OverlayKind,
     ) -> Result<bool, String> {
         let now = Instant::now();
-        let hub = app.state::<SurfaceHub>();
-        let needs_render = {
-            let inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
-            let entry = &inner.entries[self.surface.index()];
-            entry.active
-                && entry.state.is_some()
-                && (entry.dirty || !self.visible_frame || entry.needs_animation_tick(now))
-        };
+        let entry = &surfaces.entries[self.surface.index()];
+        let needs_render = entry.active
+            && entry.state.is_some()
+            && (entry.dirty || !self.visible_frame || entry.needs_animation_tick(now));
         if !needs_render {
             return Ok(self.visible_frame);
         }
@@ -529,36 +515,18 @@ impl SurfaceRenderer {
         #[cfg(windows)]
         let adapter_index = backend.surface_adapter_index()?;
 
+        let Some((key, draw)) = surfaces.render_entry(self.surface, now)? else {
+            return Ok(false);
+        };
+        let atlas = &surfaces
+            .engine
+            .as_ref()
+            .expect("engine initialized")
+            .text
+            .atlas;
+
         #[cfg(windows)]
-        let (key, draw) = {
-            let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
-            let inner = &mut *inner;
-            let locale = &inner.locale;
-            let custom_font = inner.custom_font.as_deref();
-            let engine = inner
-                .engine
-                .get_or_insert_with(|| init_engine(locale, custom_font));
-            let entry = &mut inner.entries[self.surface.index()];
-            let Some(state) = entry.state.as_ref() else {
-                return Ok(false);
-            };
-            let key = state.key;
-            let (layout, draw) = engine.render_surface(state, &mut entry.runtime, now);
-            let geometry_unchanged = entry.layout.as_ref().is_some_and(|prev| {
-                prev.key == layout.key
-                    && prev.regions == layout.regions
-                    && prev.panels == layout.panels
-                    && prev.menu_bounds == layout.menu_bounds
-                    && prev.unplaced == layout.unplaced
-                    && prev.page_count == layout.page_count
-                    && prev.capture_bounds == layout.capture_bounds
-            });
-            if !geometry_unchanged {
-                layout.validate(self.surface)?;
-            }
-            entry.layout = Some(Arc::new(layout));
-            entry.dirty = false;
-            entry.last_anim_paint = Some(now);
+        let captured = {
             D3D11_PAINTER.with(|cell| {
                 let mut slot = cell.borrow_mut();
                 let need_new = slot.as_ref().is_none_or(|(idx, _)| *idx != adapter_index);
@@ -568,78 +536,25 @@ impl SurfaceRenderer {
                     *slot = Some((adapter_index, painter));
                 }
                 let (_, painter) = slot.as_mut().expect("painter initialized");
-                painter.sync_atlases(&engine.text.atlas);
-                Ok::<_, String>(())
-            })?;
-            (key, draw)
-        };
-
-        #[cfg(windows)]
-        let captured = {
-            let mut cap = capture.borrow_mut();
-            D3D11_PAINTER.with(|cell| {
-                let mut slot = cell.borrow_mut();
-                let (_, painter) = slot.as_mut().expect("painter initialized");
+                painter.sync_atlases(atlas);
+                let mut cap = capture.borrow_mut();
                 let (shared_handle, _) = painter.render_synced(&mut cap.target, &draw)?;
                 Ok::<_, String>(frame::Captured { shared_handle })
             })?
         };
 
         #[cfg(all(linux_vr, target_arch = "x86_64"))]
-        let (key, draw) = {
-            let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
-            let inner = &mut *inner;
-            let locale = &inner.locale;
-            let custom_font = inner.custom_font.as_deref();
-            let engine = inner
-                .engine
-                .get_or_insert_with(|| init_engine(locale, custom_font));
-            let entry = &mut inner.entries[self.surface.index()];
-            let Some(state) = entry.state.as_ref() else {
-                return Ok(false);
-            };
-            let key = state.key;
-            let (layout, draw) = engine.render_surface(state, &mut entry.runtime, now);
-            let geometry_unchanged = entry.layout.as_ref().is_some_and(|prev| {
-                prev.key == layout.key
-                    && prev.regions == layout.regions
-                    && prev.panels == layout.panels
-                    && prev.menu_bounds == layout.menu_bounds
-                    && prev.unplaced == layout.unplaced
-                    && prev.page_count == layout.page_count
-                    && prev.capture_bounds == layout.capture_bounds
-            });
-            if !geometry_unchanged {
-                layout.validate(self.surface)?;
-            }
-            entry.layout = Some(Arc::new(layout));
-            entry.dirty = false;
-
-            if backend.uses_shared_vulkan_painter() {
-                backend.sync_vulkan_atlases(&engine.text.atlas);
-            } else {
-                VULKAN_PAINTER.with(|cell| {
-                    let mut slot = cell.borrow_mut();
-                    if slot.is_none() {
-                        *slot =
-                            Some(crate::vr_overlay::gpu_ui::painter_vulkan::VulkanPainter::new()?);
-                    }
-                    let painter = slot.as_mut().expect("vulkan painter");
-                    painter.sync_atlases(&engine.text.atlas);
-                    Ok::<_, String>(())
-                })?;
-            }
-
-            (key, draw)
-        };
-
-        #[cfg(all(linux_vr, target_arch = "x86_64"))]
         let captured = if backend.uses_shared_vulkan_painter() {
+            backend.sync_vulkan_atlases(atlas);
             frame::Captured::Gpu(RefCell::new(Some(draw)))
         } else {
             VULKAN_PAINTER.with(|cell| {
                 let mut slot = cell.borrow_mut();
+                if slot.is_none() {
+                    *slot = Some(crate::vr_overlay::gpu_ui::painter_vulkan::VulkanPainter::new()?);
+                }
                 let painter = slot.as_mut().expect("vulkan painter");
+                painter.sync_atlases(atlas);
                 let texture = painter.render_rgba_synced(&draw)?;
                 Ok::<_, String>(frame::Captured::Cpu(texture))
             })?
@@ -660,10 +575,8 @@ impl SurfaceRenderer {
         Ok(true)
     }
 
-    pub fn current_frame(&self, app: &AppHandle) -> bool {
-        let hub = app.state::<SurfaceHub>();
-        let inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
-        let entry = &inner.entries[self.surface.index()];
+    pub fn current_frame(&self, surfaces: &SurfaceStore) -> bool {
+        let entry = &surfaces.entries[self.surface.index()];
         entry.active
             && self.visible_frame
             && self.published_key.is_some()
@@ -674,12 +587,7 @@ impl SurfaceRenderer {
         self.published_key.is_some()
     }
 
-    pub fn hold_for_fade(
-        &mut self,
-        _app: &AppHandle,
-        backend: &Backend,
-        kind: OverlayKind,
-    ) -> bool {
+    pub fn hold_for_fade(&mut self, backend: &Backend, kind: OverlayKind) -> bool {
         let ready =
             self.visible_frame && self.retained_key.is_some() && backend.has_surface_texture(kind);
         if ready {
@@ -688,7 +596,7 @@ impl SurfaceRenderer {
         ready
     }
 
-    pub fn confirm_frame(&mut self, _app: &AppHandle, accepted: bool) {
+    pub fn confirm_frame(&mut self, accepted: bool) {
         let Some(pending) = self.pending_frame.take() else {
             return;
         };
@@ -712,40 +620,31 @@ impl SurfaceRenderer {
 
 #[cfg(windows)]
 pub(crate) fn render_ocr_result_direct(
-    app: &AppHandle,
+    surfaces: &mut SurfaceStore,
     adapter_index: u32,
     target: &mut frame::Capture,
     key: SurfaceKey,
     dark: bool,
     scene: &crate::vr_overlay::ocr_plane::OcrScene,
 ) -> Result<(SurfaceLayout, frame::Captured), String> {
-    let (layout, draw) = {
-        let hub = app.state::<SurfaceHub>();
-        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
-        let engine = inner.engine_mut();
-        let (layout, draw) = crate::vr_overlay::gpu_ui::views::passive::render_ocr_result(
-            &mut engine.text,
-            key,
-            dark,
-            scene,
-        );
-        layout.validate(SurfaceId::OcrResult)?;
-        D3D11_PAINTER.with(|cell| {
-            let mut slot = cell.borrow_mut();
-            if slot.as_ref().is_none_or(|(idx, _)| *idx != adapter_index) {
-                let painter =
-                    crate::vr_overlay::gpu_ui::painter_d3d11::D3d11Painter::new(adapter_index)?;
-                *slot = Some((adapter_index, painter));
-            }
-            let (_, painter) = slot.as_mut().expect("painter initialized");
-            painter.sync_atlases(&engine.text.atlas);
-            Ok::<_, String>(())
-        })?;
-        (layout, draw)
-    };
+    let engine = surfaces.engine_mut();
+    let (layout, draw) = crate::vr_overlay::gpu_ui::views::passive::render_ocr_result(
+        &mut engine.text,
+        key,
+        dark,
+        scene,
+    );
+    #[cfg(any(debug_assertions, test))]
+    layout.validate(SurfaceId::OcrResult)?;
     let shared_handle = D3D11_PAINTER.with(|cell| {
         let mut slot = cell.borrow_mut();
+        if slot.as_ref().is_none_or(|(idx, _)| *idx != adapter_index) {
+            let painter =
+                crate::vr_overlay::gpu_ui::painter_d3d11::D3d11Painter::new(adapter_index)?;
+            *slot = Some((adapter_index, painter));
+        }
         let (_, painter) = slot.as_mut().expect("painter initialized");
+        painter.sync_atlases(&engine.text.atlas);
         let (shared_handle, _) = painter.render_synced(&mut target.target, &draw)?;
         Ok::<_, String>(shared_handle)
     })?;
@@ -914,5 +813,129 @@ mod tests {
             ],
             None,
         )));
+    }
+
+    fn sample_headset_view(dark: bool) -> SurfaceView {
+        SurfaceView::Headset {
+            visibility: Default::default(),
+            max_visible_players: None,
+            dark,
+            messages: Vec::new(),
+            notice: None,
+            notice_error: false,
+            labels: Default::default(),
+            lines_per_language: 2,
+            font_size: 28,
+            opacity: 0.85,
+            edit_mode: None,
+        }
+    }
+
+    #[test]
+    fn surface_store_publish_render_entry_and_layout_lifecycle() {
+        let mut store = SurfaceStore::default();
+        let surface = SurfaceId::Headset;
+        assert!(store.layout(surface).is_none());
+
+        let key = store.publish(surface, sample_headset_view(true), None, None);
+        assert_eq!(key.generation, 1);
+        assert_eq!(key.revision, 1);
+        store.set_active(surface, true);
+        assert!(store.needs_fast_tick());
+
+        let rendered = store
+            .render_entry(surface, Instant::now())
+            .expect("valid layout")
+            .expect("rendered draw list");
+        assert_eq!(rendered.0, key);
+        assert!(store.layout(surface).is_some());
+        assert!(!store.needs_fast_tick());
+
+        store.set_active(surface, false);
+        assert!(store.layout(surface).is_none());
+
+        store.set_active(surface, true);
+        assert!(store.needs_fast_tick());
+        assert!(store.layout(surface).is_some());
+    }
+
+    #[test]
+    fn surface_store_point_and_scroll_validate_inputs() {
+        let mut store = SurfaceStore::default();
+        let surface = SurfaceId::Headset;
+        store.publish(surface, sample_headset_view(false), None, None);
+        store.set_active(surface, true);
+
+        // Before layout exists, pointer coordinates are cleared.
+        store.point(surface, Some([0.5, 0.5]));
+        assert_eq!(
+            store.entries[surface.index()]
+                .state
+                .as_ref()
+                .unwrap()
+                .pointer,
+            None
+        );
+
+        store
+            .render_entry(surface, Instant::now())
+            .expect("valid layout")
+            .expect("rendered draw list");
+
+        store.point(surface, Some([0.25, 0.75]));
+        assert_eq!(
+            store.entries[surface.index()]
+                .state
+                .as_ref()
+                .unwrap()
+                .pointer,
+            Some([0.25, 0.75])
+        );
+
+        // Out-of-range or non-finite coordinates are rejected.
+        store.point(surface, Some([1.5, 0.5]));
+        assert_eq!(
+            store.entries[surface.index()]
+                .state
+                .as_ref()
+                .unwrap()
+                .pointer,
+            None
+        );
+        store.point(surface, Some([f32::NAN, 0.5]));
+        assert_eq!(
+            store.entries[surface.index()]
+                .state
+                .as_ref()
+                .unwrap()
+                .pointer,
+            None
+        );
+
+        // Zero and non-finite scroll deltas are no-ops.
+        store.scroll(surface, 0.0);
+        store.scroll(surface, f32::NAN);
+        assert!(!store.needs_fast_tick());
+    }
+
+    #[test]
+    fn surface_store_locale_change_dirties_only_active_entries() {
+        let mut store = SurfaceStore::default();
+        let active_surface = SurfaceId::Headset;
+        let inactive_surface = SurfaceId::Menu;
+
+        store.publish(active_surface, sample_headset_view(true), None, None);
+        store.set_active(active_surface, true);
+        store
+            .render_entry(active_surface, Instant::now())
+            .expect("valid layout")
+            .expect("rendered draw list");
+        store.entries[inactive_surface.index()].dirty = false;
+        assert!(!store.needs_fast_tick());
+
+        store.set_locale("ja");
+        assert!(store.entries[active_surface.index()].dirty);
+        assert!(!store.entries[inactive_surface.index()].dirty);
+        assert!(store.needs_fast_tick());
     }
 }

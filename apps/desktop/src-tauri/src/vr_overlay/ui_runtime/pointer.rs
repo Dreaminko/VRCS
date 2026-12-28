@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager as _};
 use vrcs_core::VrOverlayConfig;
 
 use super::UiRuntime;
@@ -11,7 +10,7 @@ use crate::vr_overlay::interaction::{Event, Hit, Key, Sample, Surface};
 use crate::vr_overlay::ocr_wrist::LaserEvent;
 use crate::vr_overlay::placement::Mode;
 use crate::vr_overlay::pose::{DeviceId, PointerId, PointerInput};
-use crate::vr_overlay::surface::SurfaceHub;
+use crate::vr_overlay::surface::SurfaceStore;
 use crate::vr_overlay::surface_protocol::{SurfaceId, SurfaceLayout, SurfaceView};
 use crate::vr_overlay::wrist_menu;
 
@@ -154,7 +153,7 @@ impl UiRuntime {
         inputs
     }
 
-    pub fn sync_cursor(&mut self, app: &AppHandle, backend: &mut Backend) {
+    pub fn sync_cursor(&mut self, surfaces: &mut SurfaceStore, backend: &mut Backend) {
         let target = self.pointer.active.map(|p| {
             let (kind, surface) = pointer_overlay(p.key.surface);
             CursorTarget {
@@ -177,8 +176,7 @@ impl UiRuntime {
         }
         let slider_point = if self.menu.visible && self.menu.ui.page != wrist_menu::Page::Home {
             self.menu.panel_pressed.and_then(|region| {
-                let surfaces = app.state::<SurfaceHub>();
-                let layout = surfaces.pointer_layout(SurfaceId::MenuPanel)?;
+                let layout = surfaces.layout(SurfaceId::MenuPanel)?;
                 if !matches!(
                     layout.menu_command(region),
                     Some(wrist_menu::Command::Slider(_))
@@ -193,16 +191,11 @@ impl UiRuntime {
         } else {
             None
         };
-        if let Err(error) = app
-            .state::<SurfaceHub>()
-            .point(app, SurfaceId::MenuPanel, slider_point)
-        {
-            tracing::debug!(%error, "VR menu panel pointer unavailable");
-        }
+        surfaces.point(SurfaceId::MenuPanel, slider_point);
     }
 
     /// Updates only the shared cursor; panel content stays on the regular render tick.
-    pub fn update_pointer(&mut self, app: &AppHandle, backend: &mut Backend) {
+    pub fn update_pointer(&mut self, surfaces: &mut SurfaceStore, backend: &mut Backend) {
         if self.pointer.targets.is_empty()
             || self.pointer.devices.is_empty()
             || backend.system_dashboard_visible()
@@ -210,14 +203,13 @@ impl UiRuntime {
         {
             self.pointer.active = None;
         } else {
-            let surfaces = app.state::<SurfaceHub>();
             let layouts = [
-                surfaces.pointer_layout(SurfaceId::Menu),
-                surfaces.pointer_layout(SurfaceId::Dialogue),
-                surfaces.pointer_layout(SurfaceId::Reader),
-                surfaces.pointer_layout(SurfaceId::Headset),
-                surfaces.pointer_layout(SurfaceId::EditToolbar),
-                surfaces.pointer_layout(SurfaceId::MenuPanel),
+                surfaces.layout(SurfaceId::Menu),
+                surfaces.layout(SurfaceId::Dialogue),
+                surfaces.layout(SurfaceId::Reader),
+                surfaces.layout(SurfaceId::Headset),
+                surfaces.layout(SurfaceId::EditToolbar),
+                surfaces.layout(SurfaceId::MenuPanel),
             ];
             let mut pointers = Vec::with_capacity(self.pointer.devices.len());
             for &(device, pointer) in &self.pointer.devices {
@@ -229,13 +221,13 @@ impl UiRuntime {
             }
             self.finish_pointer_selection(pointers);
         }
-        self.sync_cursor(app, backend);
+        self.sync_cursor(surfaces, backend);
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn collect_interaction_targets(
         &mut self,
-        app: &AppHandle,
+        surfaces: &SurfaceStore,
         backend: &Backend,
         config: &VrOverlayConfig,
         ctx: &TickContext,
@@ -248,7 +240,6 @@ impl UiRuntime {
             .as_ref()
             .map(|d| &d.wrist_menu)
             .unwrap_or(&config.wrist_menu);
-        let surfaces = app.state::<SurfaceHub>();
         let menu_layout = surfaces.layout(SurfaceId::Menu);
         let menu_panel_layout = surfaces.layout(SurfaceId::MenuPanel);
         let dialogue_layout = surfaces.layout(SurfaceId::Dialogue);
@@ -256,12 +247,12 @@ impl UiRuntime {
         let headset_layout = surfaces.layout(SurfaceId::Headset);
         let toolbar_layout = surfaces.layout(SurfaceId::EditToolbar);
         let pointer_layouts = [
-            surfaces.pointer_layout(SurfaceId::Menu),
-            surfaces.pointer_layout(SurfaceId::Dialogue),
-            surfaces.pointer_layout(SurfaceId::Reader),
-            surfaces.pointer_layout(SurfaceId::Headset),
-            surfaces.pointer_layout(SurfaceId::EditToolbar),
-            surfaces.pointer_layout(SurfaceId::MenuPanel),
+            menu_layout.clone(),
+            dialogue_layout.clone(),
+            reader_layout.clone(),
+            headset_layout.clone(),
+            toolbar_layout.clone(),
+            menu_panel_layout.clone(),
         ];
         let players_open = !ctx.edit_active && self.menu.ui.page != wrist_menu::Page::Home;
         let (menu_view, menu_panel_view) =
@@ -275,7 +266,6 @@ impl UiRuntime {
             headset_key,
             toolbar_key,
         ] = self.build_surface_keys(
-            &surfaces,
             ctx.edit_active,
             placement.revision,
             tick.reader_revision,
@@ -362,25 +352,16 @@ impl UiRuntime {
 
     fn build_surface_keys(
         &self,
-        surfaces: &SurfaceHub,
         edit_active: bool,
         placement_revision: u64,
         reader_revision: u64,
         menu_layout: Option<&SurfaceLayout>,
         menu_panel_layout: Option<&SurfaceLayout>,
     ) -> [Key; 6] {
-        let generation = |surface| {
-            let local = match surface {
-                SurfaceId::Menu => self.menu.generation,
-                SurfaceId::Dialogue => self.dialogue.generation,
-                _ => self.snapshot.generation,
-            };
-            (local << 32) | u64::from(surfaces.generation(surface))
-        };
         [
             Key {
                 surface: Surface::Menu,
-                generation: generation(SurfaceId::Menu),
+                generation: self.menu.generation,
                 revision: if edit_active {
                     1
                 } else {
@@ -389,27 +370,27 @@ impl UiRuntime {
             },
             Key {
                 surface: Surface::MenuPanel,
-                generation: generation(SurfaceId::MenuPanel),
+                generation: self.snapshot.generation,
                 revision: menu_panel_layout.map_or(0, |layout| u64::from(layout.key.revision)),
             },
             Key {
                 surface: Surface::Dialogue,
-                generation: generation(SurfaceId::Dialogue),
+                generation: self.dialogue.generation,
                 revision: if edit_active { 1 } else { placement_revision },
             },
             Key {
                 surface: Surface::Reader,
-                generation: generation(SurfaceId::Reader),
+                generation: self.snapshot.generation,
                 revision: reader_revision,
             },
             Key {
                 surface: Surface::Headset,
-                generation: generation(SurfaceId::Headset),
+                generation: self.snapshot.generation,
                 revision: 1,
             },
             Key {
                 surface: Surface::EditToolbar,
-                generation: generation(SurfaceId::EditToolbar),
+                generation: self.snapshot.generation,
                 revision: 1,
             },
         ]
@@ -621,7 +602,7 @@ impl UiRuntime {
 
     pub(super) fn route_pointer_and_scroll(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &Backend,
         ctx: &TickContext,
         targets: &InteractionTargets,
@@ -692,23 +673,15 @@ impl UiRuntime {
             laser_events.push(LaserEvent::Leave);
         }
         if !ctx.edit_active && !was_active && !self.pointer.router.active() {
-            let surfaces = app.state::<SurfaceHub>();
             if let Some(pointer) =
                 pointer.filter(|p| targets.input_allowed && p.key.surface == Surface::Reader)
-                && let Err(error) =
-                    surfaces.scroll_reader(app, scroll_delta(pointer.scroll_y, elapsed))
             {
-                tracing::debug!(%error, "VR reader scroll unavailable");
+                surfaces.scroll_reader(scroll_delta(pointer.scroll_y, elapsed));
             }
             if let Some(pointer) =
                 pointer.filter(|p| targets.input_allowed && p.key.surface == Surface::Dialogue)
-                && let Err(error) = surfaces.scroll(
-                    app,
-                    SurfaceId::Dialogue,
-                    scroll_delta(pointer.scroll_y, elapsed),
-                )
             {
-                tracing::debug!(%error, "VR dialogue scroll unavailable");
+                surfaces.scroll(SurfaceId::Dialogue, scroll_delta(pointer.scroll_y, elapsed));
             }
         }
         RoutedPointer {

@@ -1,18 +1,19 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 use super::backend::{Backend, CursorTarget, OverlayKind};
 use super::control_protocol::ControlHub;
 use super::interaction::{Hit, Key, Kind, Router, Sample, Surface};
 use super::player_audio_ui::{Action, Prompt};
 use super::pose::SpaceId;
-use super::surface::{SurfaceHub, SurfaceRenderer};
+use super::surface::{SurfaceRenderer, SurfaceStore};
 use super::surface_protocol::{SurfaceId, SurfaceView};
 
 pub fn activate(
     app: &AppHandle,
+    surfaces: &mut SurfaceStore,
     controls: &Mutex<ControlHub>,
     surface: SurfaceId,
     request_id: u32,
@@ -32,9 +33,7 @@ pub fn activate(
                 } else {
                     0.85
                 };
-                if let Err(error) = app.state::<SurfaceHub>().scroll(app, surface, delta) {
-                    tracing::debug!(%error, "VR consent scroll unavailable");
-                }
+                surfaces.scroll(surface, delta);
                 return;
             }
             Action::Cancel | Action::Confirm => {
@@ -91,17 +90,18 @@ impl Runtime {
         self.pointer = None;
     }
 
-    pub fn finish_surfaces(&mut self, app: &AppHandle, backend: Option<&mut Backend>) {
+    pub fn finish_surfaces(&mut self, surfaces: &mut SurfaceStore, backend: Option<&mut Backend>) {
         self.renderer
-            .finish_tick(app, backend, OverlayKind::PlayerAudio);
+            .finish_tick(surfaces, backend, OverlayKind::PlayerAudio);
     }
 
-    pub fn stop_surfaces(&mut self, app: &AppHandle, backend: Option<&mut Backend>) {
-        self.renderer.stop(app, backend, OverlayKind::PlayerAudio);
+    pub fn stop_surfaces(&mut self, surfaces: &mut SurfaceStore, backend: Option<&mut Backend>) {
+        self.renderer
+            .stop(surfaces, backend, OverlayKind::PlayerAudio);
     }
 
-    pub fn confirm_frames(&mut self, app: &AppHandle, accepted: bool) {
-        self.renderer.confirm_frame(app, accepted);
+    pub fn confirm_frames(&mut self, accepted: bool) {
+        self.renderer.confirm_frame(accepted);
     }
 
     pub fn sync_cursor(&mut self, backend: &mut Backend) {
@@ -110,20 +110,22 @@ impl Runtime {
         }
     }
 
-    pub fn update_pointer(&mut self, app: &AppHandle, backend: &mut Backend) {
+    pub fn update_pointer(&mut self, surfaces: &mut SurfaceStore, backend: &mut Backend) {
         if backend.system_dashboard_visible() || !backend.visible(OverlayKind::PlayerAudio) {
             self.pointer = None;
         } else {
-            self.sample(app, backend);
+            self.sample(surfaces, backend);
         }
         self.sync_cursor(backend);
     }
 
-    fn sample(&mut self, app: &AppHandle, backend: &Backend) -> Option<(Vec<Sample>, Key)> {
+    fn sample(
+        &mut self,
+        surfaces: &mut SurfaceStore,
+        backend: &Backend,
+    ) -> Option<(Vec<Sample>, Key)> {
         let (epoch, request, origin) = self.identity?;
-        let surfaces = app.state::<SurfaceHub>();
         let layout = surfaces.layout(SurfaceId::PlayerAudio)?;
-        let contour = surfaces.pointer_layout(SurfaceId::PlayerAudio)?;
         // This router has its own key domain and never routes events into the OCR reader.
         let key = Key {
             surface: Surface::Reader,
@@ -139,7 +141,7 @@ impl Runtime {
                     return None;
                 }
                 let hit = backend.intersect(OverlayKind::PlayerAudio, input.device, ray)?;
-                contour
+                layout
                     .pointer_contains(hit.point)
                     .then_some((input.device.0, hit, input.scroll_y))
             })
@@ -163,7 +165,7 @@ impl Runtime {
                     .as_secs_f32()
                     .min(0.05)
                 * 1.5;
-            let _ = surfaces.scroll(app, SurfaceId::PlayerAudio, delta);
+            surfaces.scroll(SurfaceId::PlayerAudio, delta);
         }
         self.last_input = now;
         let samples = inputs
@@ -190,6 +192,7 @@ impl Runtime {
 
     pub fn tick(
         &mut self,
+        surfaces: &mut SurfaceStore,
         app: &AppHandle,
         backend: &mut Backend,
         controls: &Mutex<ControlHub>,
@@ -250,7 +253,7 @@ impl Runtime {
         }
         let mut hovered = None;
         let mut pressed = None;
-        if let Some((samples, key)) = self.sample(app, backend) {
+        if let Some((samples, key)) = self.sample(surfaces, backend) {
             let output = self.router.step(&samples, &[key]);
             hovered = output.hover.map(|(_, hit)| hit.region);
             for event in output.events {
@@ -263,6 +266,7 @@ impl Runtime {
                     };
                     activate(
                         app,
+                        surfaces,
                         controls,
                         SurfaceId::PlayerAudio,
                         notice.request_id,
@@ -282,7 +286,7 @@ impl Runtime {
             .and_then(|_| {
                 let visible = if business {
                     self.renderer.present(
-                        app,
+                        surfaces,
                         backend,
                         OverlayKind::PlayerAudio,
                         SurfaceView::PlayerAudio {
@@ -294,7 +298,7 @@ impl Runtime {
                     )?
                 } else {
                     self.renderer.refresh(
-                        app,
+                        surfaces,
                         backend,
                         OverlayKind::PlayerAudio,
                         Some((hovered, pressed, None)),

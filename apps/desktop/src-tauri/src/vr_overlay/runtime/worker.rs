@@ -1,10 +1,12 @@
+#[cfg(any(windows, linux_vr))]
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
-#[cfg(any(windows, linux_vr))]
+#[cfg(windows)]
 use tauri::Manager as _;
 use tokio::sync::watch;
 use vrcs_core::{PresentationEvent, VrOcrConfig, VrOverlayConfig};
@@ -99,6 +101,8 @@ fn init_worker_state(
         },
         #[cfg(any(windows, linux_vr))]
         surfaces: SurfaceRuntimeState {
+            store: crate::vr_overlay::surface::SurfaceStore::default(),
+            font_revision: 0,
             ui: crate::vr_overlay::ui_runtime::UiRuntime::new(placement, layout_edit.clone()),
             layout_edit,
             edit_toolbar: crate::vr_overlay::surface::SurfaceRenderer::new(
@@ -145,32 +149,37 @@ fn shutdown_worker(
     status.state = RuntimeState::ShuttingDown;
     update_status(app, shared_status, status);
     #[cfg(any(windows, linux_vr))]
-    state
-        .surfaces
-        .headset
-        .stop(app, state.conn.backend.as_mut(), OverlayKind::Headset);
+    state.surfaces.headset.stop(
+        &mut state.surfaces.store,
+        state.conn.backend.as_mut(),
+        OverlayKind::Headset,
+    );
     #[cfg(any(windows, linux_vr))]
-    state
-        .dashboard
-        .surface
-        .stop(app, state.conn.backend.as_mut(), OverlayKind::Dashboard);
+    state.dashboard.surface.stop(
+        &mut state.surfaces.store,
+        state.conn.backend.as_mut(),
+        OverlayKind::Dashboard,
+    );
     #[cfg(any(windows, linux_vr))]
     state
         .surfaces
         .ui
-        .stop_surfaces(app, state.conn.backend.as_mut());
+        .stop_surfaces(&mut state.surfaces.store, state.conn.backend.as_mut());
     #[cfg(any(windows, linux_vr))]
-    state
-        .surfaces
-        .edit_toolbar
-        .stop(app, state.conn.backend.as_mut(), OverlayKind::EditToolbar);
+    state.surfaces.edit_toolbar.stop(
+        &mut state.surfaces.store,
+        state.conn.backend.as_mut(),
+        OverlayKind::EditToolbar,
+    );
     #[cfg(any(windows, linux_vr))]
     state
         .surfaces
         .player_audio
-        .stop_surfaces(app, state.conn.backend.as_mut());
+        .stop_surfaces(&mut state.surfaces.store, state.conn.backend.as_mut());
     #[cfg(windows)]
-    state.ocr.stop_surfaces(app, state.conn.backend.as_mut());
+    state
+        .ocr
+        .stop_surfaces(&mut state.surfaces.store, state.conn.backend.as_mut());
     if let Some(mut backend) = state.conn.backend.take() {
         backend.hide_all();
     }
@@ -250,14 +259,13 @@ fn drive_xr_begin_frame(
 }
 
 fn park_until_next_tick(
-    app: &AppHandle,
     state: &mut WorkerState,
     started: Instant,
     next_tick: Instant,
     #[cfg(any(windows, linux_vr))] next_pointer: &mut Instant,
 ) {
     #[cfg(not(any(windows, linux_vr)))]
-    let _ = (app, state, started);
+    let _ = (state, started);
     #[cfg(not(any(windows, linux_vr)))]
     let wake = next_tick;
     #[cfg(any(windows, linux_vr))]
@@ -269,9 +277,15 @@ fn park_until_next_tick(
         if started >= *next_pointer {
             backend.clear_tick_cache();
             if state.surfaces.player_audio.active() {
-                state.surfaces.player_audio.update_pointer(app, backend);
+                state
+                    .surfaces
+                    .player_audio
+                    .update_pointer(&mut state.surfaces.store, backend);
             } else {
-                state.surfaces.ui.update_pointer(app, backend);
+                state
+                    .surfaces
+                    .ui
+                    .update_pointer(&mut state.surfaces.store, backend);
             }
             *next_pointer = Instant::now() + backend.cursor_interval();
         }
@@ -356,7 +370,6 @@ fn apply_config_update(
 }
 
 fn apply_business_updates(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     latest_config: &Arc<Mutex<Option<(VrOverlayConfig, VrOcrConfig)>>>,
@@ -364,8 +377,6 @@ fn apply_business_updates(
     pending_control: &Arc<Mutex<PendingControl>>,
     event_receiver: &Receiver<PresentationEvent>,
 ) -> BusinessCommands {
-    #[cfg(not(any(windows, linux_vr)))]
-    let _ = app;
     if let Some((config, ocr_config)) = lock_unpoisoned(latest_config).take() {
         apply_config_update(state, status, config, ocr_config);
     }
@@ -403,8 +414,7 @@ fn apply_business_updates(
             .caption_status
             .update(view.caption_notice.clone(), Instant::now());
         #[cfg(any(windows, linux_vr))]
-        app.state::<crate::vr_overlay::surface::SurfaceHub>()
-            .set_locale(&view.locale);
+        state.surfaces.store.set_locale(&view.locale);
         state.dashboard.state.update_view(&view);
         state.dashboard.view = Some(view);
     }
@@ -504,30 +514,33 @@ fn finish_worker_tick(
     }
     #[cfg(any(windows, linux_vr))]
     if state.conn.backend.is_some() || !state.surfaces.dormant {
-        state
-            .surfaces
-            .headset
-            .finish_tick(app, state.conn.backend.as_mut(), OverlayKind::Headset);
+        state.surfaces.headset.finish_tick(
+            &mut state.surfaces.store,
+            state.conn.backend.as_mut(),
+            OverlayKind::Headset,
+        );
         state.surfaces.edit_toolbar.finish_tick(
-            app,
+            &mut state.surfaces.store,
             state.conn.backend.as_mut(),
             OverlayKind::EditToolbar,
         );
         state
             .surfaces
             .ui
-            .finish_surfaces(app, state.conn.backend.as_mut());
+            .finish_surfaces(&mut state.surfaces.store, state.conn.backend.as_mut());
         state.dashboard.surface.finish_tick(
-            app,
+            &mut state.surfaces.store,
             state.conn.backend.as_mut(),
             OverlayKind::Dashboard,
         );
         state
             .surfaces
             .player_audio
-            .finish_surfaces(app, state.conn.backend.as_mut());
+            .finish_surfaces(&mut state.surfaces.store, state.conn.backend.as_mut());
         #[cfg(windows)]
-        state.ocr.finish_surfaces(app, state.conn.backend.as_mut());
+        state
+            .ocr
+            .finish_surfaces(&mut state.surfaces.store, state.conn.backend.as_mut());
         state.surfaces.dormant = state.conn.backend.is_none();
     }
     if business {
@@ -551,9 +564,7 @@ fn finish_worker_tick(
     let ui_active = state.conn.backend.is_some()
         && (state.surfaces.ui.fast_tick()
             || state.surfaces.player_audio.active()
-            || app
-                .state::<crate::vr_overlay::surface::SurfaceHub>()
-                .needs_fast_tick());
+            || state.surfaces.store.needs_fast_tick());
     #[cfg(windows)]
     let ui_active = ui_active || (state.conn.backend.is_some() && state.ocr.needs_fast_tick());
     #[cfg(not(any(windows, linux_vr)))]
@@ -580,7 +591,10 @@ fn finish_worker_tick(
         if state.surfaces.player_audio.active() {
             state.surfaces.player_audio.sync_cursor(backend);
         } else {
-            state.surfaces.ui.sync_cursor(app, backend);
+            state
+                .surfaces
+                .ui
+                .sync_cursor(&mut state.surfaces.store, backend);
         }
         *next_pointer = Instant::now() + backend.cursor_interval();
     }
@@ -611,11 +625,11 @@ fn drive_xr_end_frame(
     let _ = accepted;
     #[cfg(any(windows, linux_vr))]
     {
-        state.surfaces.headset.confirm_frame(app, accepted);
-        state.surfaces.edit_toolbar.confirm_frame(app, accepted);
-        state.dashboard.surface.confirm_frame(app, accepted);
-        state.surfaces.ui.confirm_frames(app, accepted);
-        state.surfaces.player_audio.confirm_frames(app, accepted);
+        state.surfaces.headset.confirm_frame(accepted);
+        state.surfaces.edit_toolbar.confirm_frame(accepted);
+        state.dashboard.surface.confirm_frame(accepted);
+        state.surfaces.ui.confirm_frames(accepted);
+        state.surfaces.player_audio.confirm_frames(accepted);
     }
 }
 
@@ -633,6 +647,8 @@ pub(super) fn worker_loop(
     #[cfg(any(windows, linux_vr))] layout_edit: Arc<
         Mutex<crate::vr_overlay::layout_edit::LayoutEditSession>,
     >,
+    #[cfg(any(windows, linux_vr))] custom_font: Arc<Mutex<Option<String>>>,
+    #[cfg(any(windows, linux_vr))] custom_font_revision: Arc<AtomicU64>,
     stopping: Arc<AtomicBool>,
     wakeup: Arc<AtomicBool>,
     config: (VrOverlayConfig, VrOcrConfig),
@@ -691,7 +707,6 @@ pub(super) fn worker_loop(
 
         if !xr_driving && !woken && started < next_tick {
             park_until_next_tick(
-                &app,
                 &mut state,
                 started,
                 next_tick,
@@ -701,13 +716,22 @@ pub(super) fn worker_loop(
             continue;
         }
 
+        #[cfg(any(windows, linux_vr))]
+        {
+            let revision = custom_font_revision.load(Ordering::Acquire);
+            if revision != state.surfaces.font_revision {
+                let font = lock_unpoisoned(&custom_font).clone();
+                state.surfaces.store.set_custom_font(font);
+                state.surfaces.font_revision = revision;
+            }
+        }
+
         let business = woken || business_clock.due(started);
         if woken {
             business_clock.0 = started + UPDATE_INTERVAL;
         }
         let commands = if business {
             apply_business_updates(
-                &app,
                 &mut state,
                 &mut status,
                 &latest_config,
