@@ -48,7 +48,7 @@
   border-radius: var(--radius-md);
   background: var(--surface);
 }
-.external-api-panel > .settings-toggle-row { min-height: var(--settings-row-min-height); padding: 8px var(--settings-card-padding); }
+.external-api-panel > .settings-toggle-row { min-height: 40px; padding: 6px var(--settings-card-padding); }
 .external-api-address-row { display: grid; gap: 12px; padding: var(--settings-card-padding); }
 .external-api-address-grid { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 12px; }
 .external-api-address-grid input,

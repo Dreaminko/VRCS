@@ -181,26 +181,28 @@ export function SoftwareUpdateSettings({
         </div>
       )}
 
-      <PreferenceToggle
-        title={t("updates.automaticChecks")}
-        checked={updater.automaticChecks}
-        disabled={!updater.buildInfo?.updaterAvailable || !updater.preferenceReady || busy}
-        onChange={(enabled) => void updater.setAutomaticChecks(enabled)}
-      />
-      {updater.buildInfo?.os !== "linux" && updater.buildInfo?.os !== "macos" && (
-        <>
-          <PreferenceToggle
-            title={t("updates.receiveNightlyUpdates")}
-            description={t("updates.nightlyDescription")}
-            checked={updater.receiveNightlyUpdates}
-            disabled={!updater.buildInfo?.updaterAvailable || !updater.preferenceReady || busy}
-            onChange={(enabled) => void updater.setReceiveNightlyUpdates(enabled)}
-          />
-          {currentIsNightly && !updater.receiveNightlyUpdates && (
-            <p className="software-update-nightly-note">{t("updates.nightlyWaitStableHint")}</p>
-          )}
-        </>
-      )}
+      <div className="settings-toggle-list">
+        <PreferenceToggle
+          title={t("updates.automaticChecks")}
+          checked={updater.automaticChecks}
+          disabled={!updater.buildInfo?.updaterAvailable || !updater.preferenceReady || busy}
+          onChange={(enabled) => void updater.setAutomaticChecks(enabled)}
+        />
+        {updater.buildInfo?.os !== "linux" && updater.buildInfo?.os !== "macos" && (
+          <>
+            <PreferenceToggle
+              title={t("updates.receiveNightlyUpdates")}
+              description={t("updates.nightlyDescription")}
+              checked={updater.receiveNightlyUpdates}
+              disabled={!updater.buildInfo?.updaterAvailable || !updater.preferenceReady || busy}
+              onChange={(enabled) => void updater.setReceiveNightlyUpdates(enabled)}
+            />
+            {currentIsNightly && !updater.receiveNightlyUpdates && (
+              <p className="software-update-nightly-note">{t("updates.nightlyWaitStableHint")}</p>
+            )}
+          </>
+        )}
+      </div>
       {updater.preferenceError && (
         <InlineAlert tone="error" compact>
           {t(`updates.errors.${resolveUpdateErrorKey(updater.preferenceError)}`)}

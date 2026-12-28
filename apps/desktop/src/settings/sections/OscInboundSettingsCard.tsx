@@ -155,7 +155,7 @@ export function OscInboundSettingsCard({
         )}
 
         <div className="osc-panel enabled">
-          <div className="settings-toggle-list settings-feature-toggle">
+          <div className="settings-toggle-list settings-toggle-grid settings-feature-toggle">
             <PreferenceToggle
               title={t("settings.oscInbound.interceptChatbox")}
               checked={inbound.intercept_chatbox_input}

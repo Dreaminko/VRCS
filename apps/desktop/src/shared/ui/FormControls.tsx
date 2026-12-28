@@ -6,17 +6,28 @@ import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 import { DropdownField } from "./DropdownField";
 import type { DropdownOption } from "./DropdownField";
 
-export function PreferenceToggle({ title, description, tooltip, hideLabel = false, checked, disabled, onChange }: {
+export function PreferenceToggle({ title, description, tooltip, hideLabel = false, className, checked, disabled, onChange }: {
   title: string;
   description?: string;
   tooltip?: string;
   hideLabel?: boolean;
+  className?: string;
   checked: boolean;
   disabled: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  const rowClassName = ["settings-toggle-row", disabled && "disabled", className]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <div className={`settings-toggle-row ${disabled ? "disabled" : ""}`} data-tooltip={tooltip}>
+    <div
+      className={rowClassName}
+      data-tooltip={tooltip}
+      onClick={!disabled && !hideLabel ? (event) => {
+        if (event.target instanceof Element && event.target.closest("button, a")) return;
+        onChange(!checked);
+      } : undefined}
+    >
       {!hideLabel && <span className="settings-toggle-copy">
         <strong>{title}</strong>
         {description && <small>{description}</small>}

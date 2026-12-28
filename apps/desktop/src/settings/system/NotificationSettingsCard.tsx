@@ -56,9 +56,10 @@ export function NotificationSettingsCard({
           <h3 id="system-notifications-title">{t("settings.notifications.title")}</h3>
         </div>
       </div>
-      <div className="settings-toggle-list">
+      <div className="settings-toggle-list settings-toggle-grid">
         <PreferenceToggle
           title={t("settings.notifications.enable")}
+          className={automationEnabled ? "settings-toggle-span" : undefined}
           checked={prefs.enabled}
           disabled={false}
           onChange={(enabled) => {

@@ -5,7 +5,9 @@
   .settings-section > .section-heading { align-items: flex-start; flex-wrap: wrap; gap: 10px; }
   .settings-section > .section-heading > div { flex: 1 1 240px; flex-wrap: wrap; }
   .settings-section > .section-heading > button { flex: 0 0 auto; }
-  .form-grid { grid-template-columns: 1fr; }
+  .form-grid,
+  .settings-toggle-grid { grid-template-columns: 1fr; }
+  .settings-toggle-span { grid-column: auto; }
   .system-select-setting,
   .system-font-setting,
   .system-text-setting,
