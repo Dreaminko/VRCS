@@ -7,6 +7,7 @@ import { LocalModelIconBadge, ProviderIconBadge } from "../../providers/Provider
 import type { ApiCapability, ApiProfileView } from "../../providers/types";
 import { DropdownField, EditableDropdownField } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { SegmentedToggleGroup } from "../../shared/ui/SegmentedToggleGroup";
 import {
   switchTranslationBackend,
   switchTranslationProfile,
@@ -77,14 +78,14 @@ export function ModelSourceToggle({ useDefaultModel, label, onChange }: {
   onChange: (useDefaultModel: boolean) => void;
 }) {
   const { t } = useTranslation();
-  return <div className="theme-toggle-group model-source-toggle" role="group" aria-label={label}>
+  return <SegmentedToggleGroup className="model-source-toggle" aria-label={label}>
     {([
       [true, t("settings.modelAssignments.followingDefault")],
       [false, t("settings.modelAssignments.independent")],
     ] as const).map(([value, text]) => <button key={String(value)} type="button"
       aria-pressed={useDefaultModel === value} className={useDefaultModel === value ? "active" : ""}
       onClick={() => onChange(value)}>{text}</button>)}
-  </div>;
+  </SegmentedToggleGroup>;
 }
 
 function ModelBackendToggle({
@@ -128,8 +129,8 @@ function ModelBackendToggle({
     )
     : undefined;
 
-  return <div className={`theme-toggle-group translation-backend-toggle${iconOnly ? " icon-only" : ""}`}
-    role="group" aria-label={t("settings.translation.backend")}>
+  return <SegmentedToggleGroup className={`translation-backend-toggle${iconOnly ? " icon-only" : ""}`}
+    aria-label={t("settings.translation.backend")}>
     {(["cloud", "local"] as const).map((mode) => {
       const active = (mode === "local") === isLocal;
       const label = t(`settings.modelAssignments.backends.${mode}`);
@@ -201,7 +202,7 @@ function ModelBackendToggle({
         {iconOnly ? (mode === "cloud" ? <Cloud size={14} /> : <Cpu size={14} />) : label}
       </button>;
     })}
-  </div>;
+  </SegmentedToggleGroup>;
 }
 
 export function DefaultModelEditor({ title, icon, value, profiles, capability, onChange }: {

@@ -17,6 +17,7 @@ import {
 import { useChatboxComposerState } from "./chatbox-store";
 import { LanguagePicker } from "../shared/ui/LanguagePicker";
 import { InlineAlert } from "../shared/ui/InlineAlert";
+import { SegmentedToggleGroup } from "../shared/ui/SegmentedToggleGroup";
 import { isImeComposingEvent } from "../shared/lib/ime";
 import type { DropdownOption } from "../shared/ui/DropdownField";
 import {
@@ -385,7 +386,7 @@ function SegmentedControl<T extends string>({ label, value, disabled = false, op
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="theme-toggle-group chatbox-segmented" role="group" aria-label={label}>
+    <SegmentedToggleGroup className="chatbox-segmented" aria-label={label}>
       {options.map((option) => (
         <button
           type="button"
@@ -396,6 +397,6 @@ function SegmentedControl<T extends string>({ label, value, disabled = false, op
           onClick={() => onChange(option.value)}
         >{option.label}</button>
       ))}
-    </div>
+    </SegmentedToggleGroup>
   );
 }
