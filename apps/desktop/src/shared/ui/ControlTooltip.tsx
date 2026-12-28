@@ -6,6 +6,23 @@ type Tooltip = { target: HTMLElement; label: string; keyboard: boolean };
 
 // Bottom dock buttons paint their own tooltips with CSS.
 const SELECTOR = "[data-tooltip]:not(.bottom-dock .dock-button)";
+const COLD_OPEN_DELAY_MS = 260;
+const WARM_OPEN_DELAY_MS = 55;
+const WARM_COOLDOWN_MS = 380;
+
+function isTooltipTargetOverflowing(element: HTMLElement): boolean {
+  if (!element.hasAttribute("data-tooltip-overflow")) return true;
+  if (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1) {
+    return true;
+  }
+  const descendants = element.querySelectorAll<HTMLElement>("*");
+  for (const child of descendants) {
+    if (child.scrollWidth > child.clientWidth + 1 || child.scrollHeight > child.clientHeight + 1) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function ControlTooltip() {
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
@@ -17,28 +34,40 @@ export function ControlTooltip() {
     let target: HTMLElement | null = null;
     let timer: number | undefined;
     let observer: MutationObserver | undefined;
+    let warmUntil = 0;
+    let wasVisible = false;
     const hide = () => {
       window.clearTimeout(timer);
       observer?.disconnect();
+      if (wasVisible) {
+        warmUntil = performance.now() + WARM_COOLDOWN_MS;
+        wasVisible = false;
+      }
       target = null;
       setTooltip(null);
     };
     hideRef.current = hide;
     const labelFor = (element: HTMLElement) => element.isConnected
       && !element.matches('[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]')
+      && isTooltipTargetOverflowing(element)
       ? element.dataset.tooltip?.trim() : undefined;
     const show = (element: HTMLElement | null, keyboard = false) => {
       if (element === target) return;
+      const warm = wasVisible || performance.now() < warmUntil;
       hide();
       if (!element || !labelFor(element)) return;
       target = element;
       const reveal = () => {
         const label = labelFor(element);
-        if (label) setTooltip({ target: element, label, keyboard });
-        else hide();
+        if (label) {
+          wasVisible = true;
+          setTooltip({ target: element, label, keyboard });
+        } else {
+          hide();
+        }
       };
       if (keyboard) reveal();
-      else timer = window.setTimeout(reveal, 180);
+      else timer = window.setTimeout(reveal, warm ? WARM_OPEN_DELAY_MS : COLD_OPEN_DELAY_MS);
       observer = new MutationObserver(() => {
         const label = labelFor(element);
         if (!label) hide();

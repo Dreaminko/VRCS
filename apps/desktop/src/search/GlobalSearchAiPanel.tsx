@@ -25,6 +25,8 @@ import {
   X,
 } from "lucide-react";
 
+import { useBusyMinWidth } from "../shared/hooks/use-busy-min-width";
+import { useSmoothStreamText } from "../shared/hooks/use-smooth-stream-text";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import { VisionAnswerMarkdown } from "../vision/VisionAnswerMarkdown";
 import type {
@@ -193,6 +195,10 @@ export function GlobalSearchAiPanel({
   const locale = i18n.resolvedLanguage ?? i18n.language ?? "en-US";
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
+  const smoothStreamingReply = useSmoothStreamText(
+    state.streamingReply,
+    state.planning && state.streamingReply.length > 0,
+  );
 
   useEffect(() => () => {
     if (copiedTimerRef.current !== null) {
@@ -229,7 +235,7 @@ export function GlobalSearchAiPanel({
     window.requestAnimationFrame(() => {
       el.scrollTop = el.scrollHeight;
     });
-  }, [scrollContainerRef, state.active, state.liveTools.length, state.planning, state.streamingReply]);
+  }, [scrollContainerRef, smoothStreamingReply, state.active, state.liveTools.length, state.planning, state.streamingReply]);
 
   const handleCopyReply = async (turnId: string, text: string) => {
     const writeText = navigator.clipboard?.writeText?.bind(navigator.clipboard);
@@ -342,7 +348,7 @@ export function GlobalSearchAiPanel({
             )}
             {state.streamingReply && (
               <div className="global-search-ai-reply-body is-streaming">
-                <VisionAnswerMarkdown>{state.streamingReply}</VisionAnswerMarkdown>
+                <VisionAnswerMarkdown streaming>{smoothStreamingReply}</VisionAnswerMarkdown>
                 <span className="global-search-ai-stream-caret" aria-hidden="true" />
               </div>
             )}
@@ -410,6 +416,7 @@ function AssistantTurnCard({
   const references = turn.references ?? [];
   const actionStatus = turn.actionStatus ?? "pending";
   const executing = actionStatus === "executing";
+  const confirmButtonLock = useBusyMinWidth(executing);
   const executed = actionStatus === "executed";
   const dismissed = actionStatus === "dismissed";
   const canConfirm = Boolean(action?.requires_confirmation && (actionStatus === "pending" || actionStatus === "error"));
@@ -682,6 +689,8 @@ function AssistantTurnCard({
       {(canConfirm || executing) && (
         <div className="global-search-ai-actions">
           <button
+            ref={confirmButtonLock.ref}
+            style={confirmButtonLock.minWidthStyle}
             type="button"
             className="global-search-ai-btn is-primary"
             disabled={executing}

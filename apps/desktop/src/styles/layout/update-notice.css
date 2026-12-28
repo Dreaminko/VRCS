@@ -51,7 +51,7 @@
 .update-notice-title-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: 7px;
 }
 .update-notice-title-row > strong { font-size: 14px; font-weight: 600; line-height: 1.35; text-wrap: balance; }
@@ -101,7 +101,10 @@
   font-weight: 500;
   cursor: pointer;
 }
-.update-inline-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+@media (hover: hover) {
+  .update-inline-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .update-notice-close:hover { color: var(--text); background: var(--surface-subtle); }
+}
 .update-notice-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
 .update-notice-actions :is(.primary-button, .secondary-button) {
   display: inline-flex;
@@ -123,7 +126,6 @@
   background: transparent;
   cursor: pointer;
 }
-.update-notice-close:hover { color: var(--text); background: var(--surface-subtle); }
 
 .update-download-status {
   display: grid;

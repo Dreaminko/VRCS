@@ -32,6 +32,7 @@ import type { Subtitle } from "../types";
 import { useSpeakerIdentity } from "../speaker-state";
 import { isAudioTrack, isOtherPlayerSource } from "../player-history";
 import { useAnimatedPresence } from "../../shared/hooks/use-animated-presence";
+import { useBusyMinWidth } from "../../shared/hooks/use-busy-min-width";
 import { SubtitleAnalysisPopover } from "./SubtitleAnalysisPopover";
 import { SubtitleContextMenu } from "./SubtitleContextMenu";
 import { SubtitleWordTooltip, type TooltipAnchorRect } from "./SubtitleWordTooltip";
@@ -153,6 +154,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   const [selectedSegmentIds, setSelectedSegmentIds] = useState<Set<number>>(() => new Set());
   const [sentSegmentIds, setSentSegmentIds] = useState<Set<number>>(() => new Set());
   const [ankiSending, setAnkiSending] = useState(false);
+  const ankiButtonLock = useBusyMinWidth(ankiSending);
   const [ankiError, setAnkiError] = useState("");
   const analysisAvailable = Boolean(selectionMode ? onAnalyzeSelection : onAnalyzeSentence);
   const targetAnalysis = analysis?.key === actionTargetKey ? analysis : undefined;
@@ -738,6 +740,8 @@ export const SubtitleBubble = memo(function SubtitleBubble({
               {actionsPresence.value.selectedCount > 0 && (
                 <>
                   <button
+                    ref={ankiButtonLock.ref}
+                    style={ankiButtonLock.minWidthStyle}
                     className="subtitle-anki-send"
                     type="button"
                     disabled={ankiSending}

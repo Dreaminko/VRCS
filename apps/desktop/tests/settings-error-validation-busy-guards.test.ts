@@ -203,7 +203,7 @@ async function bundleComponent<T>(
       setup(builder) {
         builder.onResolve(
           {
-            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core)$|\/core-client\/transport$|\/core-client\/capabilities$|\/core-client\/useCoreEventStream$|\/integrations\/api$|\/providers\/api$|\/providers\/useApiProfileCatalog$|\/local-translation-api$|\/local-gpu$|\/glossary\/api$|^\.\/api$|ConfirmDialog$|SettingsDisclosure$|SettingsControls$|use-confirm-action$|GlossaryDialogs$|ModelDirectorySetting$|ManagedQwenSettings$|MicrophoneLevelSetting$|OtherVoiceLevelSetting$|VrchatChatboxSettings$|VrchatRoomContextSettings$|PlayerAudioSettings$|OscInboundSettingsCard$|UniTextSettingsCard$|AnkiSettingsSection$|VrcxIntegrationSettingsCard$|LanServerSettingsCard$|ExternalApiSettingsCard$|McpSettingsCard$|ApiProfileEditor$|SettingsDialog$|AlibabaQuotaHelp$|ProviderIconBadge$|ApiCapabilitySelector$/,
+            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core)$|\/core-client\/transport$|\/core-client\/capabilities$|\/core-client\/useCoreEventStream$|\/integrations\/api$|\/providers\/api$|\/providers\/useApiProfileCatalog$|\/local-translation-api$|\/local-gpu$|\/glossary\/api$|^\.\/api$|ConfirmDialog$|Popconfirm$|SettingsDisclosure$|SettingsControls$|use-confirm-action$|GlossaryDialogs$|ModelDirectorySetting$|ManagedQwenSettings$|MicrophoneLevelSetting$|OtherVoiceLevelSetting$|VrchatChatboxSettings$|VrchatRoomContextSettings$|PlayerAudioSettings$|OscInboundSettingsCard$|UniTextSettingsCard$|AnkiSettingsSection$|VrcxIntegrationSettingsCard$|LanServerSettingsCard$|ExternalApiSettingsCard$|McpSettingsCard$|ApiProfileEditor$|SettingsDialog$|AlibabaQuotaHelp$|ProviderIconBadge$|ApiCapabilitySelector$/,
           },
           (args) => {
             if (extraResolver?.(args)) return { path: args.path, namespace: "mock" };
@@ -351,6 +351,11 @@ async function bundleComponent<T>(
           if (args.path.endsWith("ConfirmDialog")) {
             return {
               contents: `export const ConfirmDialog = (props) => ({ type: "ConfirmDialog", props });`,
+            };
+          }
+          if (args.path.endsWith("Popconfirm")) {
+            return {
+              contents: `export const Popconfirm = (props) => ({ type: "Popconfirm", props });`,
             };
           }
           if (args.path.endsWith("SettingsDisclosure")) {
@@ -851,22 +856,22 @@ test("Requirement 6: LocalTranslationPanel and GlossaryEditor keep ConfirmDialog
   (deleteBtn.props.onClick as () => void)();
   transTree = renderTrans();
 
-  let dialog = findNodes(transTree, (n) => n.type === "ConfirmDialog")[0];
+  let dialog = findNodes(transTree, (n) => n.type === "Popconfirm")[0];
   assert.equal(dialog.props.open, true);
   assert.equal(dialog.props.busy, false);
 
   const confirmPromise = (dialog.props.onConfirm as () => Promise<void>)();
   transTree = renderTrans();
-  dialog = findNodes(transTree, (n) => n.type === "ConfirmDialog")[0];
-  assert.equal(dialog.props.open, true, "ConfirmDialog must remain open while deletion is in flight");
-  assert.equal(dialog.props.busy, true, "ConfirmDialog must have busy=true while deletion is in flight");
+  dialog = findNodes(transTree, (n) => n.type === "Popconfirm")[0];
+  assert.equal(dialog.props.open, true, "Popconfirm must remain open while deletion is in flight");
+  assert.equal(dialog.props.busy, true, "Popconfirm must have busy=true while deletion is in flight");
 
   deleteDeferred.resolve();
   await confirmPromise;
   await flushMicrotasks();
   transTree = renderTrans();
-  dialog = findNodes(transTree, (n) => n.type === "ConfirmDialog")[0];
-  assert.equal(dialog.props.open, false, "ConfirmDialog must close after deletion settles");
+  dialog = findNodes(transTree, (n) => n.type === "Popconfirm")[0];
+  assert.equal(dialog.props.open, false, "Popconfirm must close after deletion settles");
 
   // 2. GlossaryEditor
   const runnerGloss = createHookRunner();
@@ -902,21 +907,21 @@ test("Requirement 6: LocalTranslationPanel and GlossaryEditor keep ConfirmDialog
   (glossDeleteBtn.props.onClick as (e: { currentTarget: null }) => void)({ currentTarget: null });
   glossTree = renderGloss();
 
-  let glossDialog = findNodes(glossTree, (n) => n.type === "ConfirmDialog")[0];
+  let glossDialog = findNodes(glossTree, (n) => n.type === "Popconfirm")[0];
   assert.equal(glossDialog.props.open, true);
   assert.equal(glossDialog.props.busy, false);
 
   const removePromise = (glossDialog.props.onConfirm as () => Promise<void>)();
   glossTree = renderGloss();
-  glossDialog = findNodes(glossTree, (n) => n.type === "ConfirmDialog")[0];
-  assert.equal(glossDialog.props.open, true, "Glossary ConfirmDialog must stay open until persistSources settles");
-  assert.equal(glossDialog.props.busy, true, "Glossary ConfirmDialog must show busy=true while removing");
+  glossDialog = findNodes(glossTree, (n) => n.type === "Popconfirm")[0];
+  assert.equal(glossDialog.props.open, true, "Glossary Popconfirm must stay open until persistSources settles");
+  assert.equal(glossDialog.props.busy, true, "Glossary Popconfirm must show busy=true while removing");
 
   pendingAfterSave?.();
   await removePromise;
   await flushMicrotasks();
   glossTree = renderGloss();
-  glossDialog = findNodes(glossTree, (n) => n.type === "ConfirmDialog")[0];
+  glossDialog = findNodes(glossTree, (n) => n.type === "Popconfirm")[0];
   assert.equal(glossDialog.props.open, false);
 });
 

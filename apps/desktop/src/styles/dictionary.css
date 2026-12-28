@@ -50,7 +50,17 @@
   cursor: pointer;
   transition: color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }
-.dictionary-header button:hover { color: var(--text); background: var(--surface-subtle); }
+@media (hover: hover) {
+  .dictionary-header button:hover { color: var(--text); background: var(--surface-subtle); }
+  .dictionary-show-more:hover { color: var(--primary-ink); border-color: var(--primary); background: var(--primary-softer); }
+  .dictionary-action-row .anki-button:hover:not(:disabled),
+  .dictionary-ai-button:hover,
+  .dictionary-learning-button:hover:not(:disabled) {
+    color: var(--primary-ink);
+    border-color: var(--primary);
+    background: transparent;
+  }
+}
 .dictionary-header button:active { transform: scale(0.94); }
 .dictionary-popover .definition.muted { margin: 0 0 14px; padding: 12px; border-radius: 11px; color: var(--text-secondary); background: var(--canvas); font-size: 13px; line-height: 1.55; }
 .dictionary-lookup-error.inline-alert { margin: 0 0 10px; }
@@ -107,14 +117,13 @@
   cursor: pointer;
   font-size: 11px;
   font-weight: 600;
-  transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out;
+  transition: color 120ms var(--motion-ease-standard), border-color 120ms var(--motion-ease-standard), background-color 120ms var(--motion-ease-standard);
 }
-.dictionary-show-more:hover { color: var(--primary-ink); border-color: var(--primary); background: var(--primary-softer); }
 .dictionary-definition-item {
   padding: 11px 12px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  border: 0;
+  border-radius: var(--radius-md-sm);
+  background: var(--surface-fill-block);
 }
 .dictionary-entry-meta {
   display: flex;
@@ -177,8 +186,8 @@
 .lookup-context {
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--primary-soft);
-  border-radius: var(--radius-md);
+  border: 0;
+  border-radius: var(--radius-md-sm);
   color: var(--text-secondary);
   background: var(--primary-softer);
   font-size: 12px;
@@ -222,13 +231,6 @@
   cursor: pointer;
 }
 .dictionary-action-row svg { flex: 0 0 auto; }
-.dictionary-action-row .anki-button:hover:not(:disabled),
-.dictionary-ai-button:hover,
-.dictionary-learning-button:hover:not(:disabled) {
-  color: var(--primary-ink);
-  border-color: var(--primary);
-  background: transparent;
-}
 .dictionary-action-row .anki-button:active:not(:disabled),
 .dictionary-ai-button:active,
 .dictionary-learning-button:active:not(:disabled) { transform: scale(0.985); }

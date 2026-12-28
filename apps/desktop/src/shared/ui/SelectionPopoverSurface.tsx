@@ -4,7 +4,7 @@ import type { CSSProperties, ReactNode } from "react";
 import type { SelectionTarget } from "../protocol/lookup";
 import { placeAnchoredPopover } from "../lib/popover-placement";
 import { isImeComposingEvent } from "../lib/ime";
-import { useAnchoredPopover } from "../hooks/use-anchored-popover";
+import { detectStickyViewportInsets, useAnchoredPopover } from "../hooks/use-anchored-popover";
 import { useDismissibleLayer } from "../hooks/use-dismissible-layer";
 
 export function SelectionPopoverSurface({
@@ -29,12 +29,15 @@ export function SelectionPopoverSurface({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const anchorNode = target.range ? target.range.commonAncestorContainer : null;
+  const stickyInsets = compact ? { viewportTop: 40, viewportBottomInset: 0 } : detectStickyViewportInsets(anchorNode);
   const { anchor, viewport } = useAnchoredPopover({
     enabled: !compact && !closing,
     anchorSource: target.range,
     initialAnchor: target.anchor,
     popoverRef: ref,
-    viewportTop: 40,
+    viewportTop: stickyInsets.viewportTop,
+    viewportBottomInset: stickyInsets.viewportBottomInset,
     onClose,
   });
   const placement = placeAnchoredPopover({
@@ -43,7 +46,9 @@ export function SelectionPopoverSurface({
     popoverHeight: height,
     viewportWidth: viewport.width,
     viewportHeight: viewport.height,
-    viewportTop: 40,
+    viewportTop: stickyInsets.viewportTop,
+    viewportBottomInset: stickyInsets.viewportBottomInset,
+    margin: 16,
   });
   const style = compact ? undefined : {
     left: placement.left,

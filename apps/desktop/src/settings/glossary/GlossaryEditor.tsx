@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 
 import { glossaryApi } from "./api";
 import { localizedError } from "../../shared/app-utils";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { Popconfirm } from "../../shared/ui/Popconfirm";
 import {
   subscribeCoreGlossaryStatusesUpdated,
   subscribeCoreStreamResync,
@@ -605,13 +605,14 @@ export function GlossaryEditor({
         returnFocusRef={returnFocusRef}
         onClose={() => setPreviewState(null)}
       />
-      <ConfirmDialog
+      <Popconfirm
         open={Boolean(pendingRemoval)}
+        anchorRef={removalTriggerRef}
         title={t("common.delete")}
         message={t("settings.glossary.confirmDeleteGlossary", { name: pendingRemoval?.name ?? "" })}
         confirmLabel={t("common.delete")}
         busy={removing}
-        icon={<Trash2 size={16} />}
+        icon={<Trash2 size={15} />}
         returnFocusRef={removalTriggerRef}
         onClose={() => {
           if (!removing) setPendingRemoval(null);

@@ -2,6 +2,7 @@ import { Children, Component, isValidElement, memo, type ReactNode } from "react
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { healStreamingMarkdown } from "../shared/lib/heal-streaming-markdown";
 import "./vision-answer-markdown.css";
 
 function elementChildren(value: ReactNode): ReactNode {
@@ -60,10 +61,19 @@ class MarkdownBoundary extends Component<{ source: string; children: ReactNode }
   }
 }
 
-export const VisionAnswerMarkdown = memo(function VisionAnswerMarkdown({ children, vr = false }: { children: string; vr?: boolean }) {
+export const VisionAnswerMarkdown = memo(function VisionAnswerMarkdown({
+  children,
+  vr = false,
+  streaming = false,
+}: {
+  children: string;
+  vr?: boolean;
+  streaming?: boolean;
+}) {
+  const source = streaming ? healStreamingMarkdown(children) : children;
   return <div className={`vision-answer-markdown${vr ? " vision-answer-markdown-vr" : ""}`}>
-    <MarkdownBoundary source={children}>
-      <Markdown remarkPlugins={[remarkGfm]} components={vr ? vrComponents : desktopComponents} skipHtml>{children}</Markdown>
+    <MarkdownBoundary source={source}>
+      <Markdown remarkPlugins={[remarkGfm]} components={vr ? vrComponents : desktopComponents} skipHtml>{source}</Markdown>
     </MarkdownBoundary>
   </div>;
 });

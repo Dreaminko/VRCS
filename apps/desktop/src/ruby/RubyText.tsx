@@ -1,7 +1,7 @@
 import { memo } from "react";
 
 import type { JaRubyScript } from "../shared/protocol/ruby";
-import { useRubyAnnotation, useRubyConfig } from "./ruby-store";
+import { shouldReserveRubyLine, useRubyAnnotation, useRubyConfig } from "./ruby-store";
 
 const KANJI_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF々ヶヵ〆]/u;
 
@@ -60,6 +60,9 @@ export const RubyText = memo(function RubyText({
   }
 
   if (!annotation?.has_ruby) {
+    if (!isPreview && shouldReserveRubyLine(text, script, language, languageHint)) {
+      return <span className="vrcs-ruby-inline vrcs-ruby-reserved">{text}</span>;
+    }
     return text;
   }
 

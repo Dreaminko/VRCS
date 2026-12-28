@@ -83,7 +83,8 @@ export function ServerTokenSection({
               className="secondary-button external-api-delete-button"
               type="button"
               disabled={tokenBusy || tokenStatus.environment_override || deleteDisabled}
-              onClick={() => confirmAction.confirm({
+              onClick={(event) => confirmAction.confirm({
+                anchor: event?.currentTarget,
                 title: t(`${translationPrefix}.deleteToken`),
                 message: t(`${translationPrefix}.deleteTokenConfirm`),
                 confirmLabel: t(`${translationPrefix}.deleteToken`),
@@ -99,7 +100,7 @@ export function ServerTokenSection({
             className="secondary-button"
             type="button"
             disabled={tokenBusy || tokenStatus?.environment_override}
-            onClick={requestGenerateToken}
+            onClick={(event) => requestGenerateToken(event?.currentTarget)}
           >
             <RefreshCw size={14} aria-hidden="true" />
             {t(`${translationPrefix}.generateToken`)}

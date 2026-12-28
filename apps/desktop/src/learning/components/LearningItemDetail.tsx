@@ -4,7 +4,7 @@ import { Archive, ArrowLeft, ArrowLeftRight, BookOpenText, ChevronDown, CreditCa
 
 import { prefersReducedMotion } from "../../shared/app-motion";
 import { isImeComposingEvent } from "../../shared/lib/ime";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { Popconfirm } from "../../shared/ui/Popconfirm";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { useDropdownMenuMotion } from "../../shared/hooks/use-dropdown-menu-motion";
 import { DropdownField } from "../../shared/ui/DropdownField";
@@ -559,7 +559,18 @@ export function LearningItemDetail({
           />
         </div>
       </div>
-      <ConfirmDialog open={confirmDelete} title={t("learning.actions.delete")} message={t("learning.actions.deleteConfirm")} confirmLabel={t("learning.actions.delete")} busy={deleting} icon={<Trash2 size={16} />} onClose={() => setConfirmDelete(false)} onConfirm={deleteItem} />
+      <Popconfirm
+        open={confirmDelete}
+        anchorRef={managementButtonRef}
+        title={t("learning.actions.delete")}
+        message={t("learning.actions.deleteConfirm")}
+        confirmLabel={t("learning.actions.delete")}
+        busy={deleting}
+        icon={<Trash2 size={15} />}
+        returnFocusRef={managementButtonRef}
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={deleteItem}
+      />
     </div>
   );
 }

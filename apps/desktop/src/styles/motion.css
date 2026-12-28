@@ -1,8 +1,11 @@
 
 :root {
   --motion-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --motion-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --motion-ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);
+  --motion-ease-overshoot: cubic-bezier(0.34, 1.45, 0.64, 1);
   --motion-duration-fast: 120ms;
   --motion-duration-normal: 160ms;
   --motion-duration-slow: 200ms;
@@ -50,28 +53,63 @@
 }
 
 @keyframes vrcs-menu-pop-in {
-  from { opacity: 0; scale: 0.985; }
-  to { opacity: 1; scale: 1; }
+  0% { opacity: 0; translate: 0 -4px; scale: 0.97 0.94; }
+  50% { opacity: 1; }
+  100% { opacity: 1; translate: 0 0; scale: 1 1; }
+}
+
+@keyframes vrcs-menu-pop-in-above {
+  0% { opacity: 0; translate: 0 4px; scale: 0.97 0.94; }
+  50% { opacity: 1; }
+  100% { opacity: 1; translate: 0 0; scale: 1 1; }
+}
+
+@keyframes vrcs-submenu-pop-in {
+  0% { opacity: 0; translate: -5px 0; scale: 0.94 0.98; }
+  50% { opacity: 1; }
+  100% { opacity: 1; translate: 0 0; scale: 1 1; }
+}
+
+@keyframes vrcs-submenu-pop-in-left {
+  0% { opacity: 0; translate: 5px 0; scale: 0.94 0.98; }
+  50% { opacity: 1; }
+  100% { opacity: 1; translate: 0 0; scale: 1 1; }
 }
 
 @keyframes vrcs-menu-pop-out {
-  from { opacity: 1; scale: 1; }
-  to { opacity: 0; scale: 0.985; }
+  from { opacity: 1; scale: 1 1; }
+  to { opacity: 0; scale: 0.97 0.94; }
 }
 
 @keyframes vrcs-tooltip-in {
-  from { opacity: 0; transform: translateY(-3px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  0% { opacity: 0; transform: translateY(-3px) scale(0.97); }
+  55% { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes popover-in {
-  from { opacity: 0; transform: translateY(5px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  0% { opacity: 0; transform: translateY(5px) scale(0.97, 0.94); }
+  50% { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0) scale(1, 1); }
 }
 
 @keyframes popover-out {
   from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(4px) scale(0.985); }
+  to { opacity: 0; transform: translateY(4px) scale(0.975); }
+}
+
+@keyframes vrcs-field-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  45% { transform: translateX(5px); }
+  70% { transform: translateX(-3px); }
+  88% { transform: translateX(2px); }
+}
+
+@keyframes vrcs-badge-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.18); }
+  100% { transform: scale(1); }
 }
 
 @keyframes compact-dictionary-in {

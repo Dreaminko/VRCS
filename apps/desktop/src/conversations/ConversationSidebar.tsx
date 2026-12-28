@@ -2,9 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageSquare, PanelLeftClose, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
-import { useConfirmAction } from "../shared/hooks/use-confirm-action";
 import { useScrollEdges } from "../shared/hooks/use-scroll-edges";
-import { ConfirmDialog } from "../shared/ui/ConfirmDialog";
+import { Popconfirm } from "../shared/ui/Popconfirm";
 import {
   sortConversationsByUpdatedAt,
   type ConversationIcon,
@@ -32,9 +31,11 @@ import { ConversationRow, SidebarScrollFades } from "./ConversationSidebarItems"
 import { useConversationPreviewCache } from "./useConversationPreviewCache";
 import { useConversationSidebarResize } from "./useConversationSidebarResize";
 
-const HOVER_OPEN_DELAY_MS = 240;
-const HOVER_SWITCH_DELAY_MS = 75;
-const HOVER_CLOSE_DELAY_MS = 180;
+const HOVER_OPEN_DELAY_MS = 280;
+const HOVER_FAST_SWEEP_DELAY_MS = 460;
+const HOVER_FAST_VELOCITY_PX_PER_MS = 0.65;
+const HOVER_SWITCH_DELAY_MS = 65;
+const HOVER_CLOSE_DELAY_MS = 220;
 const HOVER_EXIT_MS = 130;
 
 type SidebarProps = {
@@ -84,7 +85,6 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   onOpenTitleSettings,
 }: SidebarProps) {
   const { t } = useTranslation();
-  const confirmAction = useConfirmAction();
   const conversations = useConversationSummaries();
   const previousSortedRef = useRef<ConversationSummary[]>([]);
   const sortedConversations = useMemo(() => {
@@ -101,11 +101,13 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   const editDraftRef = useRef(editDraft);
   editDraftRef.current = editDraft;
   const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(null);
+  const [pendingReset, setPendingReset] = useState<ConversationSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [hoverAnchor, setHoverAnchor] = useState<ConversationHoverAnchor | null>(null);
   const hoverMountedRef = useRef(false);
   const hoverOpenTimerRef = useRef<number | null>(null);
   const hoverCloseTimerRef = useRef<number | null>(null);
+  const pointerSampleRef = useRef<{ x: number; y: number; time: number; speed: number } | null>(null);
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const listFadesRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -176,13 +178,21 @@ export const ConversationSidebar = memo(function ConversationSidebar({
       pointerType === "touch"
       || window.innerWidth <= 680
       || actionsId !== null
+      || pendingDelete !== null
+      || pendingReset !== null
       || editingId !== null
       || resize.resizing
     ) {
       return;
     }
     clearHoverTimers();
-    const delay = hoverMountedRef.current ? HOVER_SWITCH_DELAY_MS : HOVER_OPEN_DELAY_MS;
+    const fastSweep = !hoverMountedRef.current
+      && (pointerSampleRef.current?.speed ?? 0) > HOVER_FAST_VELOCITY_PX_PER_MS;
+    const delay = hoverMountedRef.current
+      ? HOVER_SWITCH_DELAY_MS
+      : fastSweep
+        ? HOVER_FAST_SWEEP_DELAY_MS
+        : HOVER_OPEN_DELAY_MS;
     hoverOpenTimerRef.current = window.setTimeout(() => {
       hoverOpenTimerRef.current = null;
       if (!target.isConnected) return;
@@ -198,7 +208,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
         },
       });
     }, delay);
-  }, [actionsId, clearHoverTimers, editingId, resize.resizing]);
+  }, [actionsId, clearHoverTimers, editingId, pendingDelete, pendingReset, resize.resizing]);
 
   useEffect(() => () => clearHoverTimers(), [clearHoverTimers]);
 
@@ -221,9 +231,11 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     if (resize.resizing) resize.finish();
     dismissHoverImmediate();
     closeActions();
+    if (!deleting) setPendingDelete(null);
+    setPendingReset(null);
     setEditingId(null);
     onToggle();
-  }, [closeActions, dismissHoverImmediate, onToggle, resize]);
+  }, [closeActions, deleting, dismissHoverImmediate, onToggle, resize]);
 
   const selectConversation = useCallback((id: string) => {
     dismissHoverImmediate();
@@ -238,11 +250,13 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     clientY: number,
   ) => {
     dismissHoverImmediate();
+    if (!deleting) setPendingDelete(null);
+    setPendingReset(null);
     actionsTriggerRef.current = target;
     setActionsPopoverPosition(conversationActionsPosition(clientX, clientY));
     setChoosingIcon(false);
     setActionsId(conversation.id);
-  }, [dismissHoverImmediate]);
+  }, [deleting, dismissHoverImmediate]);
 
   const commitRename = useCallback((id: string) => {
     onRename(id, editDraftRef.current);
@@ -260,7 +274,11 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     closeActions();
   };
 
-  const activeHoverAnchor = actionsId === null && editingId === null && !resize.resizing
+  const activeHoverAnchor = actionsId === null
+    && pendingDelete === null
+    && pendingReset === null
+    && editingId === null
+    && !resize.resizing
     ? hoverAnchor
     : null;
   const hoverPresence = useAnimatedPresence(activeHoverAnchor, HOVER_EXIT_MS);
@@ -311,6 +329,17 @@ export const ConversationSidebar = memo(function ConversationSidebar({
         resize.resizing ? "conversation-sidebar-resizing" : "",
       ].filter(Boolean).join(" ")}
       aria-label={t("conversations.sidebar")}
+      onPointerMove={(event) => {
+        const now = performance.now();
+        const prev = pointerSampleRef.current;
+        if (prev && now > prev.time) {
+          const dt = now - prev.time;
+          const dist = Math.hypot(event.clientX - prev.x, event.clientY - prev.y);
+          pointerSampleRef.current = { x: event.clientX, y: event.clientY, time: now, speed: dist / dt };
+        } else {
+          pointerSampleRef.current = { x: event.clientX, y: event.clientY, time: now, speed: 0 };
+        }
+      }}
     >
       {!open ? (
         <CollapsedConversationSidebar
@@ -357,6 +386,18 @@ export const ConversationSidebar = memo(function ConversationSidebar({
           onScroll={() => {
             if (hoverMountedRef.current || hoverOpenTimerRef.current !== null) dismissHoverImmediate();
             if (actionsId !== null) closeActions();
+            if ((pendingDelete || pendingReset) && !deleting) {
+              const trigger = actionsTriggerRef.current;
+              const list = listRef.current;
+              if (trigger && list) {
+                const tr = trigger.getBoundingClientRect();
+                const lr = list.getBoundingClientRect();
+                if (tr.bottom <= lr.top + 8 || tr.top >= lr.bottom - 8) {
+                  setPendingDelete(null);
+                  setPendingReset(null);
+                }
+              }
+            }
             listScrollEdges.update();
           }}
         >
@@ -370,7 +411,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
                 selected={selectedId === conversation.id}
                 editing={isEditing}
                 editDraft={isEditing ? editDraft : ""}
-                actionsOpen={actionsId === conversation.id}
+                actionsOpen={actionsId === conversation.id || pendingDelete?.id === conversation.id || pendingReset?.id === conversation.id}
                 onDraftChange={setEditDraft}
                 onCommitRename={commitRename}
                 onCancelRename={cancelRename}
@@ -408,14 +449,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
           onResetCustomization={() => {
             const target = actionsPresence.value!.conversation;
             closeActions();
-            confirmAction.confirm({
-              title: t("conversations.resetCustomization"),
-              message: t("conversations.resetCustomizationConfirm", { title: target.title }),
-              confirmLabel: t("conversations.resetCustomization"),
-              icon: <RotateCcw size={15} aria-hidden="true" />,
-              returnFocusRef: actionsTriggerRef,
-              onConfirm: () => onResetCustomization(target.id),
-            });
+            setPendingReset(target);
           }}
           titleConfigured={titleConfigured}
           onGenerateTitle={() => {
@@ -434,18 +468,37 @@ export const ConversationSidebar = memo(function ConversationSidebar({
           onClose={closeActions}
         />
       )}
-      <ConfirmDialog
+      <Popconfirm
         open={Boolean(pendingDelete)}
+        anchorRef={actionsTriggerRef}
+        placement="right"
         title={t("conversations.delete")}
         message={t("conversations.deleteConfirm", { title: pendingDelete?.title ?? "" })}
         confirmLabel={t("conversations.delete")}
         busy={deleting}
-        icon={<Trash2 size={16} />}
+        icon={<Trash2 size={15} />}
         returnFocusRef={actionsTriggerRef}
         onClose={() => setPendingDelete(null)}
         onConfirm={confirmDelete}
       />
-      {confirmAction.dialog}
+      <Popconfirm
+        open={Boolean(pendingReset)}
+        anchorRef={actionsTriggerRef}
+        placement="right"
+        title={t("conversations.resetCustomization")}
+        message={t("conversations.resetCustomizationConfirm", { title: pendingReset?.title ?? "" })}
+        confirmLabel={t("conversations.resetCustomization")}
+        tone="primary"
+        icon={<RotateCcw size={15} />}
+        returnFocusRef={actionsTriggerRef}
+        onClose={() => setPendingReset(null)}
+        onConfirm={() => {
+          if (!pendingReset) return;
+          const targetId = pendingReset.id;
+          setPendingReset(null);
+          onResetCustomization(targetId);
+        }}
+      />
       </>}
       {hoverPresence.mounted && hoverPresence.value && hoveredConversation && (
         <ConversationHoverCard

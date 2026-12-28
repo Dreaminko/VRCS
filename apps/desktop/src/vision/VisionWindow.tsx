@@ -12,6 +12,7 @@ import { localizedError } from "../shared/app-utils";
 import { isImeComposingEvent } from "../shared/lib/ime";
 import { useAppTheme } from "../shared/useAppTheme";
 import { useDocumentHidden } from "../shared/hooks/use-document-hidden";
+import { useSmoothStreamText } from "../shared/hooks/use-smooth-stream-text";
 import { VisionAnswerMarkdown } from "./VisionAnswerMarkdown";
 
 import "../styles/settings/api-cloud-fields.css";
@@ -42,6 +43,8 @@ export function VisionWindow() {
   const hidden = useDocumentHidden();
   const imageId = status?.image_id ?? null;
   const busy = desktopVisionBusy(status);
+  const isStreamingAnswer = status?.state === "streaming" || status?.state === "requesting";
+  const smoothAnswer = useSmoothStreamText(status?.answer ?? "", isStreamingAnswer);
   const emptyState = desktopVisionEmptyState(status);
   const enabled = emptyState === "ready";
   const editable = enabled && imageId !== null && !busy && !pending;
@@ -201,7 +204,9 @@ export function VisionWindow() {
       </>}
       {status?.answer && <section className="vision-window-answer" aria-label={t("visionWindow.answer")}>
         <div className="bubble vision-window-answer-text">
-          <VisionAnswerMarkdown>{status.answer}</VisionAnswerMarkdown>
+          <VisionAnswerMarkdown streaming={isStreamingAnswer}>
+            {isStreamingAnswer ? (smoothAnswer || status.answer) : status.answer}
+          </VisionAnswerMarkdown>
         </div>
         <div className="vision-window-answer-actions">
           <button className="secondary-button vision-window-ask-again" type="button" disabled={!editable} onClick={() => { input.current?.focus(); input.current?.select(); }}>{t("visionWindow.askAgain")}</button>

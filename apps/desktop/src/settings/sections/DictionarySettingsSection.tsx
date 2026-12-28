@@ -2,7 +2,7 @@ import { useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { BookOpen, Trash2, Upload } from "lucide-react";
 
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { Popconfirm } from "../../shared/ui/Popconfirm";
 import type { DictionarySource } from "../../dictionary/types";
 import { PreferenceToggle } from "../SettingsControls";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
@@ -103,13 +103,14 @@ export function DictionarySettingsSection({
             <strong>{t("settings.dictionary.noneImported")}</strong>
             <small>{t("settings.dictionary.emptyHint")}</small>
           </div>}
-          <ConfirmDialog
+          <Popconfirm
             open={Boolean(pendingRemoval)}
+            anchorRef={removalTriggerRef}
             title={t("settings.dictionary.remove")}
             message={t("settings.dictionary.confirmRemove", { title: pendingRemoval?.title ?? "" })}
             confirmLabel={t("settings.dictionary.remove")}
             busy={removing}
-            icon={<Trash2 size={16} />}
+            icon={<Trash2 size={15} />}
             returnFocusRef={removalTriggerRef}
             onClose={() => setPendingRemoval(null)}
             onConfirm={confirmRemoval}

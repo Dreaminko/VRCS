@@ -28,7 +28,7 @@ export interface ServerTokenController {
   tokenStatusMessage: string;
   storeToken: (token: string, reveal: boolean) => Promise<boolean>;
   generateToken: () => Promise<void>;
-  requestGenerateToken: () => void;
+  requestGenerateToken: (trigger?: HTMLElement | null) => void;
   deleteToken: () => Promise<void>;
   ensureTokenConfigured: () => Promise<boolean>;
   copyGeneratedToken: () => Promise<void>;
@@ -97,9 +97,10 @@ export function useServerToken({
     await storeToken(createRandomToken(), true);
   };
 
-  const requestGenerateToken = () => {
+  const requestGenerateToken = (trigger?: HTMLElement | null) => {
     if (tokenStatus?.stored_configured) {
       confirmAction.confirm({
+        anchor: trigger,
         title: t(`${translationPrefix}.regenerateTokenTitle`),
         message: t(`${translationPrefix}.regenerateTokenConfirm`),
         confirmLabel: t(`${translationPrefix}.regenerateTokenConfirmButton`),

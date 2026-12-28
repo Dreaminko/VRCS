@@ -227,14 +227,14 @@
   gap: 10px;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   color: var(--text-secondary);
   background: transparent;
   cursor: pointer;
   font-size: 13px;
   font-weight: 500;
   text-align: left;
-  transition: color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
+  transition: color var(--motion-duration-fast) var(--motion-ease-standard), background-color var(--motion-duration-fast) var(--motion-ease-standard), transform var(--motion-duration-fast) var(--motion-ease-snappy);
 }
 .dock-overflow-item svg { width: 18px; height: 18px; flex: 0 0 auto; stroke-width: 1.8; }
 .dock-overflow-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -20,6 +20,7 @@ type UseAnchoredPopoverOptions = {
   initialAnchor?: LookupAnchor;
   popoverRef: RefObject<HTMLElement | null>;
   viewportTop?: number;
+  viewportBottomInset?: number;
   onClose: () => void;
 };
 
@@ -38,7 +39,37 @@ function resolveInitialAnchor(
   if (initialAnchor) return initialAnchor;
   const rect = resolveAnchorRect(anchorSource);
   if (rect) return lookupAnchorFromRect(rect);
-  return { top: 80, bottom: 80, centerX: window.innerWidth / 2 };
+  const vw = typeof window === "undefined" ? 800 : window.innerWidth;
+  return { top: 80, bottom: 80, centerX: vw / 2 };
+}
+
+export function detectStickyViewportInsets(anchorNode?: Node | null): {
+  viewportTop: number;
+  viewportBottomInset: number;
+} {
+  if (typeof document === "undefined") {
+    return { viewportTop: 40, viewportBottomInset: 0 };
+  }
+  const anchorEl = anchorNode instanceof Element
+    ? anchorNode
+    : anchorNode?.parentElement ?? null;
+  const inScrollRegion = Boolean(anchorEl?.closest(".app-scroll-region"));
+  const topChrome = document.querySelector<HTMLElement>(".window-chrome.window-chrome-has-center");
+  const bottomDock = inScrollRegion
+    ? document.querySelector<HTMLElement>(".app-shell:not([hidden]) .bottom-dock")
+    : null;
+  const topHeight = topChrome ? Math.max(40, Math.round(topChrome.getBoundingClientRect().bottom)) : 40;
+  let bottomInset = 0;
+  if (bottomDock && typeof window !== "undefined") {
+    const dockRect = bottomDock.getBoundingClientRect();
+    if (dockRect.height > 0 && dockRect.top < window.innerHeight) {
+      bottomInset = Math.max(0, Math.round(window.innerHeight - dockRect.top + 8));
+    }
+  }
+  return {
+    viewportTop: topHeight,
+    viewportBottomInset: bottomInset,
+  };
 }
 
 export function useAnchoredPopover({
@@ -47,14 +78,15 @@ export function useAnchoredPopover({
   initialAnchor,
   popoverRef,
   viewportTop = 40,
+  viewportBottomInset = 0,
   onClose,
 }: UseAnchoredPopoverOptions) {
   const [anchor, setAnchor] = useState<LookupAnchor>(() =>
     resolveInitialAnchor(anchorSource, initialAnchor),
   );
   const [viewport, setViewport] = useState<PopoverViewport>(() => ({
-    width: window.innerWidth,
-    height: window.innerHeight,
+    width: typeof window === "undefined" ? 800 : window.innerWidth,
+    height: typeof window === "undefined" ? 600 : window.innerHeight,
   }));
 
   const onCloseRef = useRef(onClose);
@@ -65,6 +97,8 @@ export function useAnchoredPopover({
   const initialTop = initialAnchor?.top;
   const initialBottom = initialAnchor?.bottom;
   const initialCenterX = initialAnchor?.centerX;
+  const initialLeft = initialAnchor?.left;
+  const initialRight = initialAnchor?.right;
 
   useEffect(() => {
     if (
@@ -78,10 +112,18 @@ export function useAnchoredPopover({
       current.top === initialTop
       && current.bottom === initialBottom
       && current.centerX === initialCenterX
+      && current.left === initialLeft
+      && current.right === initialRight
         ? current
-        : { top: initialTop, bottom: initialBottom, centerX: initialCenterX }
+        : {
+            top: initialTop,
+            bottom: initialBottom,
+            centerX: initialCenterX,
+            left: initialLeft,
+            right: initialRight,
+          }
     ));
-  }, [initialTop, initialBottom, initialCenterX]);
+  }, [initialBottom, initialCenterX, initialLeft, initialRight, initialTop]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -97,7 +139,7 @@ export function useAnchoredPopover({
       ));
 
       const rect = resolveAnchorRect(anchorSource);
-      if (!rect || !isLookupAnchorVisible(rect, nextWidth, nextHeight, viewportTop)) {
+      if (!rect || !isLookupAnchorVisible(rect, nextWidth, nextHeight, viewportTop, viewportBottomInset)) {
         onCloseRef.current();
         return;
       }
@@ -107,6 +149,8 @@ export function useAnchoredPopover({
         current.top === nextAnchor.top
         && current.bottom === nextAnchor.bottom
         && current.centerX === nextAnchor.centerX
+        && current.left === nextAnchor.left
+        && current.right === nextAnchor.right
           ? current
           : nextAnchor
       ));
@@ -135,7 +179,7 @@ export function useAnchoredPopover({
       window.removeEventListener("scroll", scheduleSync, true);
       window.removeEventListener("resize", scheduleSync);
     };
-  }, [anchorSource, enabled, popoverRef, viewportTop]);
+  }, [anchorSource, enabled, popoverRef, viewportBottomInset, viewportTop]);
 
   return { anchor, viewport } as const;
 }

@@ -29,11 +29,12 @@ export function useDropdownMenuMotion(open: boolean, ready = true) {
       return;
     }
 
+    const yShift = menu.dataset.side === "above" ? 6 : -6;
     const collapsed = {
       opacity: 0,
-      transform: `translateY(${menu.dataset.side === "above" ? 6 : -6}px) scale(0.97)`,
+      transform: `translateY(${yShift}px) scale(0.97, 0.94)`,
     };
-    const expanded = { opacity: 1, transform: "translateY(0) scale(1)" };
+    const expanded = { opacity: 1, transform: "translateY(0) scale(1, 1)" };
     const animation = menu.animate([
       current ?? (open ? collapsed : expanded),
       open ? expanded : collapsed,

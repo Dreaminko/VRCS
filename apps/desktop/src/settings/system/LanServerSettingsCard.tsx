@@ -649,7 +649,8 @@ export function LanServerSettingsCard({
                     className="secondary-button external-api-delete-button"
                     type="button"
                     disabled={token.tokenBusy}
-                    onClick={() => confirmAction.confirm({
+                    onClick={(event) => confirmAction.confirm({
+                      anchor: event?.currentTarget,
                       title: t("settings.system.lanServer.deleteToken"),
                       message: t("settings.system.lanServer.deleteTokenConfirm"),
                       confirmLabel: t("settings.system.lanServer.deleteToken"),

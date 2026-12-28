@@ -78,10 +78,10 @@
   align-items: center;
   gap: 8px;
   padding: 9px 11px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border: 0;
+  border-radius: var(--radius-md-sm);
   color: var(--text-secondary);
-  background: var(--surface-elevated);
+  background: var(--surface-fill-block);
   font-size: 12px;
 }
 .subtitle-analysis-popover-status .spinning {
@@ -113,15 +113,16 @@
 }
 .subtitle-analysis-popover .learning-analysis-meaning {
   padding: 10px 12px;
-  border: 1px solid var(--primary-soft);
-  border-radius: var(--radius-md);
+  border: 0;
+  border-radius: var(--radius-md-sm);
   background: var(--primary-softer);
 }
 .subtitle-analysis-popover .learning-analysis-facts div,
 .subtitle-analysis-popover .learning-analysis-examples li,
 .subtitle-analysis-popover .learning-disclosure {
-  border: 1px solid var(--border);
-  background: var(--surface-elevated);
+  border: 0;
+  border-radius: var(--radius-md-sm);
+  background: var(--surface-fill-block);
 }
 .subtitle-analysis-popover-actions {
   display: flex;

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { localizedError } from "../../shared/app-utils";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { Popconfirm } from "../../shared/ui/Popconfirm";
 import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { providersApi } from "../../providers/api";
 import { refreshApiProfileCatalog } from "../../providers/useApiProfileCatalog";
@@ -527,13 +527,14 @@ export function CustomLocalModelsPanel({
         onSaved={handleSaved}
       />
 
-      <ConfirmDialog
+      <Popconfirm
         open={Boolean(pendingDelete)}
+        anchorRef={deleteButtonRef}
         title={t("settings.localLlama.deleteTitle")}
         message={t("settings.localLlama.confirmDelete", { name: pendingDelete?.name ?? "" })}
         confirmLabel={t("common.delete")}
         busy={Boolean(pendingDelete && busyAction?.id === pendingDelete.id && busyAction.kind === "delete")}
-        icon={<Trash2 size={16} />}
+        icon={<Trash2 size={15} />}
         returnFocusRef={deleteButtonRef}
         onClose={() => setPendingDelete(null)}
         onConfirm={() => void confirmDelete()}

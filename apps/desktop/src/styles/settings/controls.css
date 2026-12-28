@@ -12,9 +12,12 @@
   font-size: var(--settings-text-label);
   font-weight: var(--settings-weight-label);
   line-height: var(--settings-leading-label);
-  transition: background-color 140ms ease-out, color 140ms ease-out, transform 120ms ease-out, border-color 120ms ease-out;
+  white-space: nowrap;
+  transition: background-color 140ms var(--motion-ease-standard), color 140ms var(--motion-ease-standard), transform 120ms var(--motion-ease-snappy), border-color 120ms var(--motion-ease-standard);
 }
-.api-add-button:hover:not(:disabled) { color: var(--on-primary); background: var(--primary); }
+@media (hover: hover) {
+  .api-add-button:hover:not(:disabled) { color: var(--on-primary); background: var(--primary); }
+}
 .switch-track {
   display: flex;
   align-items: center;
@@ -23,7 +26,7 @@
   padding: 3px;
   border-radius: var(--radius-pill);
   background: var(--border-strong);
-  transition: background 160ms ease;
+  transition: background 160ms var(--motion-ease-standard);
 }
 .switch-track > span {
   width: 16px;
@@ -31,7 +34,7 @@
   border-radius: 50%;
   background: var(--surface-elevated);
   box-shadow: var(--shadow-thumb);
-  transition: transform 160ms ease;
+  transition: transform 160ms var(--motion-ease-snappy);
 }
 .settings-toggle-list { display: grid; gap: 2px; }
 .settings-toggle-grid {
@@ -167,8 +170,14 @@
   white-space: nowrap;
   transition: color 160ms ease-out, transform 120ms ease-out;
 }
-.theme-toggle-group button:hover:not(:disabled),
-.time-format-toggle-group button:hover:not(:disabled) { color: var(--text); }
+@media (hover: hover) {
+  .theme-toggle-group button:hover:not(:disabled),
+  .time-format-toggle-group button:hover:not(:disabled) { color: var(--text); }
+  .system-scale-input:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
+  .system-scale-stepper button:hover:not(:disabled) { color: var(--primary-ink); background: var(--primary-softer); }
+  .settings-help-trigger:hover { color: var(--primary-ink); background: var(--primary-softer); }
+  .shortcut-recorder:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-elevated); }
+}
 .theme-toggle-group button:active:not(.active):not(:disabled),
 .time-format-toggle-group button:active:not(.active):not(:disabled) { transform: scale(0.97); }
 .theme-toggle-group button:focus-visible,
@@ -197,9 +206,8 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   box-shadow: var(--control-shadow);
-  transition: border-color 140ms ease-out, background-color 140ms ease-out, box-shadow 140ms ease-out;
+  transition: border-color 140ms var(--motion-ease-standard), background-color 140ms var(--motion-ease-standard), box-shadow 140ms var(--motion-ease-standard);
 }
-.system-scale-input:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
 .system-scale-input:focus-within { border-color: var(--primary); background: var(--surface); box-shadow: var(--control-focus-shadow); }
 .system-scale-value { display: flex; min-width: 0; align-items: center; }
 .system-scale-input input {
@@ -238,7 +246,6 @@
   transition: color 120ms ease-out, background-color 120ms ease-out;
 }
 .system-scale-stepper button:first-child { border-bottom: 1px solid var(--border); }
-.system-scale-stepper button:hover:not(:disabled) { color: var(--primary-ink); background: var(--primary-softer); }
 .system-scale-stepper button:active:not(:disabled) { color: var(--primary); background: var(--primary-soft); }
 .system-scale-stepper button:focus-visible { outline: 0; color: var(--primary-ink); background: var(--primary-softer); box-shadow: inset 0 0 0 1px var(--primary-border-subtle); }
 .system-scale-stepper button:disabled { opacity: 0.32; cursor: not-allowed; }
@@ -258,16 +265,17 @@
   cursor: pointer;
 }
 .settings-toggle-grid > .settings-toggle-row {
-  min-height: 44px;
-  padding: 8px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-elevated);
-  transition: border-color 140ms ease-out, background-color 140ms ease-out;
+  min-height: 46px;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: var(--radius-md-sm);
+  background: var(--surface-fill-block);
+  transition: background-color 140ms var(--motion-ease-standard);
 }
-.settings-toggle-grid > .settings-toggle-row:hover:not(.disabled) {
-  border-color: var(--border-strong);
-  background: var(--surface);
+@media (hover: hover) {
+  .settings-toggle-grid > .settings-toggle-row:hover:not(.disabled) {
+    background: var(--surface-fill-block-hover);
+  }
 }
 
 .settings-toggle-row.disabled { opacity: 0.62; cursor: default; }
@@ -303,11 +311,7 @@
   color: var(--text-quiet);
   background: transparent;
   cursor: help;
-  transition: color 140ms ease-out, background-color 140ms ease-out;
-}
-.settings-help-trigger:hover {
-  color: var(--primary-ink);
-  background: var(--primary-softer);
+  transition: color 140ms var(--motion-ease-standard), background-color 140ms var(--motion-ease-standard);
 }
 .settings-help-trigger:focus-visible {
   outline: 2px solid var(--primary);
@@ -336,9 +340,8 @@
   box-shadow: var(--control-shadow);
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms ease-out, background-color 140ms ease-out, box-shadow 140ms ease-out;
+  transition: border-color 140ms var(--motion-ease-standard), background-color 140ms var(--motion-ease-standard), box-shadow 140ms var(--motion-ease-standard);
 }
-.shortcut-recorder:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-elevated); }
 .shortcut-recorder:focus-visible,
 .shortcut-recorder.recording { outline: 0; border-color: var(--primary); box-shadow: var(--control-focus-shadow); }
 .shortcut-recorder.recording { background: var(--primary-softer); }

@@ -5,7 +5,7 @@ import { BookOpenText, LoaderCircle, RefreshCw, Sparkles, X } from "lucide-react
 import { useTranslation } from "react-i18next";
 
 import { placeAnchoredPopover } from "../../shared/lib/popover-placement";
-import { useAnchoredPopover } from "../../shared/hooks/use-anchored-popover";
+import { detectStickyViewportInsets, useAnchoredPopover } from "../../shared/hooks/use-anchored-popover";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { hasPartialLearningAnalysisContent } from "../../learning/analysis-format";
@@ -41,11 +41,13 @@ export function SubtitleAnalysisPopover({
   );
   const streaming = streamingProp ?? storeStreaming;
   const popoverRef = useRef<HTMLDivElement>(null);
+  const stickyInsets = detectStickyViewportInsets(anchorRef.current);
   const { anchor, viewport } = useAnchoredPopover({
     enabled: !closing,
     anchorSource: anchorRef,
     popoverRef,
-    viewportTop: 40,
+    viewportTop: stickyInsets.viewportTop,
+    viewportBottomInset: stickyInsets.viewportBottomInset,
     onClose,
   });
   const placement = placeAnchoredPopover({
@@ -54,7 +56,9 @@ export function SubtitleAnalysisPopover({
     popoverHeight: ANALYSIS_POPOVER_HEIGHT,
     viewportWidth: viewport.width,
     viewportHeight: viewport.height,
-    viewportTop: 40,
+    viewportTop: stickyInsets.viewportTop,
+    viewportBottomInset: stickyInsets.viewportBottomInset,
+    margin: 16,
   });
   const detached = placement.maxHeight < 260;
   const maxHeight = detached

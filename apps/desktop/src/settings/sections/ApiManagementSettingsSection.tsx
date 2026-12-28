@@ -34,6 +34,7 @@ import { useLanServerPairing } from "../api/useLanServerPairing";
 import { SettingsDialog } from "../../shared/ui/SettingsDialog";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { MiddleTruncate } from "../../shared/ui/MiddleTruncate";
 import { isLocalLlamaProfile } from "../local-llama-api";
 import { useApiProfiles } from "../useApiProfiles";
 
@@ -82,7 +83,7 @@ export function ApiProfileEditorDialog({
   onChange: (draft: ApiProfileEditorDraft) => void;
   onSave: () => void;
   onClose: () => void;
-  onRemoveCredential?: () => void;
+  onRemoveCredential?: (trigger?: HTMLButtonElement | null) => void;
 }) {
   const { t } = useTranslation();
   const isOpen = open && Boolean(draft);
@@ -586,7 +587,7 @@ export function ApiManagementSettingsSection({
                       </span>
                     )}
                   </span>
-                  <small>{server.base_url}</small>
+                  <small><MiddleTruncate text={server.base_url} /></small>
                 </span>
               </div>
               <div className="api-profile-actions">
@@ -685,7 +686,8 @@ export function ApiManagementSettingsSection({
         onSave={() => void saveEditor()}
         onClose={() => setEditor(null)}
         onRemoveCredential={editingProfile
-          ? () => confirmAction.confirm({
+          ? (trigger) => confirmAction.confirm({
+            anchor: trigger,
             title: t("settings.apiManagement.removeCredential"),
             message: t("settings.apiManagement.removeCredentialConfirm", { name: editingProfile.name }),
             confirmLabel: t("settings.apiManagement.removeCredential"),

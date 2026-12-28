@@ -415,7 +415,8 @@ export function VrcxIntegrationSettingsCard({ config, saveState, collapsed = fal
                     aria-label={t("settings.vrcx.deleteToken")}
                     data-tooltip={t("settings.vrcx.deleteToken")}
                     disabled={tokenBusy || tokenStatus.environment_override}
-                    onClick={() => confirmAction.confirm({
+                    onClick={(event) => confirmAction.confirm({
+                      anchor: event?.currentTarget,
                       title: t("settings.vrcx.deleteToken"),
                       message: t("settings.vrcx.deleteTokenConfirm"),
                       confirmLabel: t("settings.vrcx.deleteToken"),

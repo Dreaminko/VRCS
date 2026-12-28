@@ -9,7 +9,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { GripVertical, Lock, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { Popconfirm } from "../../shared/ui/Popconfirm";
 import { SettingsDialog } from "../../shared/ui/SettingsDialog";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
@@ -197,6 +197,7 @@ function CardTemplateStage({
 }) {
   const { t } = useTranslation();
   const confirmAction = useConfirmAction();
+  const customDeleteButtonRef = useRef<HTMLButtonElement>(null);
   const [nameDraft, setNameDraft] = useState(active.custom?.name ?? "");
   const [drag, setDrag] = useState<DragState | null>(null);
   const [blockDialog, setBlockDialog] = useState<{ open: boolean; block: CustomCardBlock | null }>({
@@ -440,6 +441,7 @@ function CardTemplateStage({
               />
             </div>
             <button
+              ref={customDeleteButtonRef}
               type="button"
               disabled={deletingCustom}
               className="secondary-button card-template-delete-btn"
@@ -455,7 +457,9 @@ function CardTemplateStage({
               type="button"
               className="secondary-button"
               disabled={isDefault}
-              onClick={() => confirmAction.confirm({
+              onClick={(event) => confirmAction.confirm({
+                anchor: event?.currentTarget,
+                tone: "primary",
                 title: t("learning.card.templates.resetDefault"),
                 message: t("learning.card.templates.resetDefaultConfirm", { name: builtinLabel(active.cardType) }),
                 confirmLabel: t("learning.card.templates.resetDefault"),
@@ -582,9 +586,10 @@ function CardTemplateStage({
           onSaveCustomBlock(saved);
           setBlockDialog((current) => ({ ...current, open: false }));
         }}
-        onDelete={(id) => {
+        onDelete={(id, trigger) => {
           const target = customCardBlocks.find((item) => item.id === id) ?? blockDialog.block;
           confirmAction.confirm({
+            anchor: trigger,
             title: t("learning.actions.delete"),
             message: t("learning.card.templates.deleteBlockConfirm", { name: target?.name ?? "" }),
             confirmLabel: t("learning.actions.delete"),
@@ -600,12 +605,14 @@ function CardTemplateStage({
 
       {confirmAction.dialog}
 
-      <ConfirmDialog
+      <Popconfirm
         open={deleteConfirm.open}
+        anchorRef={customDeleteButtonRef}
         title={t("learning.actions.delete")}
         message={t("learning.card.templates.deleteCustomConfirm", { name: deleteConfirm.target?.name ?? "" })}
         confirmLabel={t("learning.actions.delete")}
         icon={<Trash2 size={15} aria-hidden="true" />}
+        returnFocusRef={customDeleteButtonRef}
         onClose={() => setDeleteConfirm((current) => ({ ...current, open: false }))}
         onConfirm={() => {
           if (deleteConfirm.target) {
@@ -633,7 +640,7 @@ export function CustomBlockEditorDialog({
   returnFocusRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   onSave: (block: CustomCardBlock) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string, trigger?: HTMLButtonElement | null) => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(block?.name ?? "");
@@ -703,7 +710,7 @@ export function CustomBlockEditorDialog({
             <button
               type="button"
               className="secondary-button card-template-block-delete"
-              onClick={() => onDelete(block.id)}
+              onClick={(event) => onDelete(block.id, event?.currentTarget)}
             >
               <Trash2 size={14} aria-hidden="true" />
               {t("learning.actions.delete")}

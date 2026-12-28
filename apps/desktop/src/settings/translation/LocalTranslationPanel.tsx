@@ -5,8 +5,9 @@ import { useTranslation } from "react-i18next";
 
 import { IS_MACOS } from "../../shared/app-environment";
 import { localizedError } from "../../shared/app-utils";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { Popconfirm } from "../../shared/ui/Popconfirm";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { MiddleTruncate } from "../../shared/ui/MiddleTruncate";
 import { providersApi } from "../../providers/api";
 import { localTranslationApi } from "../local-translation-api";
 import { formatBytes } from "../settings-derived";
@@ -187,7 +188,7 @@ export function LocalTranslationPanel({
               <span className="model-size">{formatBytes(model!.total_bytes, locale)}</span>
             </div>
             {model.status !== "installed" && <p>{t(`settings.translation.localStatus.${model.status}`)}</p>}
-            <code>{model.id}@{model.revision}</code>
+            <code><MiddleTruncate text={`${model.id}@${model.revision}`} /></code>
             {downloading && <div className="model-progress-wrap">
               <div className="model-progress-track" role="progressbar"
                 aria-label={t("settings.translation.localDownloadProgress")}
@@ -295,9 +296,15 @@ export function LocalTranslationPanel({
         }, t, "errors.translation.failed")}
       </InlineAlert>
     )}
-    <ConfirmDialog open={confirmDelete} title={t("settings.translation.deleteLocalModel")}
-      message={t("settings.translation.confirmDeleteLocalModel")} confirmLabel={t("common.delete")}
-      busy={busy} returnFocusRef={deleteButton}
+    <Popconfirm
+      open={confirmDelete}
+      anchorRef={deleteButton}
+      title={t("settings.translation.deleteLocalModel")}
+      message={t("settings.translation.confirmDeleteLocalModel")}
+      confirmLabel={t("common.delete")}
+      busy={busy}
+      icon={<Trash2 size={15} />}
+      returnFocusRef={deleteButton}
       onClose={() => {
         if (!busy) setConfirmDelete(false);
       }}
