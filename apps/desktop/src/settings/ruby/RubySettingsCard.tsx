@@ -198,6 +198,15 @@ export function RubySettingsCard({
             onChange={(compact) =>
               update((cur) => ({ ...cur, surfaces: { ...cur.surfaces, compact } }))}
           />
+          {features.lan_display && (
+            <PreferenceToggle
+              title={t("settings.ruby.surfaces.lanDisplay")}
+              checked={ruby.surfaces.lan_display}
+              disabled={surfacesDisabled}
+              onChange={(lan_display) =>
+                update((cur) => ({ ...cur, surfaces: { ...cur.surfaces, lan_display } }))}
+            />
+          )}
           {features.vr_overlay && (
             <>
               <PreferenceToggle

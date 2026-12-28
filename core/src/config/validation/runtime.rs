@@ -1,6 +1,7 @@
 use super::shared::contains_control;
 use crate::config::{
-    ExternalApiConfig, LanServerConfig, McpConfig, ServerConfig, StorageConfig, VrcxConfig,
+    ExternalApiConfig, LanDisplayConfig, LanServerConfig, McpConfig, ServerConfig, StorageConfig,
+    VrcxConfig,
 };
 
 pub(super) fn validate_runtime(
@@ -9,6 +10,7 @@ pub(super) fn validate_runtime(
     external_api: &ExternalApiConfig,
     mcp: &McpConfig,
     lan_server: &LanServerConfig,
+    lan_display: &LanDisplayConfig,
     vrcx: &VrcxConfig,
 ) -> Result<(), String> {
     if server.port == 0 {
@@ -61,6 +63,28 @@ pub(super) fn validate_runtime(
     }
     if lan_server.enabled && mcp.enabled && lan_server.port == mcp.port {
         return Err("LAN server port must differ from the MCP port".into());
+    }
+    lan_display
+        .host
+        .parse::<std::net::IpAddr>()
+        .map_err(|_| "LAN display host must be an IP address".to_string())?;
+    if lan_display.port == 0 {
+        return Err("LAN display port must be between 1 and 65535".into());
+    }
+    if !(10..=500).contains(&lan_display.history_limit) {
+        return Err("LAN display history_limit must be between 10 and 500".into());
+    }
+    if lan_display.enabled && lan_display.port == server.port {
+        return Err("LAN display port must differ from the Core server port".into());
+    }
+    if lan_display.enabled && external_api.enabled && lan_display.port == external_api.port {
+        return Err("LAN display port must differ from the External API port".into());
+    }
+    if lan_display.enabled && mcp.enabled && lan_display.port == mcp.port {
+        return Err("LAN display port must differ from the MCP port".into());
+    }
+    if lan_display.enabled && lan_server.enabled && lan_display.port == lan_server.port {
+        return Err("LAN display port must differ from the LAN server port".into());
     }
     if vrcx.port == 0 {
         return Err("VRCX-0 Integration API port must be between 1 and 65535".into());

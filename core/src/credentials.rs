@@ -133,6 +133,8 @@ const MCP_TARGET: &str = "VRCS/MCP/token";
 const MCP_ENV: &str = "VRCS_MCP_TOKEN";
 const LAN_SERVER_TARGET: &str = "VRCS/LanServer/token";
 const LAN_SERVER_ENV: &str = "VRCS_LAN_SERVER_TOKEN";
+const LAN_DISPLAY_TARGET: &str = "VRCS/LanDisplay/secret";
+const LAN_DISPLAY_ENV: &str = "VRCS_LAN_DISPLAY_TOKEN";
 const VRCX_TARGET: &str = "VRCS/VRCXIntegration/token";
 const VRCX_ENV: &str = "VRCS_VRCX_INTEGRATION_TOKEN";
 
@@ -239,6 +241,18 @@ pub fn write_lan_server_token(value: &str) -> Result<(), String> {
 
 pub fn delete_lan_server_token() -> Result<(), String> {
     delete_integration_token(LAN_SERVER_TARGET)
+}
+
+pub fn lan_display_secret_status() -> Result<CredentialStatus, String> {
+    integration_token_status(LAN_DISPLAY_TARGET, LAN_DISPLAY_ENV)
+}
+
+pub fn read_lan_display_secret() -> Result<Option<String>, String> {
+    read_integration_token(LAN_DISPLAY_TARGET, LAN_DISPLAY_ENV)
+}
+
+pub fn write_lan_display_secret(value: &str) -> Result<(), String> {
+    write_integration_token(LAN_DISPLAY_TARGET, "LAN Display", value)
 }
 
 pub fn vrcx_token_status() -> Result<CredentialStatus, String> {

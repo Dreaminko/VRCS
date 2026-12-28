@@ -2,12 +2,13 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AnkiConfig, AsrConfig, AudioConfig, DictionaryConfig, ExternalApiConfig, FeatureConfig,
-    GlossaryConfig, LanServerConfig, LanguagePreset, LocalInferenceConfig, McpConfig, OscConfig,
-    RubyConfig, ServerConfig, StorageConfig, TranslationConfig, UniTextConfig, VadConfig,
-    VrOcrConfig, VrOverlayConfig, VrchatChatboxConfig, VrchatContextConfig, VrcxConfig,
+    GlossaryConfig, LanDisplayConfig, LanServerConfig, LanguagePreset, LocalInferenceConfig,
+    McpConfig, OscConfig, RubyConfig, ServerConfig, StorageConfig, TranslationConfig,
+    UniTextConfig, VadConfig, VrOcrConfig, VrOverlayConfig, VrchatChatboxConfig,
+    VrchatContextConfig, VrcxConfig,
 };
 
-pub const SCHEMA_VERSION: u32 = 56;
+pub const SCHEMA_VERSION: u32 = 57;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -51,6 +52,8 @@ pub struct AppConfig {
     pub mcp: McpConfig,
     #[serde(default)]
     pub lan_server: LanServerConfig,
+    #[serde(default)]
+    pub lan_display: LanDisplayConfig,
     #[serde(default)]
     pub language_presets: Vec<LanguagePreset>,
     #[serde(default)]
@@ -100,6 +103,7 @@ impl Default for AppConfig {
             local_translation: super::LocalTranslationConfig::default(),
             mcp: McpConfig::default(),
             lan_server: LanServerConfig::default(),
+            lan_display: LanDisplayConfig::default(),
             language_presets: Vec::new(),
             osc: OscConfig::default(),
             unitext: UniTextConfig::default(),
@@ -173,6 +177,7 @@ mod tests {
                 "external_api",
                 "features",
                 "glossary",
+                "lan_display",
                 "lan_server",
                 "language_presets",
                 "learning_ai",
@@ -403,6 +408,27 @@ mod tests {
             ["asr_qwen", "llm_llama", "translation_plamo"],
         );
         assert_keys(
+            &value["lan_display"],
+            [
+                "allow_private_networks_only",
+                "enabled",
+                "history_limit",
+                "host",
+                "include_chatbox",
+                "include_microphone",
+                "include_speaker",
+                "permissions",
+                "port",
+                "require_auth",
+                "show_partials",
+                "show_translation_partials",
+            ],
+        );
+        assert_keys(
+            &value["lan_display"]["permissions"],
+            ["allow_chatbox_send", "allow_translation_control"],
+        );
+        assert_keys(
             &value["mcp"]["permissions"],
             [
                 "allow_automation_write",
@@ -543,6 +569,7 @@ mod tests {
                 "anki_export",
                 "compact",
                 "desktop",
+                "lan_display",
                 "vr_headset",
                 "vr_panel",
             ],

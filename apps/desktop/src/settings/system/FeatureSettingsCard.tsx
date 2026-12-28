@@ -4,6 +4,7 @@ import {
   Eye,
   GraduationCap,
   Layers3,
+  MonitorSmartphone,
   Plug,
   Plus,
   PlusCircle,
@@ -52,6 +53,7 @@ const FEATURE_ICONS: Record<FeatureKey, FeatureIconComponent> = {
   external_api: Webhook,
   mcp: Plug,
   lan_server: Server,
+  lan_display: MonitorSmartphone,
   vrcx: RadioTower,
 };
 

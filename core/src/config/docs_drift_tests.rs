@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 
 use super::vr_overlay::AUTOMATION_WRIST_MENU_PREFIX;
 use crate::config::{
-    ApiProfile, AppConfig, LanServerConfig, LanServerExportsConfig, McpPermissionsConfig,
-    SCHEMA_VERSION, WristMenuItemId, default_service_settings,
+    ApiProfile, AppConfig, LanDisplayConfig, LanDisplayPermissionsConfig, LanServerConfig,
+    LanServerExportsConfig, McpPermissionsConfig, SCHEMA_VERSION, WristMenuItemId,
+    default_service_settings,
 };
 use crate::llm::local_models::{LocalLlamaOptions, LocalTranslationProtocolSetting};
 use crate::providers::endpoints::alibaba::{
@@ -201,6 +202,7 @@ fn configuration_doc_covers_core_and_integration_env_vars() {
         "VRCS_EXTERNAL_API_TOKEN",
         "VRCS_MCP_TOKEN",
         "VRCS_LAN_SERVER_TOKEN",
+        "VRCS_LAN_DISPLAY_TOKEN",
         "VRCS_VRCX_INTEGRATION_TOKEN",
     ];
     let missing: Vec<&str> = required
@@ -386,6 +388,50 @@ fn configuration_doc_covers_lan_server_config_keys() {
         missing_export_keys.is_empty(),
         "docs/CONFIGURATION.md is missing LanServerExportsConfig field documentation for: {}",
         missing_export_keys.join(", ")
+    );
+}
+
+#[test]
+fn configuration_doc_covers_lan_display_config_keys() {
+    let doc = read_configuration_doc();
+    let section = configuration_doc_section(&doc, "#### `lan_display`");
+
+    let lan_display = serde_json::to_value(LanDisplayConfig::default())
+        .expect("LanDisplayConfig::default() must serialize to JSON");
+    let lan_display_object = lan_display
+        .as_object()
+        .expect("LanDisplayConfig must serialize as a JSON object");
+
+    let missing_keys: Vec<&str> = lan_display_object
+        .keys()
+        .map(String::as_str)
+        .filter(|key| !section.contains(&format!("`{key}`")))
+        .collect();
+
+    assert!(
+        missing_keys.is_empty(),
+        "docs/CONFIGURATION.md `#### `lan_display`` is missing LanDisplayConfig field documentation for: {}",
+        missing_keys.join(", ")
+    );
+
+    let permissions = serde_json::to_value(LanDisplayPermissionsConfig::default())
+        .expect("LanDisplayPermissionsConfig::default() must serialize to JSON");
+    let permissions_object = permissions
+        .as_object()
+        .expect("LanDisplayPermissionsConfig must serialize as a JSON object");
+
+    let missing_perm_keys: Vec<&str> = permissions_object
+        .keys()
+        .map(String::as_str)
+        .filter(|key| {
+            !section.contains(&format!("`{key}`")) && !section.contains(&format!("`{key}:"))
+        })
+        .collect();
+
+    assert!(
+        missing_perm_keys.is_empty(),
+        "docs/CONFIGURATION.md `#### `lan_display`` is missing LanDisplayPermissionsConfig field documentation for: {}",
+        missing_perm_keys.join(", ")
     );
 }
 
@@ -721,6 +767,7 @@ fn configuration_doc_covers_ruby_config_keys() {
         "compact",
         "vr_headset",
         "vr_panel",
+        "lan_display",
         "anki_export",
         "hiragana",
         "katakana",

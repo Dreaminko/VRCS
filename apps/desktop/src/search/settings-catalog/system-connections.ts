@@ -283,4 +283,14 @@ export const CONNECTIONS_SETTINGS_TARGETS: SettingsSearchTarget[] = [
     keywords: ["http", "api"],
     feature: "external_api",
   },
+  {
+    id: "conn-lan-display",
+    category: "connections",
+    titleKey: "settings.system.lanDisplay.title",
+    pathKeys: ["settings.categories.connections"],
+    detail: true,
+    keywordsKey: "globalSearch.settingsKeywords.conn-lan-display",
+    keywords: ["lan", "qr", "mobile", "phone", "display"],
+    feature: "lan_display",
+  },
 ];

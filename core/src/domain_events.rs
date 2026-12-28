@@ -110,6 +110,7 @@ pub enum UiStatusEvent {
     GlossaryStatusUpdated { statuses: Value },
     LanPairingPinUpdated { status: Value, reason: String },
     LanActiveRequestsUpdated { active_requests: usize },
+    LanDisplayClientsUpdated { connected_clients: usize },
     LanguageSessionUpdated { language_session: Value },
     AutomationExecuted { event: Value },
 }
@@ -393,6 +394,10 @@ impl DomainEventHub {
 
     pub fn lan_active_requests_updated(&self, active_requests: usize) {
         self.publish_ui_status(|| UiStatusEvent::LanActiveRequestsUpdated { active_requests });
+    }
+
+    pub fn lan_display_clients_updated(&self, connected_clients: usize) {
+        self.publish_ui_status(|| UiStatusEvent::LanDisplayClientsUpdated { connected_clients });
     }
 
     pub fn language_session_updated(&self, session: &impl Serialize) {

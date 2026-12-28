@@ -466,6 +466,10 @@ fn ui_status_payload(event: &UiStatusEvent) -> Value {
             "type": "lan_active_requests_updated",
             "active_requests": active_requests,
         }),
+        UiStatusEvent::LanDisplayClientsUpdated { connected_clients } => json!({
+            "type": "lan_display_clients_updated",
+            "connected_clients": connected_clients,
+        }),
         UiStatusEvent::LanguageSessionUpdated { language_session } => json!({
             "type": "language_session_updated",
             "language_session": language_session,

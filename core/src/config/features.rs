@@ -18,6 +18,7 @@ pub struct FeatureConfig {
     pub external_api: bool,
     pub mcp: bool,
     pub lan_server: bool,
+    pub lan_display: bool,
 }
 
 impl Default for FeatureConfig {
@@ -36,6 +37,7 @@ impl Default for FeatureConfig {
             external_api: true,
             mcp: true,
             lan_server: true,
+            lan_display: true,
         }
     }
 }
@@ -55,6 +57,7 @@ pub enum FeatureKey {
     ExternalApi,
     Mcp,
     LanServer,
+    LanDisplay,
 }
 
 impl FeatureKey {
@@ -73,6 +76,7 @@ impl FeatureKey {
             Self::ExternalApi => "external_api",
             Self::Mcp => "mcp",
             Self::LanServer => "lan_server",
+            Self::LanDisplay => "lan_display",
         }
     }
 
@@ -91,6 +95,7 @@ impl FeatureKey {
             Self::ExternalApi => features.external_api,
             Self::Mcp => features.mcp,
             Self::LanServer => features.lan_server,
+            Self::LanDisplay => features.lan_display,
         }
     }
 }
@@ -125,6 +130,11 @@ pub fn apply_feature_gates(config: &AppConfig) -> AppConfig {
     effective.external_api.enabled &= features.external_api;
     effective.mcp.enabled &= features.mcp;
     effective.lan_server.enabled &= features.lan_server;
+    effective.lan_display.enabled &= features.lan_display;
+    if !effective.lan_display.require_auth {
+        effective.lan_display.permissions.allow_chatbox_send = false;
+        effective.lan_display.permissions.allow_translation_control = false;
+    }
     effective.vr_overlay.enabled &= features.vr_overlay;
     effective.ocr.enabled &= features.ocr && features.vr_overlay && config.ocr.master_enabled;
     effective.ocr.desktop_enabled &= features.ocr && config.ocr.master_enabled;
@@ -299,5 +309,28 @@ mod tests {
         assert!(config.osc.inbound.enabled);
         assert!(config.unitext.enabled);
         assert!(config.unitext.mute_sync_enabled);
+    }
+
+    #[test]
+    fn lan_display_gate_and_unauthenticated_read_only_projection_preserve_preferences() {
+        let mut config = AppConfig::default();
+        config.lan_display.enabled = true;
+        config.lan_display.require_auth = false;
+        assert!(FeatureKey::LanDisplay.enabled(&config.features));
+        assert_eq!(FeatureKey::LanDisplay.name(), "lan_display");
+
+        let effective = apply_feature_gates(&config);
+        assert!(effective.lan_display.enabled);
+        assert!(!effective.lan_display.permissions.allow_chatbox_send);
+        assert!(!effective.lan_display.permissions.allow_translation_control);
+        assert!(config.lan_display.permissions.allow_chatbox_send);
+        assert!(config.lan_display.permissions.allow_translation_control);
+
+        config.features.lan_display = false;
+        config.lan_display.require_auth = true;
+        let effective = apply_feature_gates(&config);
+        assert!(!effective.lan_display.enabled);
+        assert!(effective.lan_display.permissions.allow_chatbox_send);
+        assert!(config.lan_display.enabled);
     }
 }

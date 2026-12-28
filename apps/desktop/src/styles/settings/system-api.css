@@ -168,4 +168,104 @@
 .vrcx-port-grid input[aria-invalid="true"] { border-color: var(--error); }
 .vrcx-port-grid .field > small.error { color: var(--error); }
 .vrcx-settings .spin { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
+.lan-display-pairing-card {
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  padding: var(--settings-card-padding);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+@media (max-width: 680px) {
+  .lan-display-pairing-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.lan-display-qr-frame {
+  display: flex;
+  width: 152px;
+  height: 152px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--brand-plate-text);
+  background: var(--brand-plate-surface);
+  box-shadow: var(--control-shadow);
+}
+.lan-display-qr-frame svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.lan-display-pairing-body {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+.lan-display-pairing-header {
+  display: grid;
+  gap: 3px;
+}
+.lan-display-pairing-header strong {
+  color: var(--text);
+  font-size: var(--settings-text-label);
+  font-weight: var(--settings-weight-heading);
+  line-height: var(--settings-leading-label);
+}
+.lan-display-pairing-header small,
+.lan-display-firewall-note {
+  color: var(--text-quiet);
+  font-size: var(--settings-text-caption);
+  line-height: var(--settings-leading-copy);
+}
+.lan-display-nic-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lan-display-nic-pill {
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background: var(--surface);
+  font: 500 var(--settings-text-caption)/1 var(--font-mono);
+  cursor: pointer;
+  transition: border-color 140ms ease-out, background-color 140ms ease-out, color 140ms ease-out;
+}
+.lan-display-nic-pill.is-active {
+  border-color: var(--primary-border);
+  color: var(--primary-ink);
+  background: var(--primary-soft);
+}
+.lan-display-url-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.lan-display-url-bar .osc-address-value {
+  min-width: 0;
+  flex: 1 1 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+.lan-display-pin-row {
+  padding: 10px 12px;
+}
+.lan-display-section-divider {
+  border-top: 1px solid var(--border);
+}
+.lan-display-stepper-row {
+  padding: 8px var(--settings-card-padding) 12px;
+}
+.lan-display-feedback-wrap {
+  padding: 10px var(--settings-card-padding) 0;
+}
 @keyframes external-api-pulse { 50% { opacity: 0.35; transform: scale(0.82); } }

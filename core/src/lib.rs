@@ -18,6 +18,7 @@ mod error;
 mod external_api;
 mod glossary;
 pub(crate) mod gpu;
+mod lan_display;
 pub(crate) mod lan_server;
 mod language_detect;
 mod language_session;
@@ -269,6 +270,16 @@ impl CoreHandle {
             server.stop().await;
         }
         if let Some(server) = self.state.integrations.lan_server.lock().await.take() {
+            server.stop().await;
+        }
+        if let Some(server) = self
+            .state
+            .integrations
+            .lan_display_server
+            .lock()
+            .await
+            .take()
+        {
             server.stop().await;
         }
         if let Some(server) = self

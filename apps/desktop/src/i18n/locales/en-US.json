@@ -1145,6 +1145,7 @@
         "external_api": "External API",
         "mcp": "MCP server",
         "lan_server": "LAN inference server",
+        "lan_display": "LAN secondary display",
         "automation": "Automation"
       },
       "vrDashboard": {
@@ -1662,6 +1663,63 @@
             "metrics": "{{requests}} active request(s)"
           },
           "invalidHost": "Enter a valid listen address."
+        },
+        "lanDisplay": {
+          "title": "LAN secondary display",
+          "enabled": "Enable LAN secondary display",
+          "host": "Listen address",
+          "port": "Port",
+          "invalidHost": "Enter a valid listen address.",
+          "portConflict": "LAN display port conflicts with Core, External API, MCP, or LAN inference server.",
+          "requireAuth": "Require access verification",
+          "requireAuthDescription": "Protect LAN connections with one-scan QR sign-in or a 6-digit access PIN. Turning this off locks the display into read-only mode.",
+          "privateOnly": "Restrict to private & virtual LANs",
+          "privateOnlyDescription": "Allow only loopback, private LAN (RFC 1918), link-local, IPv6 ULA, and 100.64.0.0/10 (Tailscale/ZeroTier).",
+          "qrAlt": "QR code for connecting a mobile LAN display",
+          "scanTitle": "Scan on your phone or tablet",
+          "scanHintAuth": "Connect to the same Wi-Fi / LAN and scan with your camera to sign in automatically.",
+          "scanHintOpen": "Connect to the same Wi-Fi / LAN and scan or enter the address below to open the read-only display.",
+          "selectAddress": "Select network interface address",
+          "copyPairingLink": "Copy sign-in link",
+          "copyAddress": "Copy address",
+          "pairingLinkCopied": "Sign-in link copied to clipboard.",
+          "addressCopied": "Address copied to clipboard.",
+          "pinTitle": "6-digit manual access PIN",
+          "pinHint": "Use this PIN when typing the URL manually in a mobile browser.",
+          "authEnvironment": "Managed by the VRCS_LAN_DISPLAY_TOKEN environment variable.",
+          "copyPin": "Copy PIN",
+          "pinCopied": "PIN copied to clipboard.",
+          "resetAuthButton": "Reset PIN",
+          "resetAuthTitle": "Reset secondary display access code",
+          "resetAuthConfirm": "Generate a new QR key and 6-digit access PIN? Connected mobile displays will disconnect immediately and need to sign in again.",
+          "resetSuccess": "Access code reset. Previous sessions were disconnected.",
+          "resetFailed": "Could not reset the secondary display access code.",
+          "copyFailed": "Could not copy to clipboard.",
+          "firewallHint": "If your phone cannot reach the page, make sure router AP isolation is off and VRCS is allowed through your firewall on private networks.",
+          "permissionsTitle": "Mobile interactive permissions",
+          "readOnlyWithoutAuth": "Access verification is off, so the LAN display is locked to read-only subtitle viewing.",
+          "permissions": {
+            "allow_chatbox_send": "Allow sending OSC Chatbox & UniText messages",
+            "allow_chatbox_send_desc": "Allow authenticated mobile displays to translate and send messages to VRChat.",
+            "allow_translation_control": "Allow switching language presets & translation mode",
+            "allow_translation_control_desc": "Allow authenticated mobile displays to retranslate subtitles, switch language presets, and toggle translation."
+          },
+          "contentTitle": "Subtitle stream & display scope",
+          "includeSpeaker": "Include other players' subtitles",
+          "includeMicrophone": "Include your microphone subtitles",
+          "includeChatbox": "Include Chatbox messages",
+          "showPartials": "Stream in-progress transcripts",
+          "showTranslationPartials": "Stream in-progress translations",
+          "historyLimit": "Initial subtitle history limit",
+          "statusLoadFailed": "Could not load LAN secondary display status.",
+          "runtime": {
+            "checking": "Checking…",
+            "checkingDetail": "Syncing secondary display status…",
+            "disabled": "LAN secondary display is off",
+            "running": "Running",
+            "failed": "Failed to start",
+            "metrics": "{{count}} connected display device(s)"
+          }
         },
         "mcp": {
           "title": "MCP server",
@@ -2754,6 +2812,7 @@
         "surfaces": {
           "desktop": "Desktop windows (Live, OCR, Learning)",
           "compact": "Compact floating window",
+          "lanDisplay": "LAN mobile secondary display",
           "vrHeadset": "VR headset subtitles",
           "vrPanel": "VR wrist & Reader panels",
           "ankiExport": "Anki card export"
@@ -3175,6 +3234,7 @@
         "asr_preload_failed": "Could not preload the speech recognition model.",
         "osc_inbound_reload_failed": "Could not start the OSC inbound relay. Make sure the listen port is not used by another app.",
         "mcp_reload_failed": "Could not start the MCP server. Check the listen address and make sure the port is not already in use.",
+        "lan_display_reload_failed": "Could not start the LAN secondary display server. Check the listen address and make sure the port is free.",
         "external_api_reload_failed": "Could not start the external API listener. Check the listen address and make sure the port is free."
       },
       "mcp": {
@@ -3309,6 +3369,13 @@
       "lanServer": {
         "startFailed": "Could not start the LAN inference server. Check the address, port, and token settings.",
         "tokenRequired": "Generate or save a LAN server token before starting the listener."
+      },
+      "lanDisplay": {
+        "startFailed": "Could not start the LAN secondary display server. Check the listen address and make sure the port is not in use."
+      },
+      "lan_display": {
+        "secret_status_failed": "Could not read the LAN secondary display secret status.",
+        "environment_override": "Managed by VRCS_LAN_DISPLAY_TOKEN; cannot reset the access code inside the app."
       },
       "vrcx": {
         "connectionFailed": "Could not connect to VRCX-0. Check that VRCX-0 is running and verify the port and token.",
@@ -3720,6 +3787,7 @@
         "conn-vrcx": "world, room",
         "conn-mcp": "server, token",
         "conn-external-api": "external, token",
+        "conn-lan-display": "lan display, secondary screen, mobile, phone, tablet, qr code, companion",
         "sys-notifications": "notifications, system notification, toast, alert, desktop notification, automation notify",
         "trans-ruby": "ruby, furigana, pinyin, hiragana, katakana, romaji, phonetic, reading, pronunciation",
         "api-local-ruby": "ruby, phonetic dictionary, furigana, sudachi, local model"

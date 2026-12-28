@@ -1,0 +1,16 @@
+{
+  "name": "VRCS Companion",
+  "short_name": "VRCS",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#282c33",
+  "theme_color": "#282c33",
+  "icons": [
+    {
+      "src": "/assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

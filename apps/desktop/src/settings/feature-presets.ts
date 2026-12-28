@@ -16,6 +16,7 @@ export const FEATURE_KEYS: readonly FeatureKey[] = [
   "external_api",
   "mcp",
   "lan_server",
+  "lan_display",
   "vrcx",
 ];
 
@@ -40,6 +41,7 @@ const TRANSLATION_ONLY_VALUES: Record<TranslationOnlyManagedKey, boolean> = {
   external_api: false,
   mcp: false,
   lan_server: false,
+  lan_display: false,
 };
 
 const TRANSLATION_ONLY_KEYS = Object.keys(TRANSLATION_ONLY_VALUES) as TranslationOnlyManagedKey[];
@@ -58,6 +60,7 @@ const FULL_FEATURE_VALUES: FeatureSettings = {
   external_api: true,
   mcp: true,
   lan_server: true,
+  lan_display: true,
 };
 
 export function applyFeaturePreset(

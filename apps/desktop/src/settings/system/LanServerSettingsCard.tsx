@@ -75,6 +75,8 @@ export function LanServerSettingsCard({
   externalApiPort,
   mcpEnabled,
   mcpPort,
+  lanDisplayEnabled = false,
+  lanDisplayPort = 8770,
   saveState,
   collapsed = false,
   onToggleCollapse,
@@ -86,6 +88,8 @@ export function LanServerSettingsCard({
   externalApiPort: number;
   mcpEnabled: boolean;
   mcpPort: number;
+  lanDisplayEnabled?: boolean;
+  lanDisplayPort?: number;
   saveState: SaveState;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
@@ -285,6 +289,7 @@ export function LanServerSettingsCard({
       port === serverPort
       || (externalApiEnabled && port === externalApiPort)
       || (mcpEnabled && port === mcpPort)
+      || (lanDisplayEnabled && port === lanDisplayPort)
     ) {
       setPortError(t("settings.system.lanServer.portConflict"));
       return;

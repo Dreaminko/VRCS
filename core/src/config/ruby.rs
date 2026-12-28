@@ -39,6 +39,7 @@ pub struct RubySurfacesConfig {
     pub compact: bool,
     pub vr_headset: bool,
     pub vr_panel: bool,
+    pub lan_display: bool,
     pub anki_export: RubyAnkiExportMode,
 }
 
@@ -49,6 +50,7 @@ impl Default for RubySurfacesConfig {
             compact: true,
             vr_headset: true,
             vr_panel: true,
+            lan_display: true,
             anki_export: RubyAnkiExportMode::BackOnly,
         }
     }
