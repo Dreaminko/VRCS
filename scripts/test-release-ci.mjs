@@ -10,6 +10,7 @@ import { test } from "node:test";
 
 const execute = promisify(execFile);
 const script = fileURLToPath(new URL("./find-release-ci.mjs", import.meta.url));
+const releaseWorkflow = fileURLToPath(new URL("../.github/workflows/release.yml", import.meta.url));
 const repository = "example/VRCS";
 const sha = "a".repeat(40);
 const requiredJobs = ["changes", "ci-scripts", "frontend", "rustfmt", "cargo-deny", "rust", "linux (x86_64)", "macos (aarch64)", "gate"];
@@ -144,4 +145,19 @@ for (const errorAt of [1, 2]) {
 
 test("falls back on malformed API data", async (t) => {
   assert.equal((await lookup(t, { malformed: true })).output, "reuse=false\n");
+});
+
+test("verify-linux-packages keeps rolling distro container tags without ephemeral @sha256 digests", async () => {
+  const workflow = await readFile(releaseWorkflow, "utf8");
+  const sectionMatch = workflow.match(/^  verify-linux-packages:\r?\n([\s\S]*?)(?=^  [a-z0-9-]+:)/m);
+  assert.ok(sectionMatch, "expected verify-linux-packages job in release.yml");
+  const images = [...sectionMatch[1].matchAll(/^\s*image:\s*(\S+)\s*$/gm)].map((match) => match[1]);
+  assert.equal(images.length, 3, "expected three distro verification images");
+  for (const image of images) {
+    assert.doesNotMatch(
+      image,
+      /@sha256:/,
+      `rolling verification image ${image} must not pin an ephemeral @sha256 digest`,
+    );
+  }
 });

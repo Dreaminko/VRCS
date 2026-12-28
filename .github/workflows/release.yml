@@ -193,15 +193,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Keep distro verification images on rolling tags without @sha256 digests:
+        # Quay and openSUSE OBS prune superseded rolling manifests (`manifest unknown`),
+        # live apt/dnf/zypper repos expect current distro snapshots, and Dependabot
+        # does not update custom matrix image strings.
         include:
           - distro: ubuntu-24.04
-            image: ghcr.io/linuxserver/baseimage-ubuntu:noble@sha256:6d9fbd84a3d3dc16833e5a367a56695e507e4658c325bef0b67acd78c9a10e79
+            image: ghcr.io/linuxserver/baseimage-ubuntu:noble
             format: deb
           - distro: fedora
-            image: quay.io/fedora/fedora:45@sha256:e8f557c53f9cf21c1d1ee7a48630a1ab719ce43e3d3685b3c09ece33954eae8e
+            image: quay.io/fedora/fedora:latest
             format: rpm
           - distro: opensuse-tumbleweed
-            image: registry.opensuse.org/opensuse/tumbleweed:latest@sha256:1d851cb2c9d17227e4d3cdbae3fd0ed04889cdb52dc62502fded256377ef4475
+            image: registry.opensuse.org/opensuse/tumbleweed:latest
             format: rpm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
