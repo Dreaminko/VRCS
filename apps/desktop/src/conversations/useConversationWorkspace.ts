@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
 import { conversationsApi } from "./api";
@@ -17,6 +17,10 @@ import { currentTimeFormatPreference } from "../shared/time-format";
 
 const SIDEBAR_OPEN_KEY = "vrcs.conversation-sidebar-open";
 const SIDEBAR_WIDTH_KEY = "vrcs.conversation-sidebar-width";
+const MOBILE_DRAWER_MAX_WIDTH = 680;
+const AUTO_COLLAPSE_MAIN_MIN_WIDTH = 480;
+const AUTO_RESTORE_MAIN_MIN_WIDTH = 520;
+const SIDEBAR_HORIZONTAL_CHROME_PX = 28;
 
 function initialSidebarWidth(): number {
   return normalizeConversationSidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY));
@@ -42,10 +46,22 @@ export function useConversationWorkspace({
   clearErrorFrom: (source: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const [sidebarOpen, setSidebarOpen] = useState(
+  const [userSidebarOpen, setUserSidebarOpen] = useState(
     () => localStorage.getItem(SIDEBAR_OPEN_KEY) !== "false",
   );
+  const [autoCollapsed, setAutoCollapsed] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(initialSidebarWidth);
+  const sidebarOpen = userSidebarOpen && !autoCollapsed;
+
+  const setSidebarOpen = useCallback<Dispatch<SetStateAction<boolean>>>((next) => {
+    setUserSidebarOpen((prevUserOpen) => {
+      const currentEffective = prevUserOpen && !autoCollapsed;
+      const resolved = typeof next === "function" ? next(currentEffective) : next;
+      return resolved;
+    });
+    setAutoCollapsed(false);
+  }, [autoCollapsed]);
+
   const catalogState = useConversationCatalog({
     coreReady,
     openConversation,
@@ -58,8 +74,25 @@ export function useConversationWorkspace({
   );
 
   useEffect(() => {
-    localStorage.setItem(SIDEBAR_OPEN_KEY, String(sidebarOpen));
-  }, [sidebarOpen]);
+    localStorage.setItem(SIDEBAR_OPEN_KEY, String(userSidebarOpen));
+  }, [userSidebarOpen]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onResize = () => {
+      const vw = window.innerWidth;
+      if (vw <= MOBILE_DRAWER_MAX_WIDTH) return;
+      const availableMain = vw - sidebarWidth - SIDEBAR_HORIZONTAL_CHROME_PX;
+      setAutoCollapsed((prevAuto) => {
+        if (!userSidebarOpen) return false;
+        if (!prevAuto && availableMain < AUTO_COLLAPSE_MAIN_MIN_WIDTH) return true;
+        if (prevAuto && availableMain >= AUTO_RESTORE_MAIN_MIN_WIDTH) return false;
+        return prevAuto;
+      });
+    };
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => window.removeEventListener("resize", onResize);
+  }, [sidebarWidth, userSidebarOpen]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

@@ -1,6 +1,7 @@
 import { useRef, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useBusyMinWidth } from "../hooks/use-busy-min-width";
 import { ModalDialog } from "./ModalDialog";
 
 // In-app replacement for the native window.confirm/window.alert prompts.
@@ -38,6 +39,7 @@ export function ConfirmDialog({
   }
   wasOpenRef.current = open;
   const confirmText = confirmLabel ?? t("common.understood");
+  const confirmWidthLock = useBusyMinWidth(busy);
   return (
     <ModalDialog
       open={open}
@@ -61,6 +63,8 @@ export function ConfirmDialog({
                   {t("common.cancel")}
                 </button>
                 <button
+                  ref={confirmWidthLock.ref}
+                  style={confirmWidthLock.minWidthStyle}
                   className="secondary-button api-danger-button"
                   type="button"
                   disabled={busy}

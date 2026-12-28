@@ -19,6 +19,7 @@ import { useTranslation } from "react-i18next";
 
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
 import { useDismissibleLayer } from "../shared/hooks/use-dismissible-layer";
+import { useSafeTriangleSubmenu } from "../shared/hooks/use-safe-triangle";
 import type { ConversationExportFormat } from "./conversation-export";
 import { CONVERSATION_ICON_KEYS } from "./conversations";
 import type { ConversationIcon, ConversationSummary } from "./conversations";
@@ -141,6 +142,20 @@ export function ConversationActionsPopover({
     setExportMenuOpen(false);
   }, [clearSubmenuCloseTimer]);
 
+  const safeTriangle = useSafeTriangleSubmenu({
+    onClose: closeExportSubmenuImmediate,
+  });
+
+  const handleSiblingEnter = useCallback((event: { clientX: number; clientY: number }) => {
+    if (!exportMenuOpen) return;
+    safeTriangle.handleSiblingPointerEnter(
+      event.clientX,
+      event.clientY,
+      exportSubmenuRef.current,
+      exportSubmenuLayout.flipLeft,
+    );
+  }, [exportMenuOpen, exportSubmenuLayout.flipLeft, safeTriangle]);
+
   const openExportSubmenu = useCallback((focusFirst = false) => {
     if (closing || choosingIcon || exportDisabled || !onExport) return;
     clearSubmenuCloseTimer();
@@ -231,6 +246,7 @@ export function ConversationActionsPopover({
         top: position.top,
         left: position.left,
       } as CSSProperties}
+      onPointerMove={(event) => safeTriangle.recordPointer(event.clientX, event.clientY)}
       onKeyDown={(event) => movePopoverFocus(event, choosingIcon)}
     >
       {choosingIcon ? (
@@ -262,16 +278,16 @@ export function ConversationActionsPopover({
         </>
       ) : (
         <>
-          <button type="button" role="menuitem" onPointerEnter={closeExportSubmenuImmediate} onClick={onStartRename}><Pencil size={16} />{t("conversations.rename")}</button>
-          <button type="button" role="menuitem" onPointerEnter={closeExportSubmenuImmediate} onClick={onShowIconPicker}><Shapes size={16} />{t("conversations.changeIcon")}</button>
+          <button type="button" role="menuitem" onPointerEnter={handleSiblingEnter} onClick={onStartRename}><Pencil size={16} />{t("conversations.rename")}</button>
+          <button type="button" role="menuitem" onPointerEnter={handleSiblingEnter} onClick={onShowIconPicker}><Shapes size={16} />{t("conversations.changeIcon")}</button>
           {conversation.customized && (
-            <button type="button" role="menuitem" onPointerEnter={closeExportSubmenuImmediate} onClick={onResetCustomization}><RotateCcw size={16} />{t("conversations.resetCustomization")}</button>
+            <button type="button" role="menuitem" onPointerEnter={handleSiblingEnter} onClick={onResetCustomization}><RotateCcw size={16} />{t("conversations.resetCustomization")}</button>
           )}
           {!conversation.active && conversation.subtitleCount > 0 && <>
             <button type="button" role="menuitem"
               disabled={generating || conversation.hasCustomTitle}
               data-tooltip={conversation.hasCustomTitle ? t("conversations.titleClearCustom") : undefined}
-              onPointerEnter={closeExportSubmenuImmediate}
+              onPointerEnter={handleSiblingEnter}
               onClick={titleConfigured ? onGenerateTitle : onOpenTitleSettings}>
               {generating ? <LoaderCircle className="spinning" size={16} /> : <Sparkles size={16} />}
               {t(generating ? "conversations.titleGenerating" : conversation.summaryTitle
@@ -283,7 +299,7 @@ export function ConversationActionsPopover({
                 {t(`errors.${conversation.titleError ?? "conversations.title_service_failed"}`)}
               </InlineAlert>
             )}
-            {(!titleConfigured || conversation.titleStatus === "failed") && <button type="button" role="menuitem" onPointerEnter={closeExportSubmenuImmediate} onClick={onOpenTitleSettings}>
+            {(!titleConfigured || conversation.titleStatus === "failed") && <button type="button" role="menuitem" onPointerEnter={handleSiblingEnter} onClick={onOpenTitleSettings}>
               <Settings2 size={16} />{t("conversations.titleSettings")}
             </button>}
           </>}
@@ -291,7 +307,10 @@ export function ConversationActionsPopover({
             <div
               ref={exportAnchorRef}
               className="conversation-action-submenu-anchor"
-              onPointerEnter={() => openExportSubmenu(false)}
+              onPointerEnter={() => {
+                safeTriangle.cancelPendingClose();
+                openExportSubmenu(false);
+              }}
               onPointerLeave={scheduleExportSubmenuClose}
             >
               <button
@@ -336,6 +355,10 @@ export function ConversationActionsPopover({
                   aria-label={t("conversations.export.chooseFormat")}
                   aria-hidden={exportSubmenuPresence.closing || undefined}
                   inert={exportSubmenuPresence.closing || undefined}
+                  onPointerEnter={() => {
+                    clearSubmenuCloseTimer();
+                    safeTriangle.cancelPendingClose();
+                  }}
                   onKeyDown={handleSubmenuKeyDown}
                 >
                   <button type="button" role="menuitem" disabled={exporting} onClick={() => onExport("txt")}>
@@ -353,7 +376,7 @@ export function ConversationActionsPopover({
             className="conversation-action-delete"
             type="button"
             role="menuitem"
-            onPointerEnter={closeExportSubmenuImmediate}
+            onPointerEnter={handleSiblingEnter}
             onClick={onDelete}
           ><Trash2 size={16} />{t("conversations.delete")}</button>
         </>

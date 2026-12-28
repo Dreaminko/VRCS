@@ -3,6 +3,7 @@ import { Database, HardDrive, RefreshCw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { useBusyMinWidth } from "../../shared/hooks/use-busy-min-width";
 import { storageApi } from "../../storage/api";
 import { localizedError } from "../../shared/app-utils";
 import type { Settings } from "../types";
@@ -30,6 +31,7 @@ export function StorageSettingsSection({
     Math.round(draft.storage.subtitle_history_max_bytes / MEBIBYTE),
   ));
   const [busy, setBusy] = useState<"refresh" | "clear" | null>(null);
+  const clearButtonLock = useBusyMinWidth(busy === "clear");
   const [message, setMessage] = useState("");
   const [messageError, setMessageError] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -226,7 +228,14 @@ export function StorageSettingsSection({
         <div>
           <strong>{t("settings.storage.clearHistory")}</strong>
         </div>
-        <button className="secondary-button storage-clear-button" type="button" disabled={busy !== null} onClick={() => setConfirmClear(true)}>
+        <button
+          ref={clearButtonLock.ref}
+          style={clearButtonLock.minWidthStyle}
+          className="secondary-button storage-clear-button"
+          type="button"
+          disabled={busy !== null}
+          onClick={() => setConfirmClear(true)}
+        >
           <Trash2 size={15} />
           {busy === "clear" ? t("settings.storage.clearing") : t("settings.storage.clearAction")}
         </button>
