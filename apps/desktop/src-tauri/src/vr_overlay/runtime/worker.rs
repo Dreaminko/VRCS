@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -628,6 +628,7 @@ pub(super) fn worker_loop(
     pending_control: Arc<Mutex<PendingControl>>,
     latest_config: Arc<Mutex<Option<(VrOverlayConfig, VrOcrConfig)>>>,
     latest_dashboard: Arc<Mutex<Option<Arc<DashboardViewModel>>>>,
+    latest_ruby_revision: Arc<AtomicU64>,
     controls: Arc<Mutex<ControlHub>>,
     placement: Arc<Mutex<Placement>>,
     #[cfg(any(windows, linux_vr))] layout_edit: Arc<
@@ -654,6 +655,7 @@ pub(super) fn worker_loop(
     status.requested_backend = state.config.backend.clone();
     let mut next_tick = Instant::now();
     let mut business_clock = BusinessClock(next_tick);
+    let mut applied_ruby_revision = latest_ruby_revision.load(Ordering::Acquire);
     #[cfg(any(windows, linux_vr))]
     let mut next_pointer = Instant::now();
     let mut xr_not_ready: Option<Instant> = None;
@@ -706,6 +708,19 @@ pub(super) fn worker_loop(
             business_clock.0 = started + UPDATE_INTERVAL;
         }
         let commands = if business {
+            let next_ruby_rev = latest_ruby_revision.load(Ordering::Acquire);
+            if next_ruby_rev != applied_ruby_revision {
+                applied_ruby_revision = next_ruby_rev;
+                #[cfg(any(windows, linux_vr))]
+                {
+                    state.presentation.config_revision =
+                        state.presentation.config_revision.wrapping_add(1);
+                    state.presentation.dialogue_policy =
+                        state.presentation.dialogue_policy.wrapping_add(1);
+                }
+                #[cfg(windows)]
+                state.ocr.invalidate_ruby();
+            }
             apply_business_updates(
                 &app,
                 &mut state,

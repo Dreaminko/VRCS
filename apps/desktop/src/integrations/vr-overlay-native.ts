@@ -85,6 +85,7 @@ export interface VrDashboardViewModel {
     attach_dialogue: string;
     gesture: string;
     preview: string;
+    ruby?: string;
     bindings: string;
     saving: string;
     saved: string;
@@ -157,8 +158,8 @@ export interface VrDashboardViewModel {
   vision_available: boolean;
   osc_available: boolean;
   unitext_available?: boolean;
-  headset: { enabled: boolean; preview_visible: boolean; width: string; opacity: string; position: VrDashboardNumberField[]; appearance?: VrDashboardAppearanceField[] };
-  wrist: { enabled: boolean; anchor_mode: string; follow_view: boolean; hand: VrDashboardChoice; preview_visible: boolean; width: string; opacity: string; position: VrDashboardNumberField[]; appearance?: VrDashboardAppearanceField[] };
+  headset: { enabled: boolean; preview_visible: boolean; ruby_enabled?: boolean; width: string; opacity: string; position: VrDashboardNumberField[]; appearance?: VrDashboardAppearanceField[] };
+  wrist: { enabled: boolean; anchor_mode: string; follow_view: boolean; hand: VrDashboardChoice; preview_visible: boolean; ruby_enabled?: boolean; width: string; opacity: string; position: VrDashboardNumberField[]; appearance?: VrDashboardAppearanceField[] };
   wrist_menu?: {
     enabled: boolean;
     opacity: string;

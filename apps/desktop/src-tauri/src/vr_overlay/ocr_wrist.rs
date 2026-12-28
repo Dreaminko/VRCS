@@ -57,6 +57,8 @@ pub struct View {
     pub source: String,
     pub translation: String,
     pub translation_label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_language: Option<String>,
     pub title: String,
     pub status: String,
     pub detail: String,
@@ -174,6 +176,7 @@ impl Reader {
             translation_label: translation
                 .map(|item| labels.text(&item.target_language).to_owned())
                 .unwrap_or_default(),
+            target_language: translation.map(|item| item.target_language.clone()),
             title: if fallback {
                 "ocrAdditional"
             } else {

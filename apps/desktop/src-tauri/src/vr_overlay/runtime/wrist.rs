@@ -206,12 +206,14 @@ fn wrist_sample_frame() -> PresentationFrame {
             speaker: None,
             text: "你好，欢迎使用 VRCS。".into(),
             side: MessageSide::Left,
+            lines: Vec::new(),
         },
         WristMessage {
             original: None,
             speaker: None,
             text: "Conversation stays on your wrist or in front of you.".into(),
             side: MessageSide::Right,
+            lines: Vec::new(),
         },
     ])
 }

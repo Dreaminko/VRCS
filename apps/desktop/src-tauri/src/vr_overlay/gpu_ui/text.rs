@@ -268,7 +268,6 @@ pub struct PositionedGlyph {
     pub h: f32,
     pub uv: [f32; 4],
     pub is_rgba: bool,
-    #[cfg_attr(not(windows), allow(dead_code))]
     pub color: Color,
 }
 
@@ -281,7 +280,6 @@ pub struct ShapedText {
 }
 
 impl ShapedText {
-    #[cfg(windows)]
     pub fn emit_with_alpha(
         &self,
         draw: &mut DrawList,
@@ -430,7 +428,21 @@ struct RichShapeKey {
     spans: Vec<RichSpanKey>,
 }
 
-#[cfg(any(windows, test))]
+#[derive(PartialEq, Eq)]
+struct RubyShapeKey {
+    runs: Vec<vrcs_core::RubyRun>,
+    max_width_q: Option<i32>,
+    font_size: u32,
+    line_height: u32,
+    ruby_scale_q: u16,
+    weight: u16,
+    italic: bool,
+    align: u8,
+    wrap: u8,
+    max_lines: Option<usize>,
+    base_color: [u8; 4],
+}
+
 fn color_key(c: Color) -> [u8; 4] {
     [
         (c.r * 255.0).round() as u8,
@@ -532,6 +544,23 @@ fn hash_shape_key(
     wrap.hash(&mut h);
     max_lines.hash(&mut h);
     ellipsis.hash(&mut h);
+    h.finish()
+}
+
+fn hash_ruby_shape_key(key: &RubyShapeKey) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    key.runs.hash(&mut h);
+    key.max_width_q.hash(&mut h);
+    key.font_size.hash(&mut h);
+    key.line_height.hash(&mut h);
+    key.ruby_scale_q.hash(&mut h);
+    key.weight.hash(&mut h);
+    key.italic.hash(&mut h);
+    key.align.hash(&mut h);
+    key.wrap.hash(&mut h);
+    key.max_lines.hash(&mut h);
+    key.base_color.hash(&mut h);
     h.finish()
 }
 
@@ -732,6 +761,8 @@ struct FontProfile {
     primary_sans_is_cjk: bool,
     primary_weights: Vec<u16>,
     han_weights: Vec<u16>,
+    japanese_family: Option<String>,
+    japanese_weights: Vec<u16>,
     can_use_native_italic: bool,
     custom_family: Option<String>,
 }
@@ -743,6 +774,8 @@ impl Default for FontProfile {
             primary_sans_is_cjk: false,
             primary_weights: Vec::new(),
             han_weights: Vec::new(),
+            japanese_family: None,
+            japanese_weights: Vec::new(),
             can_use_native_italic: false,
             custom_family: None,
         }
@@ -750,6 +783,28 @@ impl Default for FontProfile {
 }
 
 impl FontProfile {
+    fn attrs_for_japanese(&self, style: &TextStyle) -> Attrs<'_> {
+        if style.mono || self.custom_family.is_some() {
+            return self.attrs_for(style);
+        }
+        let Some(ja) = &self.japanese_family else {
+            return self.attrs_for(style);
+        };
+        let weight = snap_weight(&self.japanese_weights, style.weight);
+        let mut attrs = Attrs::new()
+            .family(Family::Name(ja.as_str()))
+            .weight(Weight(weight))
+            .color(cosmic_text::Color::rgba(
+                (style.color.r * 255.0).round() as u8,
+                (style.color.g * 255.0).round() as u8,
+                (style.color.b * 255.0).round() as u8,
+                (style.color.a * 255.0).round() as u8,
+            ));
+        if style.italic {
+            attrs = attrs.cache_key_flags(CacheKeyFlags::FAKE_ITALIC);
+        }
+        attrs
+    }
     fn attrs_for(&self, style: &TextStyle) -> Attrs<'_> {
         let family = if style.mono {
             #[cfg(windows)]
@@ -802,6 +857,7 @@ pub struct TextEngine {
     shape_cache: HashMap<u64, (ShapeKey, Arc<ShapedText>)>,
     #[cfg(any(windows, test))]
     rich_shape_cache: HashMap<u64, (RichShapeKey, Arc<ShapedText>)>,
+    ruby_shape_cache: HashMap<u64, (RubyShapeKey, Arc<ShapedText>)>,
     measure_cache: HashMap<u64, (MeasureKey, f32)>,
     wrapped_measure_cache: HashMap<u64, (WrappedMeasureKey, (f32, f32))>,
     cache_reset_gens: (u64, u64),
@@ -835,6 +891,7 @@ impl TextEngine {
             shape_cache: HashMap::new(),
             #[cfg(any(windows, test))]
             rich_shape_cache: HashMap::new(),
+            ruby_shape_cache: HashMap::new(),
             measure_cache: HashMap::new(),
             wrapped_measure_cache: HashMap::new(),
             cache_reset_gens,
@@ -871,12 +928,27 @@ impl TextEngine {
             .map(|name| collect_family_normal_weights(db, name))
             .unwrap_or_default();
         let han_has_italic = han_family.is_some_and(|name| family_has_italic(db, name));
+        #[cfg(windows)]
+        let japanese_family = resolve_installed_family(db, "Yu Gothic UI")
+            .or_else(|| resolve_installed_family(db, "Meiryo UI"));
+        #[cfg(not(windows))]
+        let japanese_family = first_installed_family(
+            db,
+            &["Noto Sans CJK JP", "Noto Sans JP", "Source Han Sans JP"],
+        )
+        .map(str::to_owned);
+        let japanese_weights = japanese_family
+            .as_deref()
+            .map(|name| collect_family_normal_weights(db, name))
+            .unwrap_or_default();
 
         self.profile = FontProfile {
             primary_sans,
             primary_sans_is_cjk,
             primary_weights,
             han_weights,
+            japanese_family,
+            japanese_weights,
             can_use_native_italic: primary_has_italic && han_has_italic,
             custom_family,
         };
@@ -892,6 +964,7 @@ impl TextEngine {
         self.shape_cache.clear();
         #[cfg(any(windows, test))]
         self.rich_shape_cache.clear();
+        self.ruby_shape_cache.clear();
         self.measure_cache.clear();
         self.wrapped_measure_cache.clear();
         true
@@ -903,6 +976,7 @@ impl TextEngine {
             self.shape_cache.clear();
             #[cfg(any(windows, test))]
             self.rich_shape_cache.clear();
+            self.ruby_shape_cache.clear();
             self.cache_reset_gens = cur;
         }
     }
@@ -926,6 +1000,7 @@ impl TextEngine {
         self.shape_cache.clear();
         #[cfg(any(windows, test))]
         self.rich_shape_cache.clear();
+        self.ruby_shape_cache.clear();
         self.measure_cache.clear();
         self.wrapped_measure_cache.clear();
         true
@@ -1151,6 +1226,119 @@ impl TextEngine {
     ) -> ShapedText {
         let span = [TextSpan { text, style }];
         self.shape_spans(&span, max_width, style)
+    }
+
+    pub(super) fn shape_japanese_line(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        line_height: f32,
+        weight: u16,
+        italic: bool,
+        color: Color,
+    ) -> ShapedText {
+        if text.is_empty() {
+            return ShapedText::default();
+        }
+        let style = TextStyle {
+            font_size,
+            line_height,
+            weight,
+            italic,
+            wrap: Wrap::None,
+            align: Align::Left,
+            color,
+            ..Default::default()
+        };
+        let metrics = Metrics::new(font_size.max(1.0), line_height.max(1.0));
+        self.scratch.set_metrics(metrics);
+        self.scratch.set_wrap(Wrap::None);
+        self.scratch.set_size(None, None);
+        self.scratch.set_ellipsize(cosmic_text::Ellipsize::None);
+        let attrs = self.profile.attrs_for_japanese(&style);
+        self.scratch
+            .set_text(text, &attrs, Shaping::Advanced, Some(Align::Left));
+        self.scratch
+            .shape_until_scroll(&mut self.font_system, false);
+
+        let mut max_w = 0.0f32;
+        let mut total_h = 0.0f32;
+        let mut line_count = 0usize;
+        let mut pending = Vec::new();
+        for run in self.scratch.layout_runs() {
+            line_count += 1;
+            max_w = max_w.max(run.line_w);
+            total_h = run.line_top + run.line_height;
+            for glyph in run.glyphs {
+                let phys = glyph.physical((0.0, 0.0), 1.0);
+                pending.push((phys.cache_key, phys.x, run.line_y.round() as i32 + phys.y));
+            }
+        }
+        let mut glyphs = Vec::with_capacity(pending.len());
+        for (cache_key, gx, gy) in pending {
+            if let Some(region) = self.ensure_glyph(cache_key) {
+                glyphs.push(PositionedGlyph {
+                    x: (gx + region.left) as f32,
+                    y: (gy - region.top) as f32,
+                    w: region.width as f32,
+                    h: region.height as f32,
+                    uv: region.uv,
+                    is_rgba: region.is_rgba,
+                    color,
+                });
+            }
+        }
+        ShapedText {
+            width: max_w.ceil(),
+            height: total_h.ceil(),
+            line_count,
+            glyphs,
+        }
+    }
+
+    pub fn shape_ruby_cached(
+        &mut self,
+        runs: &[vrcs_core::RubyRun],
+        max_width: Option<f32>,
+        style: TextStyle,
+        ruby_scale: f32,
+    ) -> Arc<ShapedText> {
+        if runs.is_empty() {
+            return Arc::new(ShapedText::default());
+        }
+        self.sync_cache_generation();
+        let key = RubyShapeKey {
+            runs: runs.to_vec(),
+            max_width_q: max_width.map(|w| (w.max(1.0) * 4.0).round() as i32),
+            font_size: style.font_size.to_bits(),
+            line_height: style.line_height.to_bits(),
+            ruby_scale_q: (ruby_scale.clamp(0.40, 0.80) * 1000.0).round() as u16,
+            weight: style.weight,
+            italic: style.italic,
+            align: align_tag(style.align),
+            wrap: wrap_tag(style.wrap),
+            max_lines: style.max_lines,
+            base_color: color_key(style.color),
+        };
+        let hash = hash_ruby_shape_key(&key);
+        if let Some((stored, hit)) = self.ruby_shape_cache.get(&hash)
+            && *stored == key
+        {
+            return Arc::clone(hit);
+        }
+        let shaped = Arc::new(super::ruby_layout::shape_ruby_runs(
+            self,
+            runs,
+            max_width,
+            style,
+            ruby_scale,
+        ));
+        self.sync_cache_generation();
+        if self.ruby_shape_cache.len() > 2048 {
+            self.ruby_shape_cache.clear();
+        }
+        self.ruby_shape_cache.insert(hash, (key, Arc::clone(&shaped)));
+        shaped
     }
 
     #[cfg(any(windows, test))]

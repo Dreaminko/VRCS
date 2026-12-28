@@ -14,7 +14,7 @@ use super::ocr_plane::{OcrScene, OcrSceneBlock};
 use super::ocr_wrist::{self, Action, LaserEvent, View, ViewMode};
 use super::placement::{Mode, Placement, Pose, Request};
 use super::player_audio_ui;
-use super::presentation::{MessageSide, WristMessage};
+use super::presentation::{CaptionLine, CaptionLineKind, MessageSide, WristMessage};
 use super::surface_protocol::{
     READER_DRAG_REGION, SurfaceId, SurfaceKey, SurfaceLayout, SurfaceState, SurfaceView,
     reader_action,
@@ -297,6 +297,23 @@ impl Preview {
         dashboard.set_interactive(true);
         let mut engine = GpuUiEngine::new();
         let _ = engine.text.set_locale(&view.locale);
+        if let Some(dic_root) = std::env::var_os("VRCS_PREVIEW_RUBY_DIC").map(std::path::PathBuf::from) {
+            let root = if dic_root.is_file() {
+                dic_root
+                    .parent()
+                    .and_then(|p| p.parent())
+                    .map(std::path::Path::to_path_buf)
+                    .unwrap_or(dic_root)
+            } else {
+                dic_root
+            };
+            let mut ruby_cfg = vrcs_core::RubyConfig::default();
+            ruby_cfg.enabled = true;
+            let sources = Arc::new(vrcs_core::downloads::DownloadSources::default());
+            let svc = vrcs_core::ruby::RubyService::new(root, sources, ruby_cfg);
+            let _ = svc.annotate_blocking("食べ物を申し込む", Some("ja"), None);
+            engine.set_ruby_service(Some(svc));
+        }
         let mut edit_config = VrOverlayConfig {
             enabled: true,
             ..Default::default()
@@ -348,6 +365,7 @@ impl Preview {
                 source: "What does this panel show?".into(),
                 translation: String::new(),
                 translation_label: "answer".into(),
+                target_language: None,
                 title: "visionTitle".into(),
                 status: "complete".into(),
                 detail: String::new(),
@@ -1896,20 +1914,32 @@ impl Preview {
                 let messages = if matches!(self.scene, Scene::Empty | Scene::Expired) {
                     Vec::new()
                 } else {
+                    let src_text = self
+                        .source
+                        .repeat(if self.scene == Scene::Long { 8 } else { 1 });
+                    let lines = if self.view.wrist.ruby_enabled {
+                        vec![sample_ruby_caption_line()]
+                    } else {
+                        Vec::new()
+                    };
                     vec![
                         WristMessage {
                             original: None,
                             speaker: None,
-                            text: self
-                                .source
-                                .repeat(if self.scene == Scene::Long { 8 } else { 1 }),
+                            text: if self.view.wrist.ruby_enabled && self.engine.ruby.is_none() {
+                                "東京で食べ物を申し込む。".into()
+                            } else {
+                                src_text
+                            },
                             side: MessageSide::Left,
+                            lines,
                         },
                         WristMessage {
                             original: None,
                             speaker: None,
                             text: self.translation.clone(),
                             side: MessageSide::Right,
+                            lines: Vec::new(),
                         },
                     ]
                 };
@@ -1944,6 +1974,19 @@ impl Preview {
                         original: None,
                         speaker: Some("Alex".into()),
                         side: MessageSide::Left,
+                        lines: if self.view.headset.ruby_enabled {
+                            vec![
+                                sample_ruby_caption_line(),
+                                CaptionLine {
+                                    kind: CaptionLineKind::Translation,
+                                    text: self.translation.clone(),
+                                    language: Some("en".into()),
+                                    preset_ruby: Vec::new(),
+                                },
+                            ]
+                        } else {
+                            Vec::new()
+                        },
                         text: if matches!(self.scene, Scene::Empty | Scene::Expired) {
                             String::new()
                         } else if self.scene == Scene::Partial {
@@ -2685,6 +2728,8 @@ fn apply_dashboard(view: &mut DashboardViewModel, action: DashboardAction) {
     };
     match action {
         ToggleMaster => view.enabled = !view.enabled,
+        ToggleHeadsetRuby => view.headset.ruby_enabled = !view.headset.ruby_enabled,
+        ToggleWristRuby => view.wrist.ruby_enabled = !view.wrist.ruby_enabled,
         ToggleWristFollowView => view.wrist.follow_view = !view.wrist.follow_view,
         ToggleWristMenu => view.wrist_menu.enabled = !view.wrist_menu.enabled,
         ToggleOcr => view.ocr.enabled = !view.ocr.enabled,
@@ -2935,6 +2980,42 @@ fn step_number(value: &mut String, delta: f32, unit: &str) {
     *value = format!("{:.2}{unit}", number + delta);
 }
 
+fn sample_ruby_caption_line() -> CaptionLine {
+    use vrcs_core::RubyRun;
+    CaptionLine {
+        kind: CaptionLineKind::Original,
+        text: "東京で食べ物を申し込む。".into(),
+        language: Some("ja".into()),
+        preset_ruby: vec![
+            RubyRun::Ruby {
+                b: "東京".into(),
+                r: "とうきょう".into(),
+            },
+            RubyRun::Plain { t: "で".into() },
+            RubyRun::Ruby {
+                b: "食".into(),
+                r: "た".into(),
+            },
+            RubyRun::Plain { t: "べ".into() },
+            RubyRun::Ruby {
+                b: "物".into(),
+                r: "もの".into(),
+            },
+            RubyRun::Plain { t: "を".into() },
+            RubyRun::Ruby {
+                b: "申".into(),
+                r: "もう".into(),
+            },
+            RubyRun::Plain { t: "し".into() },
+            RubyRun::Ruby {
+                b: "込".into(),
+                r: "こ".into(),
+            },
+            RubyRun::Plain { t: "む。".into() },
+        ],
+    }
+}
+
 pub fn mode() -> Option<bool> {
     match std::env::var("VRCS_VR_PREVIEW").as_deref() {
         Ok("mock") => Some(false),
@@ -2982,6 +3063,14 @@ pub fn setup(app: &tauri::AppHandle, live: bool) -> Result<(), Box<dyn std::erro
             &preview.players,
         );
         views.push((SurfaceId::MenuPanel, preview.surface_view().unwrap()));
+        preview.view.headset.ruby_enabled = true;
+        preview.view.wrist.ruby_enabled = true;
+        preview.panel = 2;
+        views.push((SurfaceId::Dialogue, preview.surface_view().unwrap()));
+        preview.panel = 3;
+        views.push((SurfaceId::Headset, preview.surface_view().unwrap()));
+        preview.view.headset.ruby_enabled = false;
+        preview.view.wrist.ruby_enabled = false;
         let dark = preview.controls.dark;
         views.extend([
             (SurfaceId::PlayerAudio, SurfaceView::PlayerAudio {

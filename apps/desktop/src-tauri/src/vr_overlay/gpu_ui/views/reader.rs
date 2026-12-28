@@ -1,9 +1,16 @@
 //! Reader (`1024x1024`) and PlayerAudioPrompt (`1024x1024` or embedded inside Dashboard).
 
+#[cfg(windows)]
+use std::sync::Arc;
+
 use cosmic_text::Align;
 #[cfg(windows)]
 use cosmic_text::Wrap;
 use taffy::prelude::*;
+#[cfg(windows)]
+use vrcs_core::RubyRun;
+#[cfg(windows)]
+use vrcs_core::ruby::RubyService;
 
 #[cfg(windows)]
 use super::add_circle_button;
@@ -25,8 +32,38 @@ use crate::vr_overlay::surface_protocol::SurfaceView;
 use crate::vr_overlay::surface_protocol::{SurfaceId, SurfaceLayout, SurfaceState};
 
 #[cfg(windows)]
+fn annotate_multiline_runs(
+    raw: &str,
+    explicit_lang: Option<&str>,
+    ruby: Option<&Arc<RubyService>>,
+    surface_enabled: bool,
+) -> Option<Vec<RubyRun>> {
+    if !surface_enabled {
+        return None;
+    }
+    let svc = ruby?;
+    let mut combined = Vec::new();
+    let mut any_ruby = false;
+    for (idx, line) in raw.split('\n').enumerate() {
+        if idx > 0 {
+            combined.push(RubyRun::Plain { t: "\n".into() });
+        }
+        if let Some(ann) = svc.annotate_if_ready(line, explicit_lang, None)
+            && ann.has_ruby
+        {
+            any_ruby = true;
+            combined.extend(ann.runs.iter().cloned());
+        } else if !line.is_empty() {
+            combined.push(RubyRun::Plain { t: line.to_owned() });
+        }
+    }
+    any_ruby.then_some(combined)
+}
+
+#[cfg(windows)]
 pub fn render_reader(
     text: &mut TextEngine,
+    ruby: Option<&Arc<RubyService>>,
     state: &SurfaceState,
     runtime: &mut SurfaceRuntimeState,
 ) -> (SurfaceLayout, DrawList) {
@@ -46,6 +83,12 @@ pub fn render_reader(
     let (w, h) = surface_size(SurfaceId::Reader);
     let theme = Theme::of(*dark);
     let font_px = (*font_size as f32).clamp(16.0, 64.0);
+    let (ruby_surface_enabled, ruby_scale) = ruby
+        .map(|svc| {
+            let cfg = svc.config();
+            (cfg.enabled && cfg.surfaces.vr_panel, cfg.font_scale)
+        })
+        .unwrap_or((false, crate::vr_overlay::gpu_ui::ruby_layout::DEFAULT_RUBY_FONT_SCALE));
 
     let vision = reader.mode == ViewMode::Vision;
     let streaming = vision && reader.status == "streaming";
@@ -323,24 +366,33 @@ pub fn render_reader(
             },
             text_style(24.0, 600, theme.text_secondary),
         );
-        ui.add_text(
-            card,
-            &reader.source,
-            Style {
-                size: Size {
-                    width: percent(1.0),
-                    height: auto(),
-                },
-                ..Default::default()
+        let source_node_style = Style {
+            size: Size {
+                width: percent(1.0),
+                height: auto(),
             },
-            TextStyle {
-                font_size: font_px,
-                line_height: line_h,
-                color: theme.text,
-                wrap: Wrap::WordOrGlyph,
-                ..Default::default()
-            },
-        );
+            ..Default::default()
+        };
+        let source_text_style = TextStyle {
+            font_size: font_px,
+            line_height: line_h,
+            color: theme.text,
+            wrap: Wrap::WordOrGlyph,
+            ..Default::default()
+        };
+        if let Some(runs) =
+            annotate_multiline_runs(&reader.source, None, ruby, ruby_surface_enabled)
+        {
+            ui.add_ruby_text(
+                card,
+                runs,
+                source_node_style,
+                source_text_style,
+                ruby_scale,
+            );
+        } else {
+            ui.add_text(card, &reader.source, source_node_style, source_text_style);
+        }
     }
 
     if !reader.source_only && !translation.is_empty() {
@@ -424,24 +476,36 @@ pub fn render_reader(
             };
             emit_markdown_blocks(&mut ui, card, &blocks, font_px, theme);
         } else {
-            ui.add_text(
-                card,
-                &translation,
-                Style {
-                    size: Size {
-                        width: percent(1.0),
-                        height: auto(),
-                    },
-                    ..Default::default()
+            let tr_node_style = Style {
+                size: Size {
+                    width: percent(1.0),
+                    height: auto(),
                 },
-                TextStyle {
-                    font_size: font_px,
-                    line_height: line_h,
-                    color: if is_error { theme.error } else { theme.text },
-                    wrap: Wrap::WordOrGlyph,
-                    ..Default::default()
-                },
-            );
+                ..Default::default()
+            };
+            let tr_text_style = TextStyle {
+                font_size: font_px,
+                line_height: line_h,
+                color: if is_error { theme.error } else { theme.text },
+                wrap: Wrap::WordOrGlyph,
+                ..Default::default()
+            };
+            let allow_tr_ruby = !vision && !is_error && !busy;
+            if let Some(runs) = allow_tr_ruby
+                .then(|| {
+                    annotate_multiline_runs(
+                        &translation,
+                        reader.target_language.as_deref(),
+                        ruby,
+                        ruby_surface_enabled,
+                    )
+                })
+                .flatten()
+            {
+                ui.add_ruby_text(card, runs, tr_node_style, tr_text_style, ruby_scale);
+            } else {
+                ui.add_text(card, &translation, tr_node_style, tr_text_style);
+            }
         }
     }
 

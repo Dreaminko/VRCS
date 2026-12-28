@@ -246,6 +246,7 @@ impl VisionRuntime {
             source: question.into(),
             translation: answer.into(),
             translation_label: String::new(),
+            target_language: None,
             title: "visionTitle".into(),
             status: status.into(),
             detail: String::new(),

@@ -233,6 +233,7 @@ export function useVrDashboardBridge(
       attach_dialogue: t("settings.vrOverlay.anchorWrist"),
       gesture: t("settings.vrDashboard.gesture"),
       preview: t("settings.vrDashboard.preview"),
+      ruby: t("settings.ruby.shortLabel"),
       bindings: t("settings.vrDashboard.bindings"),
       saving: t("settings.vrDashboard.saving"),
       saved: t("settings.vrDashboard.saved"),
@@ -409,6 +410,7 @@ export function useVrDashboardBridge(
       headset: {
         enabled: overlay.headset.enabled,
         preview_visible: headsetSampleVisible,
+        ruby_enabled: Boolean(settings.ruby?.enabled && settings.ruby.surfaces.vr_headset),
         width: `${overlay.headset.width_m.toFixed(2)} m`,
         opacity: `${Math.round(overlay.headset.opacity * 100)}%`,
         position: positionFields("headset"),
@@ -419,6 +421,7 @@ export function useVrDashboardBridge(
         anchor_mode: overlay.wrist.anchor_mode,
         follow_view: overlay.wrist.follow_view,
         preview_visible: wristSampleVisible,
+        ruby_enabled: Boolean(settings.ruby?.enabled && settings.ruby.surfaces.vr_panel),
         hand: {
           value: t(`settings.vrDashboard.hands.${overlay.wrist.hand}`),
           options: ["left", "right", "dominant"].map((value) => ({ value, label: t(`settings.vrDashboard.hands.${value}`) })),

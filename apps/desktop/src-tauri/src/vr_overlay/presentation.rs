@@ -26,6 +26,25 @@ pub enum PresentationContent {
 }
 
 #[cfg(any(windows, linux_vr, test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptionLineKind {
+    Original,
+    Translation,
+}
+
+#[cfg(any(windows, linux_vr, test))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+pub struct CaptionLine {
+    pub kind: CaptionLineKind,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preset_ruby: Vec<vrcs_core::RubyRun>,
+}
+
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 pub struct WristMessage {
     pub speaker: Option<String>,
@@ -33,6 +52,8 @@ pub struct WristMessage {
     pub side: MessageSide,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub original: Option<CaptionOriginal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<CaptionLine>,
 }
 
 /// Unformatted source data lets every surface use the same visibility and
@@ -67,6 +88,7 @@ impl PresentationFrame {
                 side: MessageSide::Left,
                 speaker: None,
                 original: None,
+                lines: Vec::new(),
             }]),
             opacity,
         }
@@ -678,20 +700,33 @@ impl HeadsetPresentation {
             .into_iter()
             .filter_map(|lane| {
                 let preview = lane.preview_text.is_some();
+                let mode = selected_caption_mode(
+                    config.show_partials,
+                    config.show_translation_partials,
+                );
                 let text = lane.preview_text.unwrap_or_else(|| {
-                    display_text(
-                        lane.item,
-                        selected_caption_mode(
-                            config.show_partials,
-                            config.show_translation_partials,
-                        ),
-                        translation_display,
-                        "\n",
-                    )
+                    display_text(lane.item, mode, translation_display, "\n")
                 });
                 if text.trim().is_empty() {
                     return None;
                 }
+                let lines = if preview {
+                    preview_lines(
+                        lane.item,
+                        translation_display,
+                        config.show_partials,
+                        config.show_translation_partials,
+                        lane.completed,
+                    )
+                } else {
+                    display_lines(
+                        &lane.item.original,
+                        lane.item.language.as_deref(),
+                        &lane.item.translations,
+                        mode,
+                        translation_display,
+                    )
+                };
                 opacity = opacity.max(
                     fade_opacity(now, lane.item.expires_at, config.fade_seconds).unwrap_or(0.0),
                 );
@@ -700,6 +735,7 @@ impl HeadsetPresentation {
                     side: message_side(&lane.item.source),
                     speaker: speaker_label(lane.item),
                     original: Some(caption_original(lane.item, preview, lane.completed)),
+                    lines,
                 })
             })
             .collect();
@@ -1113,6 +1149,13 @@ impl WristPresentation {
                     .map(|(item, completed, text)| WristMessage {
                         speaker: speaker_label(item),
                         original: Some(caption_original(item, true, completed)),
+                        lines: preview_lines(
+                            item,
+                            translation_display,
+                            config.show_partials,
+                            config.show_translation_partials,
+                            completed,
+                        ),
                         text,
                         side: message_side(&item.source),
                     }),
@@ -1338,6 +1381,13 @@ fn wrist_message(item: &PresentationItem, mode: &str, translation_display: &str)
         speaker: speaker_label(item),
         text: display_text(item, mode, translation_display, "\n"),
         side: message_side(&item.source),
+        lines: display_lines(
+            &item.original,
+            item.language.as_deref(),
+            &item.translations,
+            mode,
+            translation_display,
+        ),
     }
 }
 
@@ -1472,6 +1522,105 @@ fn preview_text(
         translation_display,
         "\n",
     )
+}
+
+#[cfg(any(windows, linux_vr, test))]
+fn preview_lines(
+    item: &PresentationItem,
+    translation_display: &str,
+    show_original: bool,
+    show_translation: bool,
+    completed: Option<&PresentationItem>,
+) -> Vec<CaptionLine> {
+    let completed = completed.filter(|completed| {
+        item.source == completed.source
+            && item.source_utterance_id.is_some()
+            && item.source_utterance_id == completed.utterance_id
+    });
+    let original = if show_original {
+        completed.map_or(item.original.as_str(), |completed| {
+            completed.original.as_str()
+        })
+    } else {
+        ""
+    };
+    let original_language = completed
+        .and_then(|completed| completed.language.as_deref())
+        .or(item.language.as_deref());
+    let translations = if show_translation {
+        if !item.translations.is_empty() {
+            item.translations.as_slice()
+        } else {
+            completed.map_or(&[][..], |completed| completed.translations.as_slice())
+        }
+    } else {
+        &[][..]
+    };
+    display_lines(
+        original,
+        original_language,
+        translations,
+        "bilingual",
+        translation_display,
+    )
+}
+
+#[cfg(any(windows, linux_vr, test))]
+fn display_lines(
+    original: &str,
+    original_language: Option<&str>,
+    translations: &[PresentationTranslation],
+    mode: &str,
+    translation_display: &str,
+) -> Vec<CaptionLine> {
+    let translations: Vec<&PresentationTranslation> = if translation_display == "preferred_only" {
+        translations
+            .iter()
+            .find(|translation| translation.preferred)
+            .into_iter()
+            .collect()
+    } else {
+        translations.iter().collect()
+    };
+    let build_translation_lines = || -> Vec<CaptionLine> {
+        translations
+            .iter()
+            .map(|translation| CaptionLine {
+                kind: CaptionLineKind::Translation,
+                text: caption_line(&translation.text).into_owned(),
+                language: Some(translation.target_language.clone()),
+                preset_ruby: Vec::new(),
+            })
+            .collect()
+    };
+    let build_original_line = |raw: &str| -> Option<CaptionLine> {
+        (!raw.trim().is_empty()).then(|| CaptionLine {
+            kind: CaptionLineKind::Original,
+            text: caption_line(raw).into_owned(),
+            language: original_language.map(str::to_owned),
+            preset_ruby: Vec::new(),
+        })
+    };
+    match mode {
+        "translation" => build_translation_lines(),
+        "bilingual" => {
+            if !translations.is_empty() {
+                let effective_orig = translations
+                    .iter()
+                    .find_map(|translation| translation.original.as_deref())
+                    .unwrap_or(original);
+                let mut out = Vec::with_capacity(translations.len() + 1);
+                if let Some(orig_line) = build_original_line(effective_orig) {
+                    out.push(orig_line);
+                }
+                out.extend(build_translation_lines());
+                out
+            } else {
+                build_original_line(original).into_iter().collect()
+            }
+        }
+        _ => build_original_line(original).into_iter().collect(),
+    }
 }
 
 #[cfg(any(windows, linux_vr, test))]

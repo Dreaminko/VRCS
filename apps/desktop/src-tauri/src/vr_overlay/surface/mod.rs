@@ -48,6 +48,7 @@ pub(super) fn release_gpu(app: &AppHandle) {
 struct Entry {
     active: bool,
     generation: u32,
+    ruby_revision: u64,
     state: Option<SurfaceState>,
     layout: Option<Arc<SurfaceLayout>>,
     runtime: SurfaceRuntimeState,
@@ -61,6 +62,7 @@ impl Default for Entry {
         Self {
             active: false,
             generation: 1,
+            ruby_revision: 0,
             state: None,
             layout: None,
             runtime: SurfaceRuntimeState::default(),
@@ -94,11 +96,22 @@ impl Entry {
         view: SurfaceView,
         hovered: Option<u8>,
         pressed: Option<u8>,
+        ruby_revision: u64,
     ) -> SurfaceKey {
-        let content_changed = self
-            .state
-            .as_ref()
-            .is_none_or(|state| !state.view.same_layout(&view));
+        let ruby_changed = self.ruby_revision != ruby_revision
+            && matches!(
+                view,
+                SurfaceView::Headset { .. } | SurfaceView::Dialogue { .. }
+            );
+        #[cfg(windows)]
+        let ruby_changed = ruby_changed
+            || (self.ruby_revision != ruby_revision && matches!(view, SurfaceView::Reader { .. }));
+        self.ruby_revision = ruby_revision;
+        let content_changed = ruby_changed
+            || self
+                .state
+                .as_ref()
+                .is_none_or(|state| !state.view.same_layout(&view));
         let feedback_changed = self.state.as_ref().is_some_and(|state| {
             state.hovered != hovered
                 || state.pressed != pressed
@@ -184,6 +197,8 @@ struct HubInner {
     engine: Option<GpuUiEngine>,
     locale: String,
     custom_font: Option<String>,
+    ruby_service: Option<Arc<vrcs_core::ruby::RubyService>>,
+    ruby_revision: u64,
 }
 
 impl Default for HubInner {
@@ -193,12 +208,18 @@ impl Default for HubInner {
             engine: None,
             locale: String::new(),
             custom_font: None,
+            ruby_service: None,
+            ruby_revision: 0,
         }
     }
 }
 
 #[cfg(any(windows, linux_vr))]
-fn init_engine(locale: &str, custom_font: Option<&str>) -> GpuUiEngine {
+fn init_engine(
+    locale: &str,
+    custom_font: Option<&str>,
+    ruby_service: Option<Arc<vrcs_core::ruby::RubyService>>,
+) -> GpuUiEngine {
     let mut engine = GpuUiEngine::new();
     if !locale.is_empty() {
         let _ = engine.text.set_locale(locale);
@@ -206,6 +227,7 @@ fn init_engine(locale: &str, custom_font: Option<&str>) -> GpuUiEngine {
     if let Some(font) = custom_font {
         let _ = engine.text.set_custom_font(Some(font));
     }
+    engine.set_ruby_service(ruby_service);
     engine
 }
 
@@ -214,8 +236,9 @@ impl HubInner {
     fn engine_mut(&mut self) -> &mut GpuUiEngine {
         let locale = &self.locale;
         let custom_font = self.custom_font.as_deref();
+        let ruby_service = self.ruby_service.clone();
         self.engine
-            .get_or_insert_with(|| init_engine(locale, custom_font))
+            .get_or_insert_with(|| init_engine(locale, custom_font, ruby_service))
     }
 }
 
@@ -323,6 +346,35 @@ impl SurfaceHub {
         }
     }
 
+    pub(crate) fn set_ruby_service(&self, ruby_service: Option<Arc<vrcs_core::ruby::RubyService>>) {
+        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
+        inner.ruby_revision = ruby_service.as_ref().map_or(0, |svc| svc.revision());
+        inner.ruby_service = ruby_service.clone();
+        if let Some(engine) = inner.engine.as_mut() {
+            engine.set_ruby_service(ruby_service);
+        }
+        for id in [SurfaceId::Headset, SurfaceId::Dialogue, SurfaceId::Reader] {
+            let entry = &mut inner.entries[id.index()];
+            if entry.active {
+                entry.dirty = true;
+            }
+        }
+    }
+
+    pub(crate) fn notify_ruby_revision(&self, revision: u64) {
+        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
+        if inner.ruby_revision == revision {
+            return;
+        }
+        inner.ruby_revision = revision;
+        for id in [SurfaceId::Headset, SurfaceId::Dialogue, SurfaceId::Reader] {
+            let entry = &mut inner.entries[id.index()];
+            if entry.active {
+                entry.dirty = true;
+            }
+        }
+    }
+
     pub(super) fn publish(
         &self,
         _app: &AppHandle,
@@ -332,8 +384,9 @@ impl SurfaceHub {
         pressed: Option<u8>,
     ) -> Result<Option<SurfaceKey>, String> {
         let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
+        let ruby_rev = inner.ruby_revision;
         let entry = &mut inner.entries[surface.index()];
-        let key = entry.set_state(view, hovered, pressed);
+        let key = entry.set_state(view, hovered, pressed, ruby_rev);
         Ok(Some(key))
     }
 
@@ -535,9 +588,10 @@ impl SurfaceRenderer {
             let inner = &mut *inner;
             let locale = &inner.locale;
             let custom_font = inner.custom_font.as_deref();
+            let ruby_service = inner.ruby_service.clone();
             let engine = inner
                 .engine
-                .get_or_insert_with(|| init_engine(locale, custom_font));
+                .get_or_insert_with(|| init_engine(locale, custom_font, ruby_service));
             let entry = &mut inner.entries[self.surface.index()];
             let Some(state) = entry.state.as_ref() else {
                 return Ok(false);
@@ -591,9 +645,10 @@ impl SurfaceRenderer {
             let inner = &mut *inner;
             let locale = &inner.locale;
             let custom_font = inner.custom_font.as_deref();
+            let ruby_service = inner.ruby_service.clone();
             let engine = inner
                 .engine
-                .get_or_insert_with(|| init_engine(locale, custom_font));
+                .get_or_insert_with(|| init_engine(locale, custom_font, ruby_service));
             let entry = &mut inner.entries[self.surface.index()];
             let Some(state) = entry.state.as_ref() else {
                 return Ok(false);

@@ -3,6 +3,7 @@ import type {
   VrOverlayHand,
 } from "../integrations/types";
 import type { Settings } from "../shared/protocol/settings";
+import { normalizeRubySettings } from "../shared/protocol/ruby.ts";
 import { hasUniTextPortConflict, type VrDashboardAction } from "../shared/protocol/vr-dashboard.ts";
 import type { ApiProfileView, ProviderDefinition, RecognitionLanguageMode } from "../providers/types";
 import { supportsTranslation } from "../providers/api-profile-purpose.ts";
@@ -353,6 +354,36 @@ export function applyVrDashboardAction(
       return patchOcr(settings, { enabled: !settings.ocr.enabled });
     case "toggle_ocr_gesture":
       return patchOcr(settings, { hand_gesture_enabled: !settings.ocr.hand_gesture_enabled });
+    case "toggle_headset_ruby": {
+      const ruby = normalizeRubySettings(settings.ruby);
+      const nextActive = !(ruby.enabled && ruby.surfaces.vr_headset);
+      return {
+        ...settings,
+        ruby: {
+          ...ruby,
+          enabled: nextActive ? true : ruby.enabled,
+          surfaces: {
+            ...ruby.surfaces,
+            vr_headset: nextActive,
+          },
+        },
+      };
+    }
+    case "toggle_wrist_ruby": {
+      const ruby = normalizeRubySettings(settings.ruby);
+      const nextActive = !(ruby.enabled && ruby.surfaces.vr_panel);
+      return {
+        ...settings,
+        ruby: {
+          ...ruby,
+          enabled: nextActive ? true : ruby.enabled,
+          surfaces: {
+            ...ruby.surfaces,
+            vr_panel: nextActive,
+          },
+        },
+      };
+    }
     case "preview_headset":
     case "toggle_capture":
     case "toggle_network_capture":

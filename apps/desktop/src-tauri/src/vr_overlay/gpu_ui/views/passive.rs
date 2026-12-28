@@ -1,12 +1,15 @@
 //! Passive VR surfaces: OcrSelection, DashboardThumbnail, OcrProgress, Headset, OcrResult.
 
+use std::sync::Arc;
 #[cfg(windows)]
 use std::time::Instant;
 
 use cosmic_text::{Align, Wrap};
 use taffy::prelude::*;
+use vrcs_core::RubyRun;
+use vrcs_core::ruby::RubyService;
 
-use super::{single_line_style, surface_size};
+use super::{resolve_message_lines, single_line_style, surface_size};
 use crate::vr_overlay::caption_status::CaptionLabels;
 use crate::vr_overlay::dashboard::CaptionVisibility;
 #[cfg(windows)]
@@ -20,6 +23,9 @@ use crate::vr_overlay::gpu_ui::layout::{BoxPaint, UiBuilder, length, percent};
 #[cfg(windows)]
 use crate::vr_overlay::gpu_ui::ocr_scene::{
     LINE_HEIGHT, card_padding, layout_ocr_scene, quad_homography,
+};
+use crate::vr_overlay::gpu_ui::ruby_layout::{
+    DEFAULT_RUBY_FONT_SCALE, ruby_row_height_factor, visible_tail_ruby,
 };
 use crate::vr_overlay::gpu_ui::text::{TextEngine, TextStyle};
 use crate::vr_overlay::gpu_ui::theme::Theme;
@@ -356,9 +362,15 @@ pub fn render_ocr_progress(
     ui.emit(SurfaceId::OcrProgress, key, 1)
 }
 
+enum FittedHeadsetLine {
+    Plain(String),
+    Ruby(Vec<RubyRun>),
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn render_headset(
     text: &mut TextEngine,
+    ruby: Option<&Arc<RubyService>>,
     state: &SurfaceState,
     dark: bool,
     messages: &[WristMessage],
@@ -405,47 +417,92 @@ pub fn render_headset(
     } else {
         0.0
     };
+    let (ruby_surface_enabled, ruby_scale) = ruby
+        .map(|svc| {
+            let cfg = svc.config();
+            (cfg.enabled && cfg.surfaces.vr_headset, cfg.font_scale)
+        })
+        .unwrap_or((false, DEFAULT_RUBY_FONT_SCALE));
+
+    let resolved_cards: Vec<(&WristMessage, Vec<(String, Option<Vec<RubyRun>>)>)> = visible
+        .iter()
+        .map(|msg| (*msg, resolve_message_lines(msg, ruby, ruby_surface_enabled, Some(4))))
+        .collect();
+
     let avail_h = (h as f32 - 32.0 - 32.0 - 4.0 - notice_h).max(1.0);
-    let rows = visible.len();
-    let lang_count: usize = visible.iter().map(|m| m.text.splitn(4, '\n').count()).sum();
+    let rows = resolved_cards.len();
+    let mut plain_lang_count = 0usize;
+    let mut ruby_lang_count = 0usize;
+    for (_, lines_vec) in &resolved_cards {
+        for (_, maybe_ruby) in lines_vec {
+            if maybe_ruby.is_some() {
+                ruby_lang_count += 1;
+            } else {
+                plain_lang_count += 1;
+            }
+        }
+    }
+    let lang_count = plain_lang_count + ruby_lang_count;
+    let ruby_line_h_factor = ruby_row_height_factor(ruby_scale);
     let required_h = base_font
-        * (rows as f32 * 0.75 * 1.1 + lang_count as f32 * lines as f32 * caption_line_h)
+        * (rows as f32 * 0.75 * 1.1
+            + plain_lang_count as f32 * lines as f32 * caption_line_h
+            + ruby_lang_count as f32 * lines as f32 * ruby_line_h_factor)
         + rows as f32 * 14.0
         + (lang_count.saturating_sub(rows)) as f32 * 8.0
         + rows.saturating_sub(1) as f32 * 12.0;
     let scale = ((avail_h - lang_count as f32) / required_h.max(1.0)).clamp(0.01, 1.0);
     let size = ((base_font * scale) * 2.0).floor().max(2.0) * 0.5;
 
-    // Fit each language line with `visible_tail` matching `HeadsetCaptions`.
+    // Fit each language line with `visible_tail` or `visible_tail_ruby`.
     let card_inner_w = (inner_w - 16.0).max(16.0);
-    let mut fitted_cards: Vec<(&WristMessage, Vec<String>)> = Vec::with_capacity(visible.len());
-    for msg in &visible {
-        let mut fitted_langs = Vec::new();
-        for lang_text in msg.text.splitn(4, '\n') {
-            let line_h = (size * caption_line_h).round().max(1.0);
-            let max_h = (line_h * lines as f32).ceil();
-            let fitted = visible_tail(lang_text, |cand| {
-                if lines == 1 {
-                    text.measure_line_width(cand, size, 600) <= card_inner_w - 1.0
-                } else {
-                    let (mw, mh) = text.measure_wrapped_text(
-                        cand,
-                        Some(card_inner_w),
-                        TextStyle {
-                            font_size: size,
-                            line_height: line_h,
-                            weight: 600,
-                            align: Align::Center,
-                            wrap: Wrap::WordOrGlyph,
-                            ..Default::default()
-                        },
-                    );
-                    mw <= card_inner_w + 1.0 && mh <= max_h + 1.0
-                }
-            });
-            fitted_langs.push(fitted);
+    let mut fitted_cards: Vec<(&WristMessage, Vec<FittedHeadsetLine>)> =
+        Vec::with_capacity(resolved_cards.len());
+    for (msg, resolved_lines) in resolved_cards {
+        let mut fitted_langs = Vec::with_capacity(resolved_lines.len());
+        let line_h = (size * caption_line_h).round().max(1.0);
+        let max_h = (line_h * lines as f32).ceil();
+        for (lang_text, maybe_runs) in resolved_lines {
+            if let Some(runs) = maybe_runs {
+                let fitted_runs = visible_tail_ruby(
+                    text,
+                    &runs,
+                    card_inner_w - 1.0,
+                    lines,
+                    TextStyle {
+                        font_size: size,
+                        line_height: line_h,
+                        weight: 600,
+                        align: Align::Center,
+                        ..Default::default()
+                    },
+                    ruby_scale,
+                );
+                fitted_langs.push(FittedHeadsetLine::Ruby(fitted_runs));
+            } else {
+                let fitted = visible_tail(&lang_text, |cand| {
+                    if lines == 1 {
+                        text.measure_line_width(cand, size, 600) <= card_inner_w - 1.0
+                    } else {
+                        let (mw, mh) = text.measure_wrapped_text(
+                            cand,
+                            Some(card_inner_w),
+                            TextStyle {
+                                font_size: size,
+                                line_height: line_h,
+                                weight: 600,
+                                align: Align::Center,
+                                wrap: Wrap::WordOrGlyph,
+                                ..Default::default()
+                            },
+                        );
+                        mw <= card_inner_w + 1.0 && mh <= max_h + 1.0
+                    }
+                });
+                fitted_langs.push(FittedHeadsetLine::Plain(fitted));
+            }
         }
-        fitted_cards.push((*msg, fitted_langs));
+        fitted_cards.push((msg, fitted_langs));
     }
 
     let pad = if edit_mode.is_some() { 24.0 } else { 16.0 };
@@ -629,44 +686,48 @@ pub fn render_headset(
             single_line_style(speaker_size, 650, theme.primary_ink, Align::Center),
         );
 
-        for (lang_idx, lang_text) in langs.into_iter().enumerate() {
+        for (lang_idx, fitted_line) in langs.into_iter().enumerate() {
             let color = if lang_idx == 0 {
                 theme.text
             } else {
                 theme.text_secondary
             };
             let line_h = (size * caption_line_h).round().max(1.0);
-            ui.add_text(
-                card,
-                lang_text,
-                Style {
-                    size: Size {
-                        width: percent(1.0),
-                        height: auto(),
-                    },
-                    margin: Rect {
-                        top: length(if lang_idx > 0 { 8.0 * scale } else { 0.0 }),
-                        left: length(0.0),
-                        right: length(0.0),
-                        bottom: length(0.0),
-                    },
-                    ..Default::default()
+            let node_style = Style {
+                size: Size {
+                    width: percent(1.0),
+                    height: auto(),
                 },
-                TextStyle {
-                    font_size: size,
-                    line_height: line_h,
-                    weight: 600,
-                    align: Align::Center,
-                    wrap: if lines == 1 {
-                        Wrap::None
-                    } else {
-                        Wrap::WordOrGlyph
-                    },
-                    max_lines: Some(lines),
-                    color,
-                    ..Default::default()
+                margin: Rect {
+                    top: length(if lang_idx > 0 { 8.0 * scale } else { 0.0 }),
+                    left: length(0.0),
+                    right: length(0.0),
+                    bottom: length(0.0),
                 },
-            );
+                ..Default::default()
+            };
+            let text_style = TextStyle {
+                font_size: size,
+                line_height: line_h,
+                weight: 600,
+                align: Align::Center,
+                wrap: if lines == 1 {
+                    Wrap::None
+                } else {
+                    Wrap::WordOrGlyph
+                },
+                max_lines: Some(lines),
+                color,
+                ..Default::default()
+            };
+            match fitted_line {
+                FittedHeadsetLine::Plain(lang_text) => {
+                    ui.add_text(card, lang_text, node_style, text_style);
+                }
+                FittedHeadsetLine::Ruby(runs) => {
+                    ui.add_ruby_text(card, runs, node_style, text_style, ruby_scale);
+                }
+            }
         }
     }
 
