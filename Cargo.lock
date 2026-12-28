@@ -6137,7 +6137,7 @@ dependencies = [
  "wasapi",
  "whatlang",
  "windows 0.101.0",
- "windows-core 0.101.0",
+ "windows-core 0.62.2",
  "zeroize",
  "zip",
 ]
@@ -6179,7 +6179,7 @@ dependencies = [
  "vrcs-core",
  "webview2-com",
  "windows 0.101.0",
- "windows-core 0.101.0",
+ "windows-core 0.62.2",
  "windows-sys 0.101.0",
 ]
 
