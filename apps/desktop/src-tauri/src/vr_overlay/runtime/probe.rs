@@ -207,7 +207,9 @@ pub(super) fn evaluate_probe(
 
 pub(super) fn reset_detached_state(app: &AppHandle, state: &mut WorkerState) {
     #[cfg(any(windows, linux_vr))]
-    lock_unpoisoned(&state.surfaces.layout_edit).cancel_grab();
+    lock_unpoisoned(&state.bridge)
+        .layout_edit_mut()
+        .cancel_grab();
     #[cfg(any(windows, linux_vr))]
     crate::vr_overlay::surface::release_gpu(&mut state.surfaces.store);
     let _ = app;
@@ -307,7 +309,9 @@ pub(super) fn recover_from_panic(state: &mut WorkerState, status: &mut VrOverlay
     #[cfg(linux_vr)]
     state.reset_ui();
     #[cfg(any(windows, linux_vr))]
-    lock_unpoisoned(&state.surfaces.layout_edit).cancel_grab();
+    lock_unpoisoned(&state.bridge)
+        .layout_edit_mut()
+        .cancel_grab();
     state.conn.backend = None;
     if state.config.backend == "auto" {
         state.conn.selected_backend = None;

@@ -292,7 +292,8 @@ fn sync_layout_edit_state(
 ) {
     let head = backend.ocr_tracking().ok().map(|t| t.0);
     let dash_open = backend.system_dashboard_visible();
-    let mut edit = lock_unpoisoned(&state.surfaces.layout_edit);
+    let mut bridge = lock_unpoisoned(&state.bridge);
+    let edit = bridge.layout_edit_mut();
     edit.on_dashboard_visibility(dash_open, head);
     state.dashboard.state.ui.edit_active = edit.is_active();
     state.dashboard.state.ui.edit_waiting_close = matches!(
@@ -301,7 +302,7 @@ fn sync_layout_edit_state(
     );
     state.dashboard.state.ui.edit_dirty = edit.is_dirty();
     state.dashboard.state.ui.edit_saving = edit.is_saving();
-    state.dashboard.state.ui.edit_error = edit.error.clone();
+    state.dashboard.state.ui.edit_error = edit.error_cloned();
     let active = edit.is_active();
     let overlay = if active {
         if let Some(view) = state.dashboard.view.as_ref() {
@@ -361,7 +362,6 @@ fn tick_ui_and_ocr(
             app,
             backend,
             &state.config,
-            &state.controls,
             tick,
         );
         if edit_active {
@@ -382,13 +382,13 @@ fn tick_ui_and_ocr(
             }
         } else {
             state.ocr.pointer_input(events, focused || modal);
-            if business {
-                state.presentation.player_progress = lock_unpoisoned(&state.controls)
-                    .player_audio()
-                    .progress
-                    .clone();
-            }
-            let dark = lock_unpoisoned(&state.controls).dark();
+            let dark = {
+                let bridge = lock_unpoisoned(&state.bridge);
+                if business {
+                    state.presentation.player_progress = bridge.player_audio().progress.clone();
+                }
+                bridge.dark()
+            };
             state.ocr.tick_with_cadence(
                 &mut state.surfaces.store,
                 backend,
@@ -422,7 +422,6 @@ fn tick_ui_and_ocr(
             app,
             backend,
             &state.config,
-            &state.controls,
             tick,
         );
     }
@@ -568,7 +567,7 @@ pub(super) fn tick(
             &mut state.surfaces.store,
             app,
             &mut backend,
-            &state.controls,
+            &state.bridge,
             business,
         );
         let (edit_active, menu_edit_overlay) = sync_layout_edit_state(state, &mut backend);
@@ -583,7 +582,7 @@ pub(super) fn tick(
         );
     }
     #[cfg(any(windows, linux_vr))]
-    let edit_active = lock_unpoisoned(&state.surfaces.layout_edit).is_active();
+    let edit_active = lock_unpoisoned(&state.bridge).layout_edit().is_active();
     #[cfg(not(any(windows, linux_vr)))]
     let edit_active = false;
     if business || edit_active {

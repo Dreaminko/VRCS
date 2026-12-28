@@ -11,12 +11,11 @@ use tauri::{AppHandle, Emitter};
 use vrcs_core::VrOverlayConfig;
 
 use super::backend::{Backend, OverlayKind};
-use super::control_protocol::ControlHub;
+use super::bridge::BridgeCoordinator;
 use super::dialogue;
 use super::interaction::Surface;
-use super::layout_edit::LayoutEditSession;
 use super::ocr_wrist::LaserEvent;
-use super::placement::{Mode, Placement, Request};
+use super::placement::{Mode, Request};
 use super::pose::SpaceId;
 use super::surface::SurfaceStore;
 
@@ -27,7 +26,7 @@ use state::{DialogueState, LayoutEditState, MenuState, PointerState, SnapshotSta
 pub fn dispatch_placement(
     app: &AppHandle,
     epoch: u32,
-    placement: &Mutex<Placement>,
+    bridge: &Mutex<BridgeCoordinator>,
     request: Request,
 ) {
     let error = if epoch == 0 {
@@ -47,7 +46,7 @@ pub fn dispatch_placement(
         .map(|e| e.to_string())
     };
     if error.is_some() {
-        super::sync::lock_unpoisoned(placement).resolve(request.id, false, error);
+        super::sync::lock_unpoisoned(bridge).resolve_placement(epoch, request.id, error);
     }
 }
 
@@ -60,15 +59,12 @@ pub struct UiRuntime {
 }
 
 impl UiRuntime {
-    pub fn new(
-        placement: Arc<Mutex<Placement>>,
-        layout_edit: Arc<Mutex<LayoutEditSession>>,
-    ) -> Self {
+    pub fn new(bridge: Arc<Mutex<BridgeCoordinator>>) -> Self {
         Self {
             menu: MenuState::default(),
             dialogue: DialogueState::default(),
             pointer: PointerState::default(),
-            layout: LayoutEditState::new(placement, layout_edit),
+            layout: LayoutEditState::new(bridge),
             snapshot: SnapshotState::default(),
         }
     }
@@ -124,13 +120,17 @@ impl UiRuntime {
             || self.dialogue.fade.animating()
             || self.pointer.router.active()
             || self.pointer.active.is_some()
-            || super::sync::lock_unpoisoned(&self.layout.layout_edit).is_active()
+            || super::sync::lock_unpoisoned(&self.layout.bridge)
+                .layout_edit()
+                .is_active()
     }
 
     pub fn pointer_fast_tick(&self) -> bool {
         self.pointer.active.is_some()
             || self.pointer.router.active()
-            || super::sync::lock_unpoisoned(&self.layout.layout_edit).is_active()
+            || super::sync::lock_unpoisoned(&self.layout.bridge)
+                .layout_edit()
+                .is_active()
     }
 
     pub fn reset_dialogue_visibility(&mut self) {
@@ -162,8 +162,9 @@ impl UiRuntime {
         self.layout.headset_pressed = None;
         self.layout.toolbar_hover = None;
         self.layout.toolbar_pressed = None;
-        super::sync::lock_unpoisoned(&self.layout.placement).cancel_drag();
-        super::sync::lock_unpoisoned(&self.layout.layout_edit).cancel_grab();
+        let mut bridge = super::sync::lock_unpoisoned(&self.layout.bridge);
+        bridge.placement_mut().cancel_drag();
+        bridge.layout_edit_mut().cancel_grab();
     }
 
     pub(super) fn apply_context(
@@ -198,7 +199,9 @@ impl UiRuntime {
             let _ = self.pointer.router.cancel_surface(Surface::Dialogue);
             self.reset_dialogue_visibility();
             self.dialogue.lift = Default::default();
-            super::sync::lock_unpoisoned(&self.layout.placement).cancel();
+            super::sync::lock_unpoisoned(&self.layout.bridge)
+                .placement_mut()
+                .cancel();
             self.dialogue.generation += 1;
         }
         self.snapshot
@@ -240,28 +243,18 @@ impl UiRuntime {
         self.reset_dialogue_visibility();
         self.menu.pressed = None;
         self.menu.panel_pressed = None;
-        super::sync::lock_unpoisoned(&self.layout.placement).reset_tracking();
+        super::sync::lock_unpoisoned(&self.layout.bridge)
+            .placement_mut()
+            .reset_tracking();
     }
 
-    pub fn place(
-        &mut self,
-        app: &AppHandle,
-        backend: &Backend,
-        controls: &Mutex<ControlHub>,
-        mode: Mode,
-    ) {
-        let epoch = {
-            let hub = super::sync::lock_unpoisoned(controls);
-            if hub.active() {
-                hub.snapshot().owner_epoch
-            } else {
-                0
-            }
-        };
+    pub fn place(&mut self, app: &AppHandle, backend: &Backend, mode: Mode) {
+        let mut bridge = super::sync::lock_unpoisoned(&self.layout.bridge);
+        let epoch = bridge.active_owner_epoch();
         if epoch == 0 {
             return;
         }
-        let mut p = super::sync::lock_unpoisoned(&self.layout.placement);
+        let p = bridge.placement_mut();
         let pose = if mode == Mode::World {
             match backend.ocr_tracking() {
                 Ok((head, _, _)) => {
@@ -269,7 +262,7 @@ impl UiRuntime {
                     Some(dialogue::in_front(head))
                 }
                 Err(error) => {
-                    p.error = Some(error);
+                    p.set_error(Some(error));
                     return;
                 }
             }
@@ -277,8 +270,8 @@ impl UiRuntime {
             None
         };
         if let Some(request) = p.set_mode(mode, pose) {
-            drop(p);
-            dispatch_placement(app, epoch, &self.layout.placement, request);
+            drop(bridge);
+            dispatch_placement(app, epoch, &self.layout.bridge, request);
         }
     }
 
@@ -288,12 +281,11 @@ impl UiRuntime {
         app: &AppHandle,
         backend: &mut Backend,
         config: &VrOverlayConfig,
-        controls: &Mutex<ControlHub>,
         tick: UiTick,
     ) -> (Vec<LaserEvent>, bool) {
         let now = Instant::now();
         let elapsed = now.saturating_duration_since(self.pointer.last_input);
-        let frame = self.prepare_tick_context(backend, config, controls, &tick);
+        let frame = self.prepare_tick_context(backend, config, &tick);
         let (view, players, players_revision, _) = frame.snapshot.as_ref();
         let vis = self.update_visibility(backend, config, &frame, players, &tick, now);
         let mut targets =
@@ -328,7 +320,6 @@ impl UiRuntime {
             app,
             backend,
             config,
-            controls,
             &frame,
             view.owner_epoch,
             *players_revision,

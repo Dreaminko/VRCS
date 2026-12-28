@@ -45,10 +45,7 @@ pub(super) fn update_dashboard(
         return;
     };
     if business {
-        let notice = lock_unpoisoned(&state.controls)
-            .player_audio()
-            .notice
-            .clone();
+        let notice = lock_unpoisoned(&state.bridge).player_audio().notice.clone();
         if view.player_audio_notice != notice {
             Arc::make_mut(view).player_audio_notice = notice;
         }
@@ -106,7 +103,7 @@ fn present_dashboard_surface(
         state.dashboard.repeat = None;
         return Ok(false);
     }
-    let dark = lock_unpoisoned(&state.controls).dark();
+    let dark = lock_unpoisoned(&state.bridge).dark();
     let published_business = business && state.dashboard.surface.is_active();
     // Revoke stale input before polling; only the renderer owns recovery decisions.
     if published_business {
@@ -252,7 +249,7 @@ fn process_dashboard_pointer_events(
                         crate::vr_overlay::player_audio_runtime::activate(
                             app,
                             &mut state.surfaces.store,
-                            &state.controls,
+                            &state.bridge,
                             SurfaceId::Dashboard,
                             request_id,
                             action,
@@ -381,31 +378,40 @@ fn dispatch_dashboard_action(
         DashboardAction::EnterLayoutEdit => {
             let head = backend.ocr_tracking().ok().map(|t| t.0);
             {
-                let mut edit = lock_unpoisoned(&state.surfaces.layout_edit);
-                edit.enter(&state.config, backend.system_dashboard_visible(), head);
+                let mut bridge = lock_unpoisoned(&state.bridge);
+                bridge.layout_edit_mut().enter(
+                    &state.config,
+                    backend.system_dashboard_visible(),
+                    head,
+                );
             }
             backend.close_dashboard();
             {
-                let mut edit = lock_unpoisoned(&state.surfaces.layout_edit);
-                edit.on_dashboard_visibility(backend.system_dashboard_visible(), head);
+                let mut bridge = lock_unpoisoned(&state.bridge);
+                bridge
+                    .layout_edit_mut()
+                    .on_dashboard_visibility(backend.system_dashboard_visible(), head);
             }
             state.dashboard.state.ui.display_editor = None;
             state.dashboard.state.ui.picker = None;
             return;
         }
         DashboardAction::CommitLayoutEdit => {
-            let owner_epoch = lock_unpoisoned(&state.controls).snapshot().owner_epoch;
-            let req = lock_unpoisoned(&state.surfaces.layout_edit).begin_commit(owner_epoch);
+            let req = lock_unpoisoned(&state.bridge).begin_layout_edit_commit();
             match req {
                 Ok(Some(payload)) => {
+                    let owner_epoch = payload.owner_epoch;
                     let req_id = payload.id;
                     if let Err(error) = app.emit_to(
                         "main",
                         crate::vr_overlay::layout_edit::EDIT_TOOLBAR_COMMIT_EVENT,
                         payload,
                     ) {
-                        lock_unpoisoned(&state.surfaces.layout_edit)
-                            .resolve_commit(req_id, Some(error.to_string()));
+                        lock_unpoisoned(&state.bridge).resolve_layout_edit(
+                            owner_epoch,
+                            req_id,
+                            Some(error.to_string()),
+                        );
                     }
                 }
                 Ok(None) => {}
@@ -414,11 +420,11 @@ fn dispatch_dashboard_action(
             return;
         }
         DashboardAction::CancelLayoutEdit => {
-            lock_unpoisoned(&state.surfaces.layout_edit).cancel();
+            lock_unpoisoned(&state.bridge).layout_edit_mut().cancel();
             return;
         }
         DashboardAction::ResetLayoutEdit => {
-            lock_unpoisoned(&state.surfaces.layout_edit).reset_all();
+            lock_unpoisoned(&state.bridge).layout_edit_mut().reset_all();
             return;
         }
         DashboardAction::RecenterDialogue | DashboardAction::AttachDialogue => {
@@ -427,14 +433,14 @@ fn dispatch_dashboard_action(
             } else {
                 Mode::Wrist
             };
-            state.surfaces.ui.place(app, backend, &state.controls, mode);
+            state.surfaces.ui.place(app, backend, mode);
             return;
         }
         _ => {}
     }
     let control = {
-        let hub = lock_unpoisoned(&state.controls);
-        let view = hub.snapshot();
+        let bridge = lock_unpoisoned(&state.bridge);
+        let view = bridge.snapshot();
         match &action {
             DashboardAction::ToggleWrist => {
                 Some(ControlAction::SetWristEnabled(!view.items[0].requested))
@@ -455,7 +461,7 @@ fn dispatch_dashboard_action(
         }
     };
     if let Some(control) = control {
-        dispatch_control(app, &state.controls, ControlSource::Dashboard, control);
+        dispatch_control(app, &state.bridge, ControlSource::Dashboard, control);
     } else if let Err(error) = app.emit_to("main", "vr-dashboard-action", action) {
         tracing::warn!(%error, "SteamVR dashboard action emit failed");
     }

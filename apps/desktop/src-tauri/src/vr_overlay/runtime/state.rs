@@ -4,8 +4,8 @@ use std::time::Instant;
 use vrcs_core::{VrOcrConfig, VrOverlayConfig};
 
 use crate::vr_overlay::backend::{Backend, BackendKind};
+use crate::vr_overlay::bridge::BridgeCoordinator;
 use crate::vr_overlay::caption_status::CaptionStatus;
-use crate::vr_overlay::control_protocol::ControlHub;
 use crate::vr_overlay::dashboard::{DashboardState, DashboardViewModel};
 #[cfg(any(windows, linux_vr))]
 use crate::vr_overlay::placement::Mode;
@@ -87,7 +87,6 @@ pub(super) struct SurfaceRuntimeState {
     pub(super) store: crate::vr_overlay::surface::SurfaceStore,
     pub(super) font_revision: u64,
     pub(super) ui: crate::vr_overlay::ui_runtime::UiRuntime,
-    pub(super) layout_edit: Arc<Mutex<crate::vr_overlay::layout_edit::LayoutEditSession>>,
     pub(super) edit_toolbar: crate::vr_overlay::surface::SurfaceRenderer,
     pub(super) headset: crate::vr_overlay::surface::SurfaceRenderer,
     pub(super) player_audio: crate::vr_overlay::player_audio_runtime::Runtime,
@@ -113,7 +112,7 @@ pub(super) struct PresentationState {
 }
 
 pub(super) struct WorkerState {
-    pub(super) controls: Arc<Mutex<ControlHub>>,
+    pub(super) bridge: Arc<Mutex<BridgeCoordinator>>,
     pub(super) config: VrOverlayConfig,
     pub(super) ocr_config: VrOcrConfig,
     pub(super) conn: ConnectionState,

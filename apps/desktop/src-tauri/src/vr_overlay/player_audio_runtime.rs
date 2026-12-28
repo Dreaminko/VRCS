@@ -4,7 +4,7 @@ use std::time::Instant;
 use tauri::{AppHandle, Emitter};
 
 use super::backend::{Backend, CursorTarget, OverlayKind};
-use super::control_protocol::ControlHub;
+use super::bridge::BridgeCoordinator;
 use super::interaction::{Hit, Key, Kind, Router, Sample, Surface};
 use super::player_audio_ui::{Action, Prompt};
 use super::pose::SpaceId;
@@ -14,37 +14,40 @@ use super::surface_protocol::{SurfaceId, SurfaceView};
 pub fn activate(
     app: &AppHandle,
     surfaces: &mut SurfaceStore,
-    controls: &Mutex<ControlHub>,
+    bridge: &Mutex<BridgeCoordinator>,
     surface: SurfaceId,
     request_id: u32,
     action: Action,
 ) {
-    let decision = {
-        let Ok(hub) = controls.lock() else { return };
-        if !hub.active()
-            || hub.player_audio().notice.as_ref().map(|p| p.request_id) != Some(request_id)
+    enum Outcome {
+        Scroll(f32),
+        Decision(super::player_audio_ui::Decision),
+    }
+    let outcome = {
+        let Ok(bridge) = bridge.lock() else { return };
+        if !bridge.active()
+            || bridge.player_audio().notice.as_ref().map(|p| p.request_id) != Some(request_id)
         {
             return;
         }
         match action {
-            Action::Previous | Action::Next => {
-                let delta = if action == Action::Previous {
-                    -0.85
-                } else {
-                    0.85
-                };
-                surfaces.scroll(surface, delta);
-                return;
-            }
-            Action::Cancel | Action::Confirm => {
-                hub.player_audio_decision(request_id, action == Action::Confirm)
-            }
+            Action::Previous => Some(Outcome::Scroll(-0.85)),
+            Action::Next => Some(Outcome::Scroll(0.85)),
+            Action::Cancel | Action::Confirm => bridge
+                .player_audio_decision(request_id, action == Action::Confirm)
+                .map(Outcome::Decision),
         }
     };
-    if let Some(decision) = decision
-        && let Err(error) = app.emit_to("main", "vr-overlay-player-audio-decision", decision)
-    {
-        tracing::warn!(%error, "VR consent decision unavailable");
+    match outcome {
+        Some(Outcome::Scroll(delta)) => {
+            surfaces.scroll(surface, delta);
+        }
+        Some(Outcome::Decision(decision)) => {
+            if let Err(error) = app.emit_to("main", "vr-overlay-player-audio-decision", decision) {
+                tracing::warn!(%error, "VR consent decision unavailable");
+            }
+        }
+        None => {}
     }
 }
 
@@ -195,19 +198,19 @@ impl Runtime {
         surfaces: &mut SurfaceStore,
         app: &AppHandle,
         backend: &mut Backend,
-        controls: &Mutex<ControlHub>,
+        bridge: &Mutex<BridgeCoordinator>,
         business: bool,
     ) -> bool {
         if business {
             self.snapshot = Arc::new(
-                controls
+                bridge
                     .lock()
-                    .map(|hub| {
-                        let controls = hub.snapshot();
+                    .map(|bridge| {
+                        let controls = bridge.snapshot();
                         (
                             controls.owner_epoch,
                             controls.dark,
-                            hub.player_audio().notice.clone(),
+                            bridge.player_audio().notice.clone(),
                         )
                     })
                     .unwrap_or_default(),
@@ -219,7 +222,7 @@ impl Runtime {
         let dashboard = backend.system_dashboard_visible();
         let Some(notice) = notice
             .as_ref()
-            .filter(|_| controls.lock().is_ok_and(|hub| hub.owns_epoch(epoch)))
+            .filter(|_| bridge.lock().is_ok_and(|bridge| bridge.owns_epoch(epoch)))
         else {
             self.notice = None;
             self.identity = None;
@@ -267,7 +270,7 @@ impl Runtime {
                     activate(
                         app,
                         surfaces,
-                        controls,
+                        bridge,
                         SurfaceId::PlayerAudio,
                         notice.request_id,
                         action,

@@ -1,3 +1,4 @@
+use super::request_tracker::SingleRequestTracker;
 #[cfg(any(windows, linux_vr, test))]
 use super::transform::{adjust_drag_depth, compose, inverse};
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,7 @@ impl Mode {
     }
 }
 
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Request {
     pub id: u64,
@@ -38,6 +40,7 @@ struct Drag {
     pose: Pose,
 }
 struct Pending {
+    #[cfg(any(windows, linux_vr, test))]
     request: Request,
     #[cfg(any(windows, linux_vr, test))]
     pose: Option<Pose>,
@@ -59,14 +62,26 @@ pub struct Placement {
     relative: Option<Pose>,
     #[cfg(any(windows, linux_vr, test))]
     drag: Option<Drag>,
-    pending: Option<Pending>,
-    #[cfg(any(windows, linux_vr, test))]
-    sequence: u64,
-    pub revision: u64,
-    pub error: Option<String>,
+    tracker: SingleRequestTracker<Pending>,
 }
 
 impl Placement {
+    #[cfg(any(windows, linux_vr, test))]
+    pub fn revision(&self) -> u64 {
+        self.tracker.revision()
+    }
+    #[cfg(any(windows, linux_vr, test))]
+    pub fn error(&self) -> Option<&str> {
+        self.tracker.error()
+    }
+    #[cfg(any(windows, linux_vr))]
+    pub fn error_cloned(&self) -> Option<String> {
+        self.error().map(str::to_owned)
+    }
+    #[cfg(any(windows, linux_vr))]
+    pub fn set_error(&mut self, error: Option<String>) {
+        self.tracker.set_error(error);
+    }
     #[cfg(any(test, all(windows, debug_assertions, feature = "vr-preview")))]
     pub fn mode(&self) -> Mode {
         self.mode
@@ -76,20 +91,20 @@ impl Placement {
         if self.drag.is_some() {
             Mode::World
         } else {
-            self.pending
-                .as_ref()
+            self.tracker
+                .pending()
                 .map(|p| p.request.mode)
                 .unwrap_or(self.mode)
         }
     }
     #[cfg(any(windows, linux_vr, test))]
     pub fn busy(&self) -> bool {
-        self.pending.is_some()
+        self.tracker.is_busy()
     }
     #[cfg(any(windows, linux_vr, test))]
     pub fn follow_view(&self) -> bool {
-        self.pending
-            .as_ref()
+        self.tracker
+            .pending()
             .map(|p| p.request.follow_view)
             .unwrap_or(self.follow_view)
     }
@@ -98,7 +113,7 @@ impl Placement {
         if self.drag.is_some() {
             return None;
         }
-        if let Some(pending) = &self.pending {
+        if let Some(pending) = self.tracker.pending() {
             return (pending.request.mode == Mode::World && pending.request.follow_view)
                 .then_some(pending.relative)
                 .flatten();
@@ -120,7 +135,7 @@ impl Placement {
                 .or_else(|| self.world.map(|pose| compose(inverse(head), pose)));
             self.world = self.relative.map(|relative| compose(head, relative));
         }
-        if let Some(pending) = &mut self.pending
+        if let Some(pending) = self.tracker.pending_mut()
             && pending.request.mode == Mode::World
             && pending.request.follow_view
         {
@@ -139,7 +154,7 @@ impl Placement {
         if let Some(drag) = &self.drag {
             return Some(drag.pose);
         }
-        if let Some(pending) = &self.pending {
+        if let Some(pending) = self.tracker.pending() {
             return pending.pose;
         }
         (self.mode == Mode::World).then_some(self.world).flatten()
@@ -147,8 +162,8 @@ impl Placement {
     #[cfg(any(windows, linux_vr, test))]
     pub fn sync_mode(&mut self, mode: Mode) {
         if self
-            .pending
-            .as_ref()
+            .tracker
+            .pending()
             .is_some_and(|p| p.request.mode == mode)
         {
             return;
@@ -158,14 +173,14 @@ impl Placement {
             self.mode = mode;
             self.relative =
                 self.capture_relative(self.world, mode == Mode::World && self.follow_view);
-            self.revision += 1;
+            self.tracker.bump_revision();
         }
     }
     #[cfg(any(windows, linux_vr, test))]
     pub fn sync_follow_view(&mut self, enabled: bool) {
         if self
-            .pending
-            .as_ref()
+            .tracker
+            .pending()
             .is_some_and(|p| p.request.follow_view == enabled)
         {
             return;
@@ -174,7 +189,7 @@ impl Placement {
             self.cancel();
             self.follow_view = enabled;
             self.relative = self.capture_relative(self.world, self.mode == Mode::World && enabled);
-            self.revision += 1;
+            self.tracker.bump_revision();
         }
     }
     #[cfg(any(windows, linux_vr, test))]
@@ -202,7 +217,7 @@ impl Placement {
             relative: compose(inverse(controller), panel),
             pose: panel,
         });
-        self.error = None;
+        self.tracker.clear_error();
         true
     }
     #[cfg(any(windows, linux_vr, test))]
@@ -251,34 +266,36 @@ impl Placement {
             return None;
         }
         self.drag = None;
-        self.error = None;
-        self.revision += 1;
         let relative = self.capture_relative(pose, mode == Mode::World && follow_view);
         if mode == self.mode && follow_view == self.follow_view {
+            self.tracker.clear_error();
+            self.tracker.bump_revision();
             if mode == Mode::World {
                 self.world = pose;
                 self.relative = relative;
             }
             return None;
         }
-        self.sequence = self.sequence.checked_add(1)?;
-        let request = Request {
-            id: self.sequence,
-            mode,
-            follow_view,
-        };
-        self.pending = Some(Pending {
-            request,
-            pose,
-            relative,
-        });
-        Some(request)
+        let mut created = None;
+        self.tracker.begin(|id| {
+            let request = Request {
+                id,
+                mode,
+                follow_view,
+            };
+            created = Some(request);
+            Pending {
+                request,
+                pose,
+                relative,
+            }
+        })?;
+        created
     }
     pub fn resolve(&mut self, id: u64, success: bool, error: Option<String>) -> bool {
-        if !self.pending.as_ref().is_some_and(|p| p.request.id == id) {
+        let Some(pending) = self.tracker.resolve(id, error) else {
             return false;
-        }
-        let pending = self.pending.take().expect("matching placement request");
+        };
         #[cfg(any(windows, linux_vr, test))]
         if success {
             self.mode = pending.request.mode;
@@ -288,8 +305,6 @@ impl Placement {
         }
         #[cfg(not(any(windows, linux_vr, test)))]
         let _ = (pending, success);
-        self.error = error;
-        self.revision += 1;
         true
     }
     pub fn cancel(&mut self) {
@@ -297,16 +312,18 @@ impl Placement {
         let dragging = self.drag.take().is_some();
         #[cfg(not(any(windows, linux_vr, test)))]
         let dragging = false;
-        if dragging || self.pending.take().is_some() {
-            self.revision += 1;
+        let had_pending = self.tracker.cancel(false);
+        #[cfg(any(windows, linux_vr, test))]
+        if dragging && !had_pending {
+            self.tracker.bump_revision();
         }
-        // Always revoke the pending request, including after an active drag.
-        self.pending = None;
+        #[cfg(not(any(windows, linux_vr, test)))]
+        let _ = (dragging, had_pending);
     }
     #[cfg(any(windows, linux_vr, test))]
     pub fn cancel_drag(&mut self) {
         if self.drag.take().is_some() {
-            self.revision += 1;
+            self.tracker.bump_revision();
         }
     }
     #[cfg(any(windows, linux_vr, test))]
@@ -315,7 +332,7 @@ impl Placement {
         self.world = None;
         self.head = None;
         self.relative = None;
-        self.revision += 1;
+        self.tracker.bump_revision();
     }
 }
 
@@ -408,13 +425,13 @@ mod tests {
         assert!(request.follow_view);
         close(p.absolute_pose().unwrap(), panel);
         p.resolve(request.id, true, None);
-        let revision = p.revision;
+        let revision = p.revision();
         let moved_head = matrix(-15., 90., 10., [2., 1.6, 3.]);
         p.update_head(moved_head);
         close(p.head_relative_pose().unwrap(), relative);
         let moved_panel = compose(moved_head, relative);
         close(p.absolute_pose().unwrap(), moved_panel);
-        assert_eq!(p.revision, revision);
+        assert_eq!(p.revision(), revision);
         let request = p.set_follow_view(false).unwrap();
         p.resolve(request.id, true, None);
         p.update_head(head);

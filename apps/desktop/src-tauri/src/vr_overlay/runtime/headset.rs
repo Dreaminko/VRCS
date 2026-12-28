@@ -30,7 +30,8 @@ struct HeadsetEditSnapshot {
 
 #[cfg(any(windows, linux_vr))]
 fn headset_edit_snapshot(state: &WorkerState) -> HeadsetEditSnapshot {
-    let edit = lock_unpoisoned(&state.surfaces.layout_edit);
+    let bridge = lock_unpoisoned(&state.bridge);
+    let edit = bridge.layout_edit();
     let edit_active = edit.is_active();
     let edit_overlay = if edit_active {
         if let Some(view) = state.dashboard.view.as_ref() {
@@ -47,7 +48,7 @@ fn headset_edit_snapshot(state: &WorkerState) -> HeadsetEditSnapshot {
     };
     HeadsetEditSnapshot {
         edit_active,
-        edit_revision: edit.revision,
+        edit_revision: edit.revision(),
         edit_visible: edit.component_visible(crate::vr_overlay::layout_edit::EditTarget::Headset),
         headset_cfg: edit
             .draft
@@ -102,7 +103,7 @@ fn present_headset_surface(
     } else {
         active_caption_notice(state, now)
     };
-    let dark = lock_unpoisoned(&state.controls).dark();
+    let dark = lock_unpoisoned(&state.bridge).dark();
     let headset_revision = state.presentation.headset.revision();
     if let Some(frame_opacity) = state
         .surfaces

@@ -27,26 +27,21 @@ use super::{
 #[cfg(any(windows, linux_vr))]
 use crate::vr_overlay::backend::OverlayKind;
 use crate::vr_overlay::backend::{Backend, BackendKind};
-use crate::vr_overlay::control_protocol::ControlHub;
+use crate::vr_overlay::bridge::BridgeCoordinator;
 use crate::vr_overlay::dashboard::{DashboardState, DashboardViewModel};
-use crate::vr_overlay::placement::Placement;
 use crate::vr_overlay::presentation::{HeadsetPresentation, WristPresentation};
 use crate::vr_overlay::process::OpenVrSession;
 
 #[allow(clippy::too_many_arguments)]
 fn init_worker_state(
     app: &AppHandle,
-    controls: Arc<Mutex<ControlHub>>,
-    placement: Arc<Mutex<Placement>>,
-    #[cfg(any(windows, linux_vr))] layout_edit: Arc<
-        Mutex<crate::vr_overlay::layout_edit::LayoutEditSession>,
-    >,
+    bridge: Arc<Mutex<BridgeCoordinator>>,
     config: (VrOverlayConfig, VrOcrConfig),
     ocr_service: Option<vrcs_core::ocr::VrOcrService>,
     vision_service: vrcs_core::vision::VisionService,
 ) -> WorkerState {
     #[cfg(all(not(windows), not(linux_vr)))]
-    let _ = (app, placement, ocr_service, vision_service);
+    let _ = (app, ocr_service, vision_service);
     #[cfg(linux_vr)]
     let _ = (app, ocr_service, vision_service);
     #[cfg(windows)]
@@ -69,7 +64,23 @@ fn init_worker_state(
     wrist.set_player_limit(Some(0));
     let now = Instant::now();
     WorkerState {
-        controls,
+        #[cfg(any(windows, linux_vr))]
+        surfaces: SurfaceRuntimeState {
+            store: crate::vr_overlay::surface::SurfaceStore::default(),
+            font_revision: 0,
+            ui: crate::vr_overlay::ui_runtime::UiRuntime::new(bridge.clone()),
+            edit_toolbar: crate::vr_overlay::surface::SurfaceRenderer::new(
+                crate::vr_overlay::surface_protocol::SurfaceId::EditToolbar,
+            ),
+            headset: crate::vr_overlay::surface::SurfaceRenderer::new(
+                crate::vr_overlay::surface_protocol::SurfaceId::Headset,
+            ),
+            player_audio: Default::default(),
+            headset_cache: None,
+            dialogue_cache: None,
+            dormant: false,
+        },
+        bridge,
         config,
         ocr_config,
         conn: ConnectionState {
@@ -98,23 +109,6 @@ fn init_worker_state(
             repeat: None,
             retry_at: None,
             last_error: None,
-        },
-        #[cfg(any(windows, linux_vr))]
-        surfaces: SurfaceRuntimeState {
-            store: crate::vr_overlay::surface::SurfaceStore::default(),
-            font_revision: 0,
-            ui: crate::vr_overlay::ui_runtime::UiRuntime::new(placement, layout_edit.clone()),
-            layout_edit,
-            edit_toolbar: crate::vr_overlay::surface::SurfaceRenderer::new(
-                crate::vr_overlay::surface_protocol::SurfaceId::EditToolbar,
-            ),
-            headset: crate::vr_overlay::surface::SurfaceRenderer::new(
-                crate::vr_overlay::surface_protocol::SurfaceId::Headset,
-            ),
-            player_audio: Default::default(),
-            headset_cache: None,
-            dialogue_cache: None,
-            dormant: false,
         },
         presentation: PresentationState {
             caption_status: Default::default(),
@@ -555,7 +549,7 @@ fn finish_worker_tick(
                 ResourceState::ReadyHidden | ResourceState::Visible | ResourceState::Fading
             )
         };
-        lock_unpoisoned(&state.controls).set_overlay_effective(
+        lock_unpoisoned(&state.bridge).set_overlay_effective(
             status.state == RuntimeState::Ready && ready(&status.wrist.state),
             status.state == RuntimeState::Ready && ready(&status.headset.state),
         );
@@ -642,11 +636,7 @@ pub(super) fn worker_loop(
     pending_control: Arc<Mutex<PendingControl>>,
     latest_config: Arc<Mutex<Option<(VrOverlayConfig, VrOcrConfig)>>>,
     latest_dashboard: Arc<Mutex<Option<Arc<DashboardViewModel>>>>,
-    controls: Arc<Mutex<ControlHub>>,
-    placement: Arc<Mutex<Placement>>,
-    #[cfg(any(windows, linux_vr))] layout_edit: Arc<
-        Mutex<crate::vr_overlay::layout_edit::LayoutEditSession>,
-    >,
+    bridge: Arc<Mutex<BridgeCoordinator>>,
     #[cfg(any(windows, linux_vr))] custom_font: Arc<Mutex<Option<String>>>,
     #[cfg(any(windows, linux_vr))] custom_font_revision: Arc<AtomicU64>,
     stopping: Arc<AtomicBool>,
@@ -656,16 +646,7 @@ pub(super) fn worker_loop(
     ocr_service: Option<vrcs_core::ocr::VrOcrService>,
     vision_service: vrcs_core::vision::VisionService,
 ) {
-    let mut state = init_worker_state(
-        &app,
-        controls,
-        placement,
-        #[cfg(any(windows, linux_vr))]
-        layout_edit,
-        config,
-        ocr_service,
-        vision_service,
-    );
+    let mut state = init_worker_state(&app, bridge, config, ocr_service, vision_service);
     let mut status = VrOverlayStatus::initial();
     status.requested_backend = state.config.backend.clone();
     let mut next_tick = Instant::now();
@@ -748,10 +729,7 @@ pub(super) fn worker_loop(
         if let Some(mode) = commands.placement_mode
             && let Some(backend) = state.conn.backend.as_ref()
         {
-            state
-                .surfaces
-                .ui
-                .place(&app, backend, &state.controls, mode);
+            state.surfaces.ui.place(&app, backend, mode);
         }
         // The panic hook records details; keep the worker alive and reconnect.
         let ticked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

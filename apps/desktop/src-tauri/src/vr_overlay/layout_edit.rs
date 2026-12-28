@@ -4,6 +4,7 @@ use vrcs_core::{
 };
 
 use super::placement::Pose;
+use super::request_tracker::SingleRequestTracker;
 use super::transform::{
     WRIST_MENU_CAPSULE_OFFSET, adjust_drag_depth, compose, decompose, face_point, inverse,
     level_roll, matrix, wrist, wrist_menu,
@@ -140,9 +141,7 @@ pub struct LayoutEditSession {
     pub face_head: bool,
     pub visible: [bool; 3],
     pub toolbar_pose: Option<Pose>,
-    pub error: Option<String>,
-    sequence: u64,
-    pub revision: u64,
+    tracker: SingleRequestTracker<()>,
 }
 
 impl Default for LayoutEditSession {
@@ -158,9 +157,7 @@ impl Default for LayoutEditSession {
             face_head: false,
             visible: [true, true, true],
             toolbar_pose: None,
-            error: None,
-            sequence: 0,
-            revision: 0,
+            tracker: SingleRequestTracker::default(),
         }
     }
 }
@@ -250,12 +247,30 @@ fn intersect_ray_plane(ray: Pose, plane: Pose) -> Option<[f32; 2]> {
 }
 
 impl LayoutEditSession {
+    pub fn revision(&self) -> u64 {
+        self.tracker.revision()
+    }
+
+    #[cfg(test)]
+    pub fn error(&self) -> Option<&str> {
+        self.tracker.error()
+    }
+
+    pub fn error_cloned(&self) -> Option<String> {
+        self.tracker.error_cloned()
+    }
+
+    #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
+    pub fn set_error(&mut self, error: Option<String>) {
+        self.tracker.set_error(error);
+    }
+
     pub fn is_active(&self) -> bool {
         matches!(self.phase, EditPhase::Active | EditPhase::Saving { .. })
     }
 
     pub fn is_saving(&self) -> bool {
-        matches!(self.phase, EditPhase::Saving { .. })
+        self.tracker.is_busy()
     }
 
     pub fn grabbing_device(&self) -> Option<u32> {
@@ -293,13 +308,13 @@ impl LayoutEditSession {
         self.selected = None;
         self.visible = [true, true, true];
         self.toolbar_pose = head.filter(|p| valid_pose(*p)).map(default_toolbar_pose);
-        self.error = None;
+        self.tracker.cancel(true);
         self.phase = if dashboard_open {
             EditPhase::WaitingForDashboardClose
         } else {
             EditPhase::Active
         };
-        self.revision = self.revision.wrapping_add(1);
+        self.tracker.bump_revision();
     }
 
     pub fn on_dashboard_visibility(&mut self, visible: bool, head: Option<Pose>) {
@@ -308,7 +323,7 @@ impl LayoutEditSession {
             if self.toolbar_pose.is_none() {
                 self.toolbar_pose = head.filter(|p| valid_pose(*p)).map(default_toolbar_pose);
             }
-            self.revision = self.revision.wrapping_add(1);
+            self.tracker.bump_revision();
         }
     }
 
@@ -335,7 +350,7 @@ impl LayoutEditSession {
         let Some(_) = &self.draft else {
             return false;
         };
-        self.error = None;
+        self.tracker.clear_error();
         match target {
             GrabTarget::Component(EditTarget::WristMenu) => {
                 self.selected = Some(EditTarget::WristMenu);
@@ -378,7 +393,7 @@ impl LayoutEditSession {
                 });
             }
         }
-        self.revision = self.revision.wrapping_add(1);
+        self.tracker.bump_revision();
         true
     }
 
@@ -416,7 +431,7 @@ impl LayoutEditSession {
         if !s0.is_finite() || s0 < 1e-3 {
             return false;
         }
-        self.error = None;
+        self.tracker.clear_error();
         self.selected = Some(target);
         self.grab = Some(ActiveGrab {
             target: GrabTarget::Component(target),
@@ -429,7 +444,7 @@ impl LayoutEditSession {
                 initial_proj: s0,
             },
         });
-        self.revision = self.revision.wrapping_add(1);
+        self.tracker.bump_revision();
         true
     }
 
@@ -568,14 +583,14 @@ impl LayoutEditSession {
         {
             apply_headset_local(&mut draft.headset, compose(inverse(head), world));
         }
-        self.revision = self.revision.wrapping_add(1);
+        self.tracker.bump_revision();
         true
     }
 
     pub fn cancel_grab(&mut self) {
         if self.grab.take().is_some() {
             self.headset_world_override = None;
-            self.revision = self.revision.wrapping_add(1);
+            self.tracker.bump_revision();
         }
     }
 
@@ -602,7 +617,7 @@ impl LayoutEditSession {
             EditToolbarAction::ResetAll => self.reset_all(),
             EditToolbarAction::Cancel | EditToolbarAction::Save => {}
         }
-        self.revision = self.revision.wrapping_add(1);
+        self.tracker.bump_revision();
     }
 
     pub fn reset_target(&mut self, target: EditTarget) {
@@ -643,7 +658,7 @@ impl LayoutEditSession {
                 draft.wrist_menu.width_m = def.width_m;
             }
         }
-        self.revision = self.revision.wrapping_add(1);
+        self.tracker.bump_revision();
     }
 
     pub fn reset_all(&mut self) {
@@ -670,15 +685,15 @@ impl LayoutEditSession {
         }
         if owner_epoch == 0 {
             let err = "Controls are unavailable".to_string();
-            self.error = Some(err.clone());
-            self.revision = self.revision.wrapping_add(1);
+            self.tracker.set_error(Some(err.clone()));
+            self.tracker.bump_revision();
             return Err(err);
         }
-        self.sequence = self.sequence.wrapping_add(1);
-        let id = self.sequence;
-        self.error = None;
+        let id = self
+            .tracker
+            .begin(|_| ())
+            .ok_or_else(|| "Layout edit commit sequence exhausted".to_string())?;
         self.phase = EditPhase::Saving { request_id: id };
-        self.revision = self.revision.wrapping_add(1);
         Ok(Some(EditCommitRequest {
             owner_epoch,
             id,
@@ -713,19 +728,17 @@ impl LayoutEditSession {
     }
 
     pub fn resolve_commit(&mut self, id: u64, error: Option<String>) -> bool {
-        let EditPhase::Saving { request_id } = self.phase else {
+        let EditPhase::Saving { .. } = self.phase else {
             return false;
         };
-        if request_id != id {
+        if self.tracker.resolve(id, error.clone()).is_none() {
             return false;
         }
-        if let Some(error) = error {
+        if error.is_some() {
             self.phase = EditPhase::Active;
-            self.error = Some(error);
         } else {
             self.cancel();
         }
-        self.revision = self.revision.wrapping_add(1);
         true
     }
 
@@ -737,8 +750,9 @@ impl LayoutEditSession {
         self.headset_world_override = None;
         self.selected = None;
         self.toolbar_pose = None;
-        self.error = None;
-        self.revision = self.revision.wrapping_add(1);
+        if !self.tracker.cancel(true) {
+            self.tracker.bump_revision();
+        }
     }
 
     pub fn headset_world_pose(&self, head: Pose) -> Option<Pose> {
@@ -851,7 +865,7 @@ impl LayoutEditSession {
             show_wrist_menu: self.component_visible(EditTarget::WristMenu),
             dirty,
             saving,
-            error: self.error.clone(),
+            error: self.error_cloned(),
             label_auto_level: label_or(&labels.layout_edit_auto_level, "Level"),
             label_face_head: label_or(&labels.layout_edit_face_head, "Face HMD"),
             label_headset: label_or(&labels.headset, "Headset"),
@@ -1029,7 +1043,7 @@ mod tests {
 
         assert!(session.resolve_commit(req.id, Some("failed".into())));
         assert_eq!(session.phase, EditPhase::Active);
-        assert_eq!(session.error.as_deref(), Some("failed"));
+        assert_eq!(session.error(), Some("failed"));
 
         session.apply_toolbar_action(EditToolbarAction::Cancel);
         assert_eq!(session.phase, EditPhase::Inactive);
