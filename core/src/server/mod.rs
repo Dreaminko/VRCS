@@ -15,6 +15,7 @@ mod feature_gate;
 mod glossaries;
 mod health;
 mod lan;
+mod lan_display;
 mod learning;
 mod local_llama;
 mod local_translation;

@@ -444,7 +444,7 @@ test("shared async domain loading helpers compute busy and empty-loading flags c
   assert.equal(isAsyncDomainPending(true, true, "a", "a"), false);
 });
 
-test("grouped settings catalog aggregates all 92 targets across 11 categories with unique IDs", () => {
+test("grouped settings catalog aggregates all 93 targets across 11 categories with unique IDs", () => {
   const expectedCombined = [
     ...CATEGORY_SETTINGS_TARGETS,
     ...VISION_OCR_SETTINGS_TARGETS,
@@ -459,11 +459,11 @@ test("grouped settings catalog aggregates all 92 targets across 11 categories wi
     ...CONNECTIONS_SETTINGS_TARGETS,
   ];
 
-  assert.equal(SETTINGS_TARGETS.length, 92);
+  assert.equal(SETTINGS_TARGETS.length, 93);
   assert.deepEqual(SETTINGS_TARGETS, expectedCombined);
 
   const uniqueIds = new Set(SETTINGS_TARGETS.map((target) => target.id));
-  assert.equal(uniqueIds.size, 92);
+  assert.equal(uniqueIds.size, 93);
 
   const categories = new Set(SETTINGS_TARGETS.map((target) => target.category));
   assert.equal(categories.size, 11);

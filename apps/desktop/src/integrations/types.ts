@@ -7,6 +7,8 @@ import type {
 
 export type {
   ExternalApiSettings,
+  LanDisplayPermissionsSettings,
+  LanDisplaySettings,
   LanServerExportsSettings,
   LanServerSettings,
   McpPermissionsSettings,
@@ -62,6 +64,17 @@ export interface LanServerRuntimeStatus {
   cert_fingerprint: string | null;
   mdns_active: boolean;
   active_requests: number;
+  error: string | null;
+}
+
+export interface LanDisplayRuntimeStatus {
+  state: "disabled" | "running" | "failed";
+  address: string | null;
+  lan_addresses: string[];
+  connected_clients: number;
+  access_pin: string | null;
+  qr_token: string | null;
+  environment_override: boolean;
   error: string | null;
 }
 

@@ -7,6 +7,7 @@ export interface RubySurfacesSettings {
   compact: boolean;
   vr_headset: boolean;
   vr_panel: boolean;
+  lan_display: boolean;
   anki_export: RubyAnkiExportMode;
 }
 
@@ -34,6 +35,7 @@ export const DEFAULT_RUBY_SETTINGS: RubySettings = {
     compact: true,
     vr_headset: true,
     vr_panel: true,
+    lan_display: true,
     anki_export: "back_only",
   },
   languages: {
@@ -55,6 +57,7 @@ export function normalizeRubySettings(ruby?: Partial<RubySettings> | null): Ruby
       compact: ruby?.surfaces?.compact ?? DEFAULT_RUBY_SETTINGS.surfaces.compact,
       vr_headset: ruby?.surfaces?.vr_headset ?? DEFAULT_RUBY_SETTINGS.surfaces.vr_headset,
       vr_panel: ruby?.surfaces?.vr_panel ?? DEFAULT_RUBY_SETTINGS.surfaces.vr_panel,
+      lan_display: ruby?.surfaces?.lan_display ?? DEFAULT_RUBY_SETTINGS.surfaces.lan_display,
       anki_export: ruby?.surfaces?.anki_export ?? DEFAULT_RUBY_SETTINGS.surfaces.anki_export,
     },
     languages: {

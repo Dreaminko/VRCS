@@ -95,6 +95,7 @@ impl AppConfig {
             &self.external_api,
             &self.mcp,
             &self.lan_server,
+            &self.lan_display,
             &self.vrcx,
         )?;
         audio::validate_audio(&self.audio, &self.vad)?;

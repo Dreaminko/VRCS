@@ -9,6 +9,7 @@ export const CONNECTION_FEATURE_IDS = [
   "external_api",
   "mcp",
   "lan_server",
+  "lan_display",
 ] as const;
 
 export type ConnectionFeatureId = (typeof CONNECTION_FEATURE_IDS)[number];

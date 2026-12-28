@@ -1145,6 +1145,7 @@
         "external_api": "外部 API",
         "mcp": "MCP 服务",
         "lan_server": "局域网推理服务",
+        "lan_display": "局域网副屏",
         "automation": "自动化"
       },
       "vrDashboard": {
@@ -1662,6 +1663,63 @@
             "metrics": "当前 {{requests}} 个活跃请求"
           },
           "invalidHost": "请输入有效的监听地址。"
+        },
+        "lanDisplay": {
+          "title": "局域网副屏",
+          "enabled": "启用局域网副屏",
+          "host": "监听地址",
+          "port": "端口",
+          "invalidHost": "请输入有效的监听地址。",
+          "portConflict": "局域网副屏端口与 Core、外部 API、MCP 或局域网推理服务端口冲突。",
+          "requireAuth": "启用访问验证",
+          "requireAuthDescription": "使用扫码免输密钥或 6 位访问码保护内网连接；关闭后副屏将自动锁定为纯只读模式。",
+          "privateOnly": "仅允许私网与虚拟局域网",
+          "privateOnlyDescription": "仅放行回环、私网（RFC 1918）、链路本地、IPv6 ULA 及 100.64.0.0/10（Tailscale/ZeroTier）。",
+          "qrAlt": "局域网副屏扫码连接二维码",
+          "scanTitle": "手机扫码连接副屏",
+          "scanHintAuth": "确保手机与电脑处于同一局域网，使用相机或浏览器扫码即可免密登录。",
+          "scanHintOpen": "确保手机与电脑处于同一局域网，扫码或输入下方地址即可打开只读副屏。",
+          "selectAddress": "选择网卡内网地址",
+          "copyPairingLink": "复制免密连接链接",
+          "copyAddress": "复制访问地址",
+          "pairingLinkCopied": "免密连接链接已复制到剪贴板。",
+          "addressCopied": "访问地址已复制到剪贴板。",
+          "pinTitle": "6 位手动访问码",
+          "pinHint": "在手机浏览器手动输入上方地址时，凭此访问码验证登录。",
+          "authEnvironment": "当前访问密钥由环境变量 VRCS_LAN_DISPLAY_TOKEN 接管。",
+          "copyPin": "复制访问码",
+          "pinCopied": "访问码已复制到剪贴板。",
+          "resetAuthButton": "重置访问码",
+          "resetAuthTitle": "重置副屏访问码",
+          "resetAuthConfirm": "生成新的二维码密钥与 6 位访问码？当前已连接的手机副屏将立即断开并需重新扫码或验证。",
+          "resetSuccess": "访问码已重置，旧连接已失效。",
+          "resetFailed": "无法重置副屏访问码。",
+          "copyFailed": "无法复制到剪贴板。",
+          "firewallHint": "若手机无法打开页面，请确认路由器未开启 AP 隔离，并在系统防火墙中允许 VRCS 进行局域网通信。",
+          "permissionsTitle": "手机端交互权限",
+          "readOnlyWithoutAuth": "当前已关闭访问验证，局域网副屏已自动收紧为纯只读字幕模式。",
+          "permissions": {
+            "allow_chatbox_send": "允许发送 OSC Chatbox 与 UniText 消息",
+            "allow_chatbox_send_desc": "允许已验证的手机副屏翻译并发送消息到 VRChat。",
+            "allow_translation_control": "允许切换语言预设与翻译模式",
+            "allow_translation_control_desc": "允许已验证的手机副屏手动重译字幕、切换语言预设及调整翻译开关。"
+          },
+          "contentTitle": "字幕推送与显示范围",
+          "includeSpeaker": "推送其他玩家字幕",
+          "includeMicrophone": "推送自己的麦克风字幕",
+          "includeChatbox": "推送 Chatbox 消息",
+          "showPartials": "实时推送识别中的文本",
+          "showTranslationPartials": "实时推送流式翻译中的文本",
+          "historyLimit": "首屏同步历史条数",
+          "statusLoadFailed": "无法获取局域网副屏运行状态。",
+          "runtime": {
+            "checking": "检查中…",
+            "checkingDetail": "正在同步副屏服务状态…",
+            "disabled": "局域网副屏已关闭",
+            "running": "运行中",
+            "failed": "启动失败",
+            "metrics": "已连接 {{count}} 台副屏设备"
+          }
         },
         "mcp": {
           "title": "MCP 服务",
@@ -2755,6 +2813,7 @@
         "surfaces": {
           "desktop": "桌面窗口（实时字幕、OCR、学习工作区）",
           "compact": "精简悬浮窗",
+          "lanDisplay": "局域网手机副屏",
           "vrHeadset": "VR 头显字幕",
           "vrPanel": "VR 手腕与阅读面板",
           "ankiExport": "Anki 导出策略"
@@ -3176,6 +3235,7 @@
         "asr_preload_failed": "无法预加载语音识别模型。",
         "osc_inbound_reload_failed": "无法启动第三方 OSC 监听，请确认输入监听端口未被其他程序占用。",
         "mcp_reload_failed": "无法启动 MCP 服务监听，请检查端口是否被占用以及监听地址是否有效。",
+        "lan_display_reload_failed": "无法启动局域网副屏监听，请检查端口是否被占用以及监听地址是否有效。",
         "external_api_reload_failed": "无法启动外部 API 监听，请检查监听地址或确认端口未被占用。"
       },
       "mcp": {
@@ -3310,6 +3370,13 @@
       "lanServer": {
         "startFailed": "无法启动局域网推理服务，请检查监听地址、端口和令牌设置。",
         "tokenRequired": "启动监听服务前，请先生成或保存局域网服务令牌。"
+      },
+      "lanDisplay": {
+        "startFailed": "无法启动局域网副屏服务，请检查监听地址与端口是否被占用。"
+      },
+      "lan_display": {
+        "secret_status_failed": "无法读取局域网副屏访问密钥状态。",
+        "environment_override": "当前由环境变量 VRCS_LAN_DISPLAY_TOKEN 管理，无法在应用内重置访问码。"
       },
       "vrcx": {
         "connectionFailed": "无法连接到 VRCX-0，请确认 VRCX-0 正在运行并检查端口和令牌设置。",
@@ -3721,6 +3788,7 @@
         "conn-vrcx": "成员, 世界, 房间, 联动",
         "conn-mcp": "服务, 服务器, 令牌",
         "conn-external-api": "外部接口, 令牌",
+        "conn-lan-display": "局域网副屏, 手机副屏, 二维码, 扫码, 平板, 网页字幕",
         "sys-notifications": "通知, 系统通知, 桌面通知, 弹窗, 提醒, 自动化通知, 静音",
         "trans-ruby": "注音, 读音, 拼音, 振假名, 假名, 平假名, 片假名, 罗马音, ruby, furigana, pinyin",
         "api-local-ruby": "注音词典, 日语注音词典, 振假名, sudachi, 本地词典, ruby"

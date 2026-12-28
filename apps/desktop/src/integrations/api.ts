@@ -3,6 +3,7 @@ import type { CredentialStatus } from "../shared/protocol/credentials";
 import type {
   DiscoveredLanServer,
   ExternalApiRuntimeStatus,
+  LanDisplayRuntimeStatus,
   LanPairClaimResult,
   LanPairRequestResult,
   LanPairingPinStatus,
@@ -67,6 +68,11 @@ export const integrationsApi = {
   }) => request<LanPairClaimResult>(
     "/api/lan-client/pair",
     { method: "POST", body: JSON.stringify(input) },
+  ),
+  lanDisplayRuntimeStatus: () => request<LanDisplayRuntimeStatus>("/api/lan-display/status"),
+  resetLanDisplayAuth: () => request<LanDisplayRuntimeStatus>(
+    "/api/lan-display/reset-auth",
+    { method: "POST" },
   ),
   vrcxTokenStatus: () => request<CredentialStatus>("/api/vrcx/token"),
   vrcxRuntimeStatus: () => request<VrcxRuntimeStatus>("/api/vrcx/status"),

@@ -1145,6 +1145,7 @@
         "external_api": "外部 API",
         "mcp": "MCP サーバー",
         "lan_server": "LAN 推論サーバー",
+        "lan_display": "LAN サブディスプレイ",
         "automation": "オートメーション"
       },
       "vrDashboard": {
@@ -1662,6 +1663,63 @@
             "metrics": "処理中のリクエスト: {{requests}}"
           },
           "invalidHost": "有効なリッスンアドレスを入力してください。"
+        },
+        "lanDisplay": {
+          "title": "LAN サブディスプレイ",
+          "enabled": "LAN サブディスプレイを有効にする",
+          "host": "リッスンアドレス",
+          "port": "ポート",
+          "invalidHost": "有効なリッスンアドレスを入力してください。",
+          "portConflict": "LAN サブディスプレイのポートが Core、外部 API、MCP、または LAN 推論サーバーと競合しています。",
+          "requireAuth": "アクセス認証を要求する",
+          "requireAuthDescription": "QR コードスキャンまたは 6 桁のアクセス PIN で LAN 接続を保護します。オフにすると自動的に読み取り専用モードに固定されます。",
+          "privateOnly": "プライベート / 仮想 LAN のみ許可",
+          "privateOnlyDescription": "ループバック、プライベート LAN（RFC 1918）、リンクローカル、IPv6 ULA、および 100.64.0.0/10（Tailscale/ZeroTier）のみ許可します。",
+          "qrAlt": "LAN サブディスプレイ接続用 QR コード",
+          "scanTitle": "スマートフォンでスキャンして接続",
+          "scanHintAuth": "同じ Wi-Fi / LAN に接続し、カメラで読み取ると入力なしでログインできます。",
+          "scanHintOpen": "同じ Wi-Fi / LAN に接続し、スキャンまたは下記アドレスの入力で読み取り専用サブ画面を開けます。",
+          "selectAddress": "ネットワークインターフェースのアドレスを選択",
+          "copyPairingLink": "自動ログインリンクをコピー",
+          "copyAddress": "アドレスをコピー",
+          "pairingLinkCopied": "自動ログインリンクをコピーしました。",
+          "addressCopied": "アドレスをコピーしました。",
+          "pinTitle": "6 桁の手動アクセス PIN",
+          "pinHint": "モバイルブラウザーにアドレスを手入力した際、この PIN でログインできます。",
+          "authEnvironment": "環境変数 VRCS_LAN_DISPLAY_TOKEN により管理されています。",
+          "copyPin": "PIN をコピー",
+          "pinCopied": "PIN をコピーしました。",
+          "resetAuthButton": "PIN をリセット",
+          "resetAuthTitle": "サブディスプレイのアクセスコードをリセット",
+          "resetAuthConfirm": "新しい QR キーと 6 桁 PIN を生成しますか？接続中のモバイル端末はただちに切断され、再認証が必要になります。",
+          "resetSuccess": "アクセスコードをリセットしました。既存の接続は無効化されました。",
+          "resetFailed": "アクセスコードをリセットできませんでした。",
+          "copyFailed": "クリップボードへのコピーに失敗しました。",
+          "firewallHint": "スマホから開けない場合は、ルーターのプライバシーセパレーター（AP 分離）がオフであること、ファイアウォールで VRCS の LAN 通信が許可されていることを確認してください。",
+          "permissionsTitle": "モバイル端末の操作権限",
+          "readOnlyWithoutAuth": "アクセス認証がオフのため、LAN サブディスプレイは読み取り専用モードに制限されています。",
+          "permissions": {
+            "allow_chatbox_send": "OSC Chatbox と UniText メッセージの送信を許可",
+            "allow_chatbox_send_desc": "認証済みのモバイル端末から翻訳・VRChat へのメッセージ送信を許可します。",
+            "allow_translation_control": "言語プリセットと翻訳モードの切り替えを許可",
+            "allow_translation_control_desc": "認証済みのモバイル端末から字幕の再翻訳、言語プリセット切り替え、翻訳モード変更を許可します。"
+          },
+          "contentTitle": "配信する字幕と表示範囲",
+          "includeSpeaker": "他プレイヤーの字幕を配信",
+          "includeMicrophone": "自分のマイク字幕を配信",
+          "includeChatbox": "Chatbox メッセージを配信",
+          "showPartials": "認識途中のテキストをリアルタイム配信",
+          "showTranslationPartials": "翻訳途中のテキストをリアルタイム配信",
+          "historyLimit": "初回同期する履歴件数",
+          "statusLoadFailed": "LAN サブディスプレイの状態を取得できませんでした。",
+          "runtime": {
+            "checking": "確認中…",
+            "checkingDetail": "サブディスプレイの状態を確認しています…",
+            "disabled": "LAN サブディスプレイはオフ",
+            "running": "実行中",
+            "failed": "起動失敗",
+            "metrics": "接続中の端末: {{count}} 台"
+          }
         },
         "mcp": {
           "title": "MCP サーバー",
@@ -2755,6 +2813,7 @@
         "surfaces": {
           "desktop": "デスクトップウィンドウ（字幕・OCR・学習）",
           "compact": "コンパクトウィンドウ",
+          "lanDisplay": "LAN モバイルサブディスプレイ",
           "vrHeadset": "VRヘッドセット字幕",
           "vrPanel": "VRリスト・リーダーパネル",
           "ankiExport": "Ankiカード出力"
@@ -3176,6 +3235,7 @@
         "asr_preload_failed": "音声認識モデルを事前読み込みできませんでした。",
         "osc_inbound_reload_failed": "OSC 入力リスナーを開始できませんでした。受信ポートが他のアプリで使用されていないか確認してください。",
         "mcp_reload_failed": "MCP サーバーを開始できませんでした。リスンアドレスとポートが他で使用されていないか確認してください。",
+        "lan_display_reload_failed": "LAN サブディスプレイを開始できませんでした。リッスンアドレスとポートが他で使用されていないか確認してください。",
         "external_api_reload_failed": "外部 API リスナーを開始できませんでした。リスンアドレスとポートが他で使用されていないか確認してください。"
       },
       "mcp": {
@@ -3310,6 +3370,13 @@
       "lanServer": {
         "startFailed": "LAN 推論サーバーを開始できませんでした。アドレス、ポート、トークン設定を確認してください。",
         "tokenRequired": "リスナーを開始する前に、LAN サーバートークンを生成または保存してください。"
+      },
+      "lanDisplay": {
+        "startFailed": "LAN サブディスプレイを開始できませんでした。アドレスとポートの競合を確認してください。"
+      },
+      "lan_display": {
+        "secret_status_failed": "LAN サブディスプレイの認証キー状態を読み取れませんでした。",
+        "environment_override": "環境変数 VRCS_LAN_DISPLAY_TOKEN で管理されているため、アプリ内からリセットできません。"
       },
       "vrcx": {
         "connectionFailed": "VRCX-0 に接続できませんでした。VRCX-0 が起動していること、およびポートとトークンを確認してください。",
@@ -3721,6 +3788,7 @@
         "conn-vrcx": "ワールド, インスタンス, メンバー, 連携",
         "conn-mcp": "サーバー, トークン, 連携",
         "conn-external-api": "外部, トークン, 連携",
+        "conn-lan-display": "LAN サブディスプレイ, スマホ, タブレット, 副画面, QRコード, モバイル字幕",
         "sys-notifications": "通知, システム通知, デスクトップ通知, トースト, アラート, オートメーション通知, サイレント",
         "trans-ruby": "ルビ, 注音, ピンイン, ふりがな, 振り仮名, フリガナ, ひらがな, カタカナ, ローマ字, 読み仮名, ruby, furigana, pinyin",
         "api-local-ruby": "ルビ辞書, 日本語ルビ辞書, ふりがな, sudachi, ローカル辞書, ruby"

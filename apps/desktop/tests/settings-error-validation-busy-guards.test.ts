@@ -203,7 +203,7 @@ async function bundleComponent<T>(
       setup(builder) {
         builder.onResolve(
           {
-            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core)$|\/core-client\/transport$|\/core-client\/capabilities$|\/core-client\/useCoreEventStream$|\/integrations\/api$|\/providers\/api$|\/providers\/useApiProfileCatalog$|\/local-translation-api$|\/local-gpu$|\/glossary\/api$|^\.\/api$|ConfirmDialog$|Popconfirm$|SettingsDisclosure$|SettingsControls$|use-confirm-action$|GlossaryDialogs$|ModelDirectorySetting$|ManagedQwenSettings$|MicrophoneLevelSetting$|OtherVoiceLevelSetting$|VrchatChatboxSettings$|VrchatRoomContextSettings$|PlayerAudioSettings$|OscInboundSettingsCard$|UniTextSettingsCard$|AnkiSettingsSection$|VrcxIntegrationSettingsCard$|LanServerSettingsCard$|ExternalApiSettingsCard$|McpSettingsCard$|ApiProfileEditor$|SettingsDialog$|AlibabaQuotaHelp$|ProviderIconBadge$|ApiCapabilitySelector$/,
+            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core)$|\/core-client\/transport$|\/core-client\/capabilities$|\/core-client\/useCoreEventStream$|\/integrations\/api$|\/providers\/api$|\/providers\/useApiProfileCatalog$|\/local-translation-api$|\/local-gpu$|\/glossary\/api$|^\.\/api$|ConfirmDialog$|Popconfirm$|SettingsDisclosure$|SettingsControls$|use-confirm-action$|GlossaryDialogs$|ModelDirectorySetting$|ManagedQwenSettings$|MicrophoneLevelSetting$|OtherVoiceLevelSetting$|VrchatChatboxSettings$|VrchatRoomContextSettings$|PlayerAudioSettings$|OscInboundSettingsCard$|UniTextSettingsCard$|AnkiSettingsSection$|VrcxIntegrationSettingsCard$|LanServerSettingsCard$|LanDisplaySettingsCard$|ExternalApiSettingsCard$|McpSettingsCard$|ApiProfileEditor$|SettingsDialog$|AlibabaQuotaHelp$|ProviderIconBadge$|ApiCapabilitySelector$/,
           },
           (args) => {
             if (extraResolver?.(args)) return { path: args.path, namespace: "mock" };
@@ -263,18 +263,22 @@ async function bundleComponent<T>(
                 export const Info = icon("Info");
                 export const KeyRound = icon("KeyRound");
                 export const Languages = icon("Languages");
+                export const Layers = icon("Layers");
                 export const Link = icon("Link");
                 export const Link2 = icon("Link2");
                 export const Mic = icon("Mic");
+                export const MonitorSmartphone = icon("MonitorSmartphone");
                 export const Pencil = icon("Pencil");
                 export const Plug = icon("Plug");
                 export const Plus = icon("Plus");
                 export const RadioTower = icon("RadioTower");
                 export const RefreshCw = icon("RefreshCw");
+                export const RotateCcw = icon("RotateCcw");
                 export const Save = icon("Save");
                 export const ScanText = icon("ScanText");
                 export const Send = icon("Send");
                 export const Server = icon("Server");
+                export const ShieldCheck = icon("ShieldCheck");
                 export const Sparkles = icon("Sparkles");
                 export const Square = icon("Square");
                 export const Trash2 = icon("Trash2");
@@ -314,6 +318,7 @@ async function bundleComponent<T>(
             return {
               contents: `
                 export const subscribeCoreGlossaryStatusesUpdated = () => () => undefined;
+                export const subscribeCoreLanDisplayClientsUpdated = () => () => undefined;
                 export const subscribeCoreStreamResync = () => () => undefined;
               `,
             };
@@ -384,10 +389,12 @@ async function bundleComponent<T>(
               export const ApiProfileEditor = () => null;
               export const API_CAPABILITY_ICONS = {};
               export const AnkiSettingsSection = () => null;
+              export const DEFAULT_LAN_DISPLAY_SETTINGS = { enabled: false, host: "0.0.0.0", port: 8770, require_auth: true, allow_private_networks_only: true, show_partials: true, show_translation_partials: true, include_speaker: true, include_microphone: true, include_chatbox: true, history_limit: 100, permissions: { allow_chatbox_send: true, allow_translation_control: true } };
               export const DEFAULT_LAN_SERVER_SETTINGS = { enabled: false, host: "0.0.0.0", port: 8769, node_name: "", mdns_enabled: false, private_only: true, exports: {} };
               export const DEFAULT_MCP_SETTINGS = { enabled: false, host: "127.0.0.1", port: 8768, require_token: true, permissions: {} };
               export const DEFAULT_PLAYER_AUDIO = { enabled: false };
               export const ExternalApiSettingsCard = () => null;
+              export const LanDisplaySettingsCard = () => null;
               export const LanServerSettingsCard = () => null;
               export const LocalGlossaryDialog = () => null;
               export const McpSettingsCard = () => null;
@@ -1135,7 +1142,7 @@ test("Requirement 8: ConnectionSettingsSection passes OSC test error reason thro
     external_api: { enabled: false, host: "127.0.0.1", port: 8767, require_token: true },
     vrcx: { enabled: false, port: 22500 },
     server: { host: "127.0.0.1", port: 8766 },
-    features: { anki: false, vrcx: false, external_api: false, mcp: false, lan_server: false },
+    features: { anki: false, vrcx: false, external_api: false, mcp: false, lan_server: false, lan_display: false },
   } as unknown as Settings;
 
   const renderSection = () => expandTree(

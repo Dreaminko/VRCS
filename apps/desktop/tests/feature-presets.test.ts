@@ -36,6 +36,7 @@ test("translation_only keeps glossary, osc_inbound, and unitext enabled, disable
     external_api: false,
     mcp: false,
     lan_server: false,
+    lan_display: false,
   });
   assert.equal(matchFeaturePreset(appliedOn), "translation_only");
   assert.deepEqual(applyFeaturePreset(appliedOn, "translation_only"), appliedOn);
@@ -64,6 +65,7 @@ test("full preset enables every feature switch including vr_overlay", () => {
     external_api: false,
     mcp: false,
     lan_server: false,
+    lan_display: false,
   };
   const applied = applyFeaturePreset(starting, "full");
 

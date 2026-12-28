@@ -243,6 +243,13 @@ export function parseSubtitleStreamMessage(
             active_requests: Number(value.active_requests),
           }
         : null;
+    case "lan_display_clients_updated":
+      return Number.isSafeInteger(value.connected_clients) && Number(value.connected_clients) >= 0
+        ? {
+            type: "lan_display_clients_updated",
+            connected_clients: Number(value.connected_clients),
+          }
+        : null;
     case "speaker_updated":
       return isObject(value.speaker) && isSpeaker(value.speaker)
         ? { type: "speaker_updated", speaker: value.speaker as unknown as SpeakerIdentity } : null;

@@ -279,6 +279,7 @@ fn build_candidate_config(
         local_translation: update.local_translation,
         mcp: update.mcp,
         lan_server: update.lan_server,
+        lan_display: update.lan_display,
         language_presets: update.language_presets,
         osc: update.osc,
         unitext: update.unitext,
@@ -430,6 +431,8 @@ fn check_protected_patch(
         &["features", "mcp"],
         &["external_api"],
         &["features", "external_api"],
+        &["lan_display"],
+        &["features", "lan_display"],
         &["server"],
         &["storage", "database_path"],
         &["storage", "model_directory"],
@@ -471,6 +474,12 @@ fn check_protected_app_config(
     }
     if candidate.features.external_api != current.features.external_api {
         return Err(protected_field_error("features.external_api"));
+    }
+    if candidate.lan_display != current.lan_display {
+        return Err(protected_field_error("lan_display"));
+    }
+    if candidate.features.lan_display != current.features.lan_display {
+        return Err(protected_field_error("features.lan_display"));
     }
     if candidate.server != current.server {
         return Err(protected_field_error("server"));

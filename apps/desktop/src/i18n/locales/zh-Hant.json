@@ -1145,6 +1145,7 @@
         "external_api": "外部 API",
         "mcp": "MCP 服務",
         "lan_server": "區域網路推理服務",
+        "lan_display": "區域網路副螢幕",
         "automation": "自動化"
       },
       "vrDashboard": {
@@ -1662,6 +1663,63 @@
             "metrics": "目前 {{requests}} 個活躍請求"
           },
           "invalidHost": "請輸入有效的監聽位址。"
+        },
+        "lanDisplay": {
+          "title": "區域網路副螢幕",
+          "enabled": "啟用區域網路副螢幕",
+          "host": "監聽位址",
+          "port": "連接埠",
+          "invalidHost": "請輸入有效的監聽位址。",
+          "portConflict": "區域網路副螢幕連接埠與 Core、外部 API、MCP 或區域網路推理服務連接埠衝突。",
+          "requireAuth": "啟用存取驗證",
+          "requireAuthDescription": "使用掃碼免輸金鑰或 6 位存取碼保護內網連線；關閉後副螢幕將自動鎖定為純唯讀模式。",
+          "privateOnly": "僅允許私網與虛擬區域網路",
+          "privateOnlyDescription": "僅放行迴圈、私網（RFC 1918）、連結本地、IPv6 ULA 及 100.64.0.0/10（Tailscale/ZeroTier）。",
+          "qrAlt": "區域網路副螢幕掃碼連線 QR Code",
+          "scanTitle": "手機掃碼連線副螢幕",
+          "scanHintAuth": "請確認手機與電腦位於同一區域網路，使用相機或瀏覽器掃碼即可免密登入。",
+          "scanHintOpen": "請確認手機與電腦位於同一區域網路，掃碼或輸入下方位址即可開啟唯讀副螢幕。",
+          "selectAddress": "選擇網路卡內網位址",
+          "copyPairingLink": "複製免密連線連結",
+          "copyAddress": "複製存取位址",
+          "pairingLinkCopied": "已複製免密連線連結。",
+          "addressCopied": "已複製存取位址。",
+          "pinTitle": "6 位手動存取碼",
+          "pinHint": "在手機瀏覽器手動輸入上方位址時，憑此存取碼驗證登入。",
+          "authEnvironment": "目前存取金鑰由環境變數 VRCS_LAN_DISPLAY_TOKEN 管理。",
+          "copyPin": "複製存取碼",
+          "pinCopied": "已複製存取碼。",
+          "resetAuthButton": "重設存取碼",
+          "resetAuthTitle": "重設副螢幕存取碼",
+          "resetAuthConfirm": "產生新的 QR Code 金鑰與 6 位存取碼？目前已連線的手機副螢幕將立即中斷連線，並需重新掃碼或驗證。",
+          "resetSuccess": "已重設存取碼，舊連線已失效。",
+          "resetFailed": "無法重設副螢幕存取碼。",
+          "copyFailed": "無法複製到剪貼簿。",
+          "firewallHint": "若手機無法開啟頁面，請確認路由器未啟用 AP 隔離，並在系統防火牆中允許 VRCS 進行區域網路通訊。",
+          "permissionsTitle": "行動端互動權限",
+          "readOnlyWithoutAuth": "目前已關閉存取驗證，區域網路副螢幕已自動鎖定為純唯讀字幕模式。",
+          "permissions": {
+            "allow_chatbox_send": "允許傳送 OSC Chatbox 與 UniText 訊息",
+            "allow_chatbox_send_desc": "允許已驗證的手機副螢幕翻譯並傳送訊息至 VRChat。",
+            "allow_translation_control": "允許切換語言預設與翻譯模式",
+            "allow_translation_control_desc": "允許已驗證的手機副螢幕手動重譯字幕、切換語言預設及調整翻譯開關。"
+          },
+          "contentTitle": "字幕推送與顯示範圍",
+          "includeSpeaker": "推送其他玩家字幕",
+          "includeMicrophone": "推送自己的麥克風字幕",
+          "includeChatbox": "推送 Chatbox 訊息",
+          "showPartials": "即時推送辨識中的文字",
+          "showTranslationPartials": "即時推送串流翻譯中的文字",
+          "historyLimit": "首屏同步歷史筆數",
+          "statusLoadFailed": "無法取得區域網路副螢幕執行狀態。",
+          "runtime": {
+            "checking": "檢查中…",
+            "checkingDetail": "正在同步副螢幕服務狀態…",
+            "disabled": "區域網路副螢幕已關閉",
+            "running": "執行中",
+            "failed": "啟動失敗",
+            "metrics": "已連線 {{count}} 台副螢幕裝置"
+          }
         },
         "mcp": {
           "title": "MCP 服務",
@@ -2755,6 +2813,7 @@
         "surfaces": {
           "desktop": "桌面視窗（即時字幕、OCR、學習工作區）",
           "compact": "精簡懸浮視窗",
+          "lanDisplay": "區域網路手機副螢幕",
           "vrHeadset": "VR 頭戴顯示器字幕",
           "vrPanel": "VR 手腕與閱讀面板",
           "ankiExport": "Anki 匯出策略"
@@ -3176,6 +3235,7 @@
         "asr_preload_failed": "無法預載語音辨識模型。",
         "osc_inbound_reload_failed": "無法啟動第三方 OSC 監聽，請確認輸入監聽連接埠未被其他程式佔用。",
         "mcp_reload_failed": "無法啟動 MCP 服務監聽，請檢查連接埠是否被佔用以及監聽位址是否有效。",
+        "lan_display_reload_failed": "無法啟動區域網路副螢幕監聽，請檢查連接埠是否被佔用以及監聽位址是否有效。",
         "external_api_reload_failed": "無法啟動外部 API 監聽，請檢查監聽位址或確認連接埠未被佔用。"
       },
       "mcp": {
@@ -3310,6 +3370,13 @@
       "lanServer": {
         "startFailed": "無法啟動區域網路推論伺服器，請檢查監聽位址、連接埠與權杖設定。",
         "tokenRequired": "啟動監聽服務前，請先產生或儲存區域網路伺服器權杖。"
+      },
+      "lanDisplay": {
+        "startFailed": "無法啟動區域網路副螢幕服務，請檢查監聽位址與連接埠是否被佔用。"
+      },
+      "lan_display": {
+        "secret_status_failed": "無法讀取區域網路副螢幕存取金鑰狀態。",
+        "environment_override": "目前由環境變數 VRCS_LAN_DISPLAY_TOKEN 管理，無法在應用程式內重設存取碼。"
       },
       "vrcx": {
         "connectionFailed": "無法連線至 VRCX-0，請確認 VRCX-0 正在執行並檢查連接埠與權杖設定。",
@@ -3721,6 +3788,7 @@
         "conn-vrcx": "成員, 世界, 房間, 整合",
         "conn-mcp": "伺服器, 權杖, 服務",
         "conn-external-api": "外部介面, 權杖",
+        "conn-lan-display": "區域網路副螢幕, 手機副螢幕, QR Code, 掃碼, 平板, 網頁字幕",
         "sys-notifications": "通知, 系統通知, 桌面通知, 彈窗, 提醒, 自動化通知, 靜音",
         "trans-ruby": "注音, 讀音, 拼音, 振假名, 假名, 平假名, 片假名, 羅馬音, ruby, furigana, pinyin",
         "api-local-ruby": "注音詞典, 日語注音詞典, 振假名, sudachi, 本機詞典, ruby"

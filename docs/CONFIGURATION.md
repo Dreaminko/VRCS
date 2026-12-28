@@ -39,12 +39,12 @@ Relative paths inside `config.json` (such as `storage.database_path` and `storag
 
 ### Top-Level Sections Summary
 
-Schema version: `56` defines 30 top-level keys in `AppConfig`:
+Schema version: `57` defines 31 top-level keys in `AppConfig`:
 
 | Key | Type | Default / Summary |
 |---|---|---|
-| `schema_version` | integer | `56` — configuration schema version used for automatic migrations. |
-| `features` | object | Top-level module enable/disable gates (`glossary`, `learning`, `automation`, `anki`, `vrcx`, `ocr`, `vr_overlay`, `osc_inbound`, `unitext`, `external_api`, `mcp`, `lan_server` default `true`; `visual_question_answering` defaults `false`). |
+| `schema_version` | integer | `57` — configuration schema version used for automatic migrations. |
+| `features` | object | Top-level module enable/disable gates (`glossary`, `learning`, `automation`, `anki`, `vrcx`, `ocr`, `vr_overlay`, `osc_inbound`, `unitext`, `external_api`, `mcp`, `lan_server`, `lan_display` default `true`; `visual_question_answering` defaults `false`). |
 | `model_defaults` | object | Shared default model bindings for `text`, `translation`, and `vision` tasks. |
 | `learning_ai` | object | Model and reasoning settings for Ask AI, word breakdown, and sentence analysis. |
 | `server` | object | Core HTTP/WebSocket bind address (`127.0.0.1:8766`). |
@@ -63,6 +63,7 @@ Schema version: `56` defines 30 top-level keys in `AppConfig`:
 | `local_translation` | object | Local PLaMo translation device (`"cpu"` or Vulkan GPU) and optional GPU device selector. |
 | `mcp` | object | Built-in MCP server bind address (`127.0.0.1:8768`), token requirement, and granular tool permissions. |
 | `lan_server` | object | Optional TLS-pinned LAN inference server (`0.0.0.0:8769`, disabled by default) sharing local Qwen3 ASR, PLaMo, and custom GGUF models. |
+| `lan_display` | object | Optional LAN secondary screen and mobile companion web server (`0.0.0.0:8770`, disabled by default) for mobile subtitle/translation viewing, Chatbox compose, and quick language controls. |
 | `language_presets` | array | `[]` — saved one-click language/translation/OSC presets. |
 | `osc` | object | VRChat OSC Chatbox output, formatting, overflow chunking, mute sync, and inbound OSC relay. |
 | `unitext` | object | UniText avatar prop OSC output settings. |
@@ -80,10 +81,10 @@ Schema version: `56` defines 30 top-level keys in `AppConfig`:
 
 #### `schema_version`
 - **Default**: `56`
-- Integer version marker for `config.json`. When loading an older file, Core applies sequential migrations up to `56`.
+- Integer version marker for `config.json`. When loading an older file, Core applies sequential migrations up to `57`.
 
 #### `features`
-- **Defaults**: `glossary: true`, `learning: true`, `automation: true`, `anki: true`, `vrcx: true`, `ocr: true`, `visual_question_answering: false`, `vr_overlay: true`, `osc_inbound: true`, `unitext: true`, `external_api: true`, `mcp: true`, `lan_server: true`.
+- **Defaults**: `glossary: true`, `learning: true`, `automation: true`, `anki: true`, `vrcx: true`, `ocr: true`, `visual_question_answering: false`, `vr_overlay: true`, `osc_inbound: true`, `unitext: true`, `external_api: true`, `mcp: true`, `lan_server: true`, `lan_display: true`.
 - Acts as master module availability switches. Disabling a feature gates its effective runtime behavior without deleting or overwriting your saved nested preferences (for example, disabling `features.vr_overlay` also gates VR OCR and VR Vision at runtime while preserving their stored settings).
 
 #### `model_defaults`
@@ -210,6 +211,18 @@ Regional providers derive their HTTP/WebSocket endpoints from `region` (and `wor
 - **mDNS discovery**: Advertises and discovers peers using service type `_vrcs-infer._tcp.local.` when `mdns_enabled` is `true`.
 - **HTTPS endpoints**: Exposes `/v1/lan/health`, `/v1/lan/pair/request`, and `/v1/lan/pair/claim` (unauthenticated health/pairing routes), plus Bearer-authenticated `/v1/lan/catalog`, `/v1/lan/asr/transcriptions`, `/v1/lan/plamo/translate`, and `/v1/lan/llm/chat/completions`.
 
+#### `lan_display`
+- **Defaults**:
+  - `enabled`: `false`
+  - `host`: `"0.0.0.0"`, `port`: `8770`
+  - `require_auth`: `true` (QR token / 6-digit PIN authentication derived from `VRCS_LAN_DISPLAY_TOKEN` or OS keyring secret `VRCS/LanDisplay/secret`)
+  - `allow_private_networks_only`: `true` (allows loopback, RFC 1918, link-local, IPv6 ULA, and `100.64.0.0/10` CGNAT/Tailscale/ZeroTier)
+  - `show_partials`: `true`, `show_translation_partials`: `true`
+  - `include_speaker`: `true`, `include_microphone`: `true`, `include_chatbox`: `true`
+  - `history_limit`: `100` (`10`..=`500`)
+  - `permissions`: `allow_chatbox_send: true`, `allow_translation_control: true` (automatically projected to `false` when `require_auth` is `false`; protected from MCP settings patches)
+- Serves the embedded LAN secondary screen and mobile companion web application over HTTP and WebSocket.
+
 #### `language_presets`
 - **Default**: `[]`
 - Array of saved language presets (`id`, `name`, `speaker_recognition_languages`, `microphone_recognition_languages`, `translation_mode`, `speaker_targets`, `microphone_targets`, `osc_translation_strategy`).
@@ -252,7 +265,7 @@ Regional providers derive their HTTP/WebSocket endpoints from `region` (and `wor
 - **Defaults**: `enabled: false`, `vr_enabled: true`, `display_mode: "world"` (`"world"` or `"wrist"`), `desktop_enabled: false`, `desktop_shortcut: "Ctrl+Alt+V"`, `use_default_model: true`, `profile_id: null`, `model: ""`, `thinking_enabled: false`, `answer_language: "zh-Hans"`, `system_prompt` (default concise visual Q&A prompt), `max_capture_seconds: 30`, `asr_finalize_timeout_ms: 10000`, `request_timeout_seconds: 60`, `max_output_tokens: 0`, `image_max_edge: 2048`, `image_max_bytes: 4194304`, `display_seconds: 30.0`, `wrist` (`VrOcrWristConfig`).
 
 #### `ruby`
-- **Defaults**: `enabled: false`, `font_scale: 0.55` (`0.40`..=`0.80`), `surfaces: { desktop: true, compact: true, vr_headset: true, vr_panel: true, anki_export: "back_only" }`, `languages: { ja: { enabled: true, script: "hiragana" } }`.
+- **Defaults**: `enabled: false`, `font_scale: 0.55` (`0.40`..=`0.80`), `surfaces: { desktop: true, compact: true, vr_headset: true, vr_panel: true, lan_display: true, anki_export: "back_only" }`, `languages: { ja: { enabled: true, script: "hiragana" } }`.
 - Controls local offline Ruby phonetic annotations above Japanese text (`script`: `"hiragana"`, `"katakana"`, or `"romaji_hepburn"`). `surfaces.anki_export` supports `"off"`, `"back_only"`, and `"front_and_back"`. Requires the managed `ja-sudachi` dictionary (`<storage.model_directory>/ruby/ja-sudachi/`).
 
 ---
@@ -344,6 +357,7 @@ When a matching environment variable is set to a non-empty value, it takes prece
 | `VRCS_EXTERNAL_API_TOKEN` | `VRCS/ExternalAPI/token` | Bearer token for the External API (`external_api.require_token`). |
 | `VRCS_MCP_TOKEN` | `VRCS/MCP/token` | Bearer token for the built-in MCP server (`mcp.require_token`) and the `--mcp-stdio` bridge. |
 | `VRCS_LAN_SERVER_TOKEN` | `VRCS/LanServer/token` | Mandatory Bearer token for the LAN inference server (`lan_server.enabled`). |
+| `VRCS_LAN_DISPLAY_TOKEN` | `VRCS/LanDisplay/secret` | Secret override for the LAN secondary screen QR token and 6-digit access code (`lan_display.require_auth`). |
 | `VRCS_VRCX_INTEGRATION_TOKEN` | `VRCS/VRCXIntegration/token` | Shared authentication token for the VRCX-0 integration. |
 
 ### Provider API Key Overrides

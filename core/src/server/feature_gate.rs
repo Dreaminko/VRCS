@@ -68,6 +68,9 @@ fn required_features(path: &str, method: &Method) -> &'static [FeatureKey] {
     {
         return &[LanServer];
     }
+    if path == "/api/lan-display/reset-auth" {
+        return &[LanDisplay];
+    }
     &[]
 }
 

@@ -25,6 +25,7 @@ import type { OrderableFeatureItem } from "../feature-order";
 import { isUnitextEffectivelyEnabled } from "../feature-availability";
 import { useDynamicFeatureOrder } from "../hooks/useDynamicFeatureOrder";
 import { ExternalApiSettingsCard } from "../system/ExternalApiSettingsCard";
+import { DEFAULT_LAN_DISPLAY_SETTINGS, LanDisplaySettingsCard } from "../system/LanDisplaySettingsCard";
 import { DEFAULT_LAN_SERVER_SETTINGS, LanServerSettingsCard } from "../system/LanServerSettingsCard";
 import { DEFAULT_MCP_SETTINGS, McpSettingsCard } from "../system/McpSettingsCard";
 import { VrcxIntegrationSettingsCard } from "../system/VrcxIntegrationSettingsCard";
@@ -200,6 +201,21 @@ export function ConnectionSettingsSection({
       },
     }));
   };
+  const updateLanDisplay = (patch: Partial<NonNullable<Settings["lan_display"]>>) => {
+    applySettings((current) => ({
+      ...current,
+      lan_display: {
+        ...DEFAULT_LAN_DISPLAY_SETTINGS,
+        ...current.lan_display,
+        ...patch,
+        permissions: {
+          ...DEFAULT_LAN_DISPLAY_SETTINGS.permissions,
+          ...current.lan_display?.permissions,
+          ...patch.permissions,
+        },
+      },
+    }));
+  };
   const updateVrcx = (patch: Partial<Settings["vrcx"]>) => {
     applySettings((current) => ({
       ...current,
@@ -236,6 +252,7 @@ export function ConnectionSettingsSection({
   const externalApiEnabled = Boolean(draft.external_api?.enabled);
   const mcpEnabled = Boolean(draft.mcp?.enabled);
   const lanServerEnabled = Boolean(draft.lan_server?.enabled);
+  const lanDisplayEnabled = Boolean(draft.lan_display?.enabled);
 
   const connectionFeatureItems = useMemo<Array<OrderableFeatureItem<ConnectionFeatureId>>>(() => {
     const items: Array<OrderableFeatureItem<ConnectionFeatureId>> = [
@@ -248,6 +265,7 @@ export function ConnectionSettingsSection({
     if (features.external_api) items.push({ id: "external_api", enabled: externalApiEnabled });
     if (features.mcp) items.push({ id: "mcp", enabled: mcpEnabled });
     if (features.lan_server) items.push({ id: "lan_server", enabled: lanServerEnabled });
+    if (features.lan_display) items.push({ id: "lan_display", enabled: lanDisplayEnabled });
     return items;
   }, [
     draft.osc.enabled,
@@ -265,6 +283,8 @@ export function ConnectionSettingsSection({
     mcpEnabled,
     features.lan_server,
     lanServerEnabled,
+    features.lan_display,
+    lanDisplayEnabled,
   ]);
 
   const [collapsedCards, setCollapsedCards] = useState<Set<ConnectionFeatureId>>(readCollapsedConnectionCards);
@@ -658,10 +678,29 @@ export function ConnectionSettingsSection({
             externalApiPort={draft.external_api.port}
             mcpEnabled={Boolean(features.mcp && mcpEnabled)}
             mcpPort={draft.mcp?.port ?? 8768}
+            lanDisplayEnabled={Boolean(features.lan_display && lanDisplayEnabled)}
+            lanDisplayPort={draft.lan_display?.port ?? 8770}
             saveState={saveState}
             collapsed={isCollapsed}
             onToggleCollapse={() => toggleCardCollapsed("lan_server")}
             onChange={updateLanServer}
+          />
+        );
+      case "lan_display":
+        return (
+          <LanDisplaySettingsCard
+            config={draft.lan_display}
+            serverPort={draft.server?.port ?? 8766}
+            externalApiEnabled={Boolean(features.external_api && draft.external_api.enabled)}
+            externalApiPort={draft.external_api.port}
+            mcpEnabled={Boolean(features.mcp && mcpEnabled)}
+            mcpPort={draft.mcp?.port ?? 8768}
+            lanServerEnabled={Boolean(features.lan_server && lanServerEnabled)}
+            lanServerPort={draft.lan_server?.port ?? 8769}
+            saveState={saveState}
+            collapsed={isCollapsed}
+            onToggleCollapse={() => toggleCardCollapsed("lan_display")}
+            onChange={updateLanDisplay}
           />
         );
     }

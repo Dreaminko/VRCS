@@ -146,6 +146,58 @@ impl Default for LanServerConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LanDisplayPermissionsConfig {
+    pub allow_chatbox_send: bool,
+    pub allow_translation_control: bool,
+}
+
+impl Default for LanDisplayPermissionsConfig {
+    fn default() -> Self {
+        Self {
+            allow_chatbox_send: true,
+            allow_translation_control: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LanDisplayConfig {
+    pub enabled: bool,
+    pub host: String,
+    pub port: u16,
+    pub require_auth: bool,
+    pub allow_private_networks_only: bool,
+    pub show_partials: bool,
+    pub show_translation_partials: bool,
+    pub include_speaker: bool,
+    pub include_microphone: bool,
+    pub include_chatbox: bool,
+    pub history_limit: u16,
+    pub permissions: LanDisplayPermissionsConfig,
+}
+
+impl Default for LanDisplayConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            host: default_lan_server_host(),
+            port: default_lan_display_port(),
+            require_auth: true,
+            allow_private_networks_only: true,
+            show_partials: true,
+            show_translation_partials: true,
+            include_speaker: true,
+            include_microphone: true,
+            include_chatbox: true,
+            history_limit: default_lan_display_history_limit(),
+            permissions: LanDisplayPermissionsConfig::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VrcxConfig {
     #[serde(default)]
@@ -184,6 +236,14 @@ fn default_lan_server_host() -> String {
 
 fn default_lan_server_port() -> u16 {
     8769
+}
+
+fn default_lan_display_port() -> u16 {
+    8770
+}
+
+fn default_lan_display_history_limit() -> u16 {
+    100
 }
 
 fn default_vrcx_port() -> u16 {

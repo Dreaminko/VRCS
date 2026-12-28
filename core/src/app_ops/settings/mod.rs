@@ -11,6 +11,9 @@ use super::{AppOpError, AppOpErrorKind, AppOpResult};
 
 mod change_plan;
 
+pub(crate) use change_plan::lan_display::{
+    generate_random_secret as generate_lan_display_secret, resolve_lan_display_secret,
+};
 pub(crate) use change_plan::{
     SettingsChangePlan, SettingsCommitResult, reload_external_api_runtime,
     reload_lan_server_runtime, reload_mcp_runtime,
@@ -37,6 +40,7 @@ pub(crate) fn config_from_update(update: SettingsUpdate) -> AppConfig {
         local_translation: update.local_translation,
         mcp: update.mcp,
         lan_server: update.lan_server,
+        lan_display: update.lan_display,
         language_presets: update.language_presets,
         osc: update.osc,
         unitext: update.unitext,

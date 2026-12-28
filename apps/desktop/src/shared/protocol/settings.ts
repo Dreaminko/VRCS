@@ -134,6 +134,26 @@ export interface LanServerSettings {
   exports: LanServerExportsSettings;
 }
 
+export interface LanDisplayPermissionsSettings {
+  allow_chatbox_send: boolean;
+  allow_translation_control: boolean;
+}
+
+export interface LanDisplaySettings {
+  enabled: boolean;
+  host: string;
+  port: number;
+  require_auth: boolean;
+  allow_private_networks_only: boolean;
+  show_partials: boolean;
+  show_translation_partials: boolean;
+  include_speaker: boolean;
+  include_microphone: boolean;
+  include_chatbox: boolean;
+  history_limit: number;
+  permissions: LanDisplayPermissionsSettings;
+}
+
 export interface VrcxSettings {
   enabled: boolean;
   port: number;
@@ -351,7 +371,7 @@ export type {
 import type { RubySettings } from "./ruby";
 
 export interface Settings {
-  schema_version: 56;
+  schema_version: 57;
   model_defaults: ModelDefaults;
   learning_ai: LearningAiSettings;
   vrchat_chatbox: VrchatChatboxConfig;
@@ -406,6 +426,7 @@ export interface Settings {
   external_api: ExternalApiSettings;
   mcp?: McpSettings;
   lan_server?: LanServerSettings;
+  lan_display?: LanDisplaySettings;
   vrcx: VrcxSettings;
   vr_overlay: VrOverlaySettings;
   ocr: VrOcrSettings;
@@ -447,6 +468,7 @@ export interface FeatureSettings {
   external_api: boolean;
   mcp: boolean;
   lan_server: boolean;
+  lan_display: boolean;
 }
 
 export type FeatureKey = keyof FeatureSettings;

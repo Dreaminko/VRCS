@@ -35,7 +35,7 @@ export interface ChatboxPreview {
 
 export interface ChatboxMessage {
   id: number;
-  source: "manual" | "microphone" | "resend" | "osc_inbound";
+  source: "manual" | "microphone" | "resend" | "osc_inbound" | "lan_display" | "mcp";
   original: string;
   translation: string | null;
   source_language: string | null;

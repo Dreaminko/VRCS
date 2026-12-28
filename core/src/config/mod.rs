@@ -55,12 +55,12 @@ pub use recognition::{
     AsrConfig, ManagedQwenConfig, QWEN_MANAGED_BACKEND, RecognitionServiceSettings,
     default_service_settings,
 };
-#[cfg(test)]
-pub use runtime::LanServerExportsConfig;
 pub use runtime::{
-    ExternalApiConfig, LanServerConfig, LocalInferenceConfig, McpConfig, McpPermissionsConfig,
-    ModelDownloadSource, ServerConfig, StorageConfig, VrcxConfig,
+    ExternalApiConfig, LanDisplayConfig, LanServerConfig, LocalInferenceConfig, McpConfig,
+    McpPermissionsConfig, ModelDownloadSource, ServerConfig, StorageConfig, VrcxConfig,
 };
+#[cfg(test)]
+pub use runtime::{LanDisplayPermissionsConfig, LanServerExportsConfig};
 pub use schema::{AppConfig, SCHEMA_VERSION};
 #[cfg(test)]
 pub use translation::DEFAULT_TRANSLATION_SYSTEM_PROMPT;
