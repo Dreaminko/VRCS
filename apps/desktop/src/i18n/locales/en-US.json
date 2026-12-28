@@ -2730,6 +2730,35 @@
         "testSent": "Test notification sent.",
         "testFailed": "Could not display system notification. Check your OS notification permissions.",
         "testFailedDetail": "Failed to send system notification: {{detail}}"
+      },
+      "ruby": {
+        "title": "Ruby",
+        "shortLabel": "Ruby",
+        "enable": "Enable Ruby annotations",
+        "localDictionary": "Ruby Dictionaries",
+        "dictionaryName": "SudachiDict-core (Japanese)",
+        "assetFailed": "Could not prepare the Ruby dictionary.",
+        "assetDeleteFailed": "Could not delete the Ruby dictionary.",
+        "jaScript": "Japanese style",
+        "scripts": {
+          "hiragana": "Hiragana (ふりがな)",
+          "katakana": "Katakana (フリガナ)",
+          "romaji_hepburn": "Romaji (Hepburn)"
+        },
+        "fontScale": "Ruby text size",
+        "preview": "Live preview",
+        "surfaces": {
+          "desktop": "Desktop windows (Live, OCR, Learning)",
+          "compact": "Compact floating window",
+          "vrHeadset": "VR headset subtitles",
+          "vrPanel": "VR wrist & Reader panels",
+          "ankiExport": "Anki card export"
+        },
+        "ankiModes": {
+          "off": "Plain text only",
+          "back_only": "Back & context only (recommended)",
+          "front_and_back": "Front and back"
+        }
       }
     },
     "onboarding": {
@@ -3281,6 +3310,14 @@
         "heartbeatTimeout": "The connection to VRCX-0 timed out. Check that VRCX-0 is still running.",
         "connectionClosed": "The connection to VRCX-0 was closed.",
         "unavailable": "The VRCX-0 integration became unavailable."
+      },
+      "ruby": {
+        "asset_not_found": "Unsupported Ruby dictionary package.",
+        "asset_status_failed": "Could not check the Ruby dictionary status.",
+        "asset_download_failed": "Could not download the Ruby dictionary.",
+        "asset_delete_failed": "Could not remove the Ruby dictionary.",
+        "batch_too_large": "Too many items in a single Ruby annotation request.",
+        "item_too_long": "Text is too long for Ruby annotation."
       }
     },
     "visionWindow": {
@@ -3524,7 +3561,15 @@
           "featureVrOverlay": "VR overlay feature",
           "featureUnitext": "UniText feature",
           "featureAnki": "Anki integration",
-          "featureVrcx": "VRCX integration"
+          "featureVrcx": "VRCX integration",
+          "rubyEnabled": "Ruby annotations",
+          "rubyFontScale": "Ruby text size",
+          "rubyJaScript": "Japanese Ruby style",
+          "rubySurfaceDesktop": "Desktop Ruby display",
+          "rubySurfaceCompact": "Compact window Ruby display",
+          "rubySurfaceVrHeadset": "VR headset Ruby display",
+          "rubySurfaceVrPanel": "VR panel Ruby display",
+          "rubyAnkiExport": "Anki Ruby export"
         },
         "diffValues": {
           "on": "On",
@@ -3670,7 +3715,9 @@
         "conn-vrcx": "world, room",
         "conn-mcp": "server, token",
         "conn-external-api": "external, token",
-        "sys-notifications": "notifications, system notification, toast, alert, desktop notification, automation notify"
+        "sys-notifications": "notifications, system notification, toast, alert, desktop notification, automation notify",
+        "trans-ruby": "ruby, furigana, pinyin, hiragana, katakana, romaji, phonetic, reading, pronunciation",
+        "api-local-ruby": "ruby, phonetic dictionary, furigana, sudachi, local model"
       },
       "quickActionKeywords": {
         "newConversation": "new, conversation, session",

@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 
 import { contentLanguageTag } from "../../shared/ui-language";
 import { useLivePartials } from "../../core-client/realtime-state";
+import { RubyText } from "../../ruby/RubyText";
+import { resolveSubtitleRubyHint } from "../../ruby/ruby-store";
 import { useDocumentHidden } from "../../shared/hooks/use-document-hidden";
 import type { SpeakerIdentity, Subtitle } from "../types";
 import { useSpeakerIdentity } from "../speaker-state";
@@ -54,9 +56,24 @@ export function LivePartials({ subtitles, playerName, hiddenTracks = [], hiddenS
       <div className={`message-group source-${partial.source} streaming-message`} key={`${partial.source}-${partial.utterance_id}`}>
         <PartialMeta identity={partial.speaker} source={partial.source} playerName={playerName} />
         <div className="bubble">
-          {preview.text && <p className="bubble-original" lang={contentLanguageTag(partial.language)}>{preview.text}<span className="streaming-ellipsis" aria-hidden="true">…</span></p>}
+          {preview.text && (
+            <p className="bubble-original" lang={contentLanguageTag(partial.language)}>
+              <RubyText
+                text={preview.text}
+                language={partial.language}
+                languageHint={resolveSubtitleRubyHint(partial.source)}
+                streaming
+              />
+              <span className="streaming-ellipsis" aria-hidden="true">…</span>
+            </p>
+          )}
           {preview.text && translation && <div className="bubble-translation-divider" aria-hidden="true" />}
-          {translation && <p className="bubble-translation streaming-translation" lang={contentLanguageTag(partial.target_language)}>{translation}<span className="streaming-ellipsis" aria-hidden="true">…</span></p>}
+          {translation && (
+            <p className="bubble-translation streaming-translation" lang={contentLanguageTag(partial.target_language)}>
+              <RubyText text={translation} language={partial.target_language} streaming />
+              <span className="streaming-ellipsis" aria-hidden="true">…</span>
+            </p>
+          )}
         </div>
       </div>
     );

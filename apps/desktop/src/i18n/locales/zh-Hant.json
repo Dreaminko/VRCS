@@ -2730,6 +2730,35 @@
         "testSent": "測試通知已傳送。",
         "testFailed": "無法彈出系統通知，請檢查系統通知權限設定。",
         "testFailedDetail": "傳送系統通知失敗：{{detail}}"
+      },
+      "ruby": {
+        "title": "Ruby",
+        "shortLabel": "Ruby",
+        "enable": "啟用 Ruby 注音",
+        "localDictionary": "Ruby 注音詞典",
+        "dictionaryName": "SudachiDict-core（日語）",
+        "assetFailed": "無法準備注音詞典。",
+        "assetDeleteFailed": "無法刪除注音詞典。",
+        "jaScript": "日語注音風格",
+        "scripts": {
+          "hiragana": "平假名（ふりがな）",
+          "katakana": "片假名（フリガナ）",
+          "romaji_hepburn": "平文式羅馬音（Hepburn）"
+        },
+        "fontScale": "注音字級比例",
+        "preview": "即時預覽",
+        "surfaces": {
+          "desktop": "桌面視窗（即時字幕、OCR、學習工作區）",
+          "compact": "精簡懸浮視窗",
+          "vrHeadset": "VR 頭戴顯示器字幕",
+          "vrPanel": "VR 手腕與閱讀面板",
+          "ankiExport": "Anki 匯出策略"
+        },
+        "ankiModes": {
+          "off": "不匯出注音（純文字）",
+          "back_only": "僅背面與例句注音（推薦）",
+          "front_and_back": "正反面皆注音"
+        }
       }
     },
     "onboarding": {
@@ -3281,6 +3310,14 @@
         "heartbeatTimeout": "與 VRCX-0 的連線逾時，請確認 VRCX-0 仍在執行。",
         "connectionClosed": "與 VRCX-0 的連線已中斷。",
         "unavailable": "VRCX-0 整合目前已無法使用。"
+      },
+      "ruby": {
+        "asset_not_found": "不支援的注音詞典套件。",
+        "asset_status_failed": "無法查詢注音詞典狀態。",
+        "asset_download_failed": "無法下載注音詞典。",
+        "asset_delete_failed": "無法移除注音詞典。",
+        "batch_too_large": "單次注音請求項目過多。",
+        "item_too_long": "待注音文字超出長度上限。"
       }
     },
     "visionWindow": {
@@ -3524,7 +3561,15 @@
           "featureVrOverlay": "VR 懸浮視窗功能",
           "featureUnitext": "UniText 功能",
           "featureAnki": "Anki 連動",
-          "featureVrcx": "VRCX 連動"
+          "featureVrcx": "VRCX 連動",
+          "rubyEnabled": "Ruby 注音開關",
+          "rubyFontScale": "注音字級比例",
+          "rubyJaScript": "日語注音風格",
+          "rubySurfaceDesktop": "桌面視窗注音",
+          "rubySurfaceCompact": "精簡懸浮視窗注音",
+          "rubySurfaceVrHeadset": "VR 頭顯注音",
+          "rubySurfaceVrPanel": "VR 面板注音",
+          "rubyAnkiExport": "Anki 匯出注音策略"
         },
         "diffValues": {
           "on": "開啟",
@@ -3670,7 +3715,9 @@
         "conn-vrcx": "成員, 世界, 房間, 整合",
         "conn-mcp": "伺服器, 權杖, 服務",
         "conn-external-api": "外部介面, 權杖",
-        "sys-notifications": "通知, 系統通知, 桌面通知, 彈窗, 提醒, 自動化通知, 靜音"
+        "sys-notifications": "通知, 系統通知, 桌面通知, 彈窗, 提醒, 自動化通知, 靜音",
+        "trans-ruby": "注音, 讀音, 拼音, 振假名, 假名, 平假名, 片假名, 羅馬音, ruby, furigana, pinyin",
+        "api-local-ruby": "注音詞典, 日語注音詞典, 振假名, sudachi, 本機詞典, ruby"
       },
       "quickActionKeywords": {
         "newConversation": "新增, 建立, 對話, 工作階段",

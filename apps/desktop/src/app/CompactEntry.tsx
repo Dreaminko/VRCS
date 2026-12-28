@@ -389,7 +389,9 @@ export function CompactEntry({
     chatbox.close();
     requestAnimationFrame(() => chatboxButtonRef.current?.focus());
   };
-  const preset = compactFontMetrics(compact.fontSize);
+  const preset = compactFontMetrics(compact.fontSize, {
+    rubyScale: settings.value?.ruby?.font_scale,
+  });
   const playerLimit = settings.value?.audio.output.mode === "vrchat_players"
     ? settings.value.audio.output.player_audio?.max_visible_players ?? 4
     : undefined;
@@ -400,8 +402,10 @@ export function CompactEntry({
     "--compact-background-opacity": compact.transparentBackground ? 0 : compact.backgroundOpacity / 100,
     "--compact-original-size": `${preset.original}px`,
     "--compact-original-line": `${preset.originalLine}px`,
+    "--compact-original-ruby-line": `${preset.originalRubyLine}px`,
     "--compact-translation-size": `${preset.translation}px`,
     "--compact-translation-line": `${preset.translationLine}px`,
+    "--compact-translation-ruby-line": `${preset.translationRubyLine}px`,
   } as CSSProperties;
 
   return (

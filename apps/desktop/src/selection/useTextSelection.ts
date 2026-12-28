@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 
+import { extractSelectionPlainText } from "../shared/lib/selection-text";
 import type { LookupOrigin, SelectionTarget } from "../shared/protocol/lookup";
 
 const SELECTION_BOUNDARY_PUNCTUATION = (
@@ -14,9 +15,7 @@ export function useTextSelection() {
     origin?: LookupOrigin,
   ): SelectionTarget | null => {
     const selection = window.getSelection();
-    const selectedText = selection
-      ?.toString()
-      .trim()
+    const selectedText = extractSelectionPlainText(selection)
       .replace(SELECTION_BOUNDARY_PUNCTUATION, "");
     if (!selection || !selectedText || selection.rangeCount === 0) return null;
 

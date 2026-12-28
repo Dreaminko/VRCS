@@ -17,6 +17,8 @@ import { useDropdownMenuMotion } from "../shared/hooks/use-dropdown-menu-motion"
 import { COMPACT_FONT_SIZE, normalizeCompactFontSize, playerCaptionMinimumHeight, type CompactTextBudget } from "./compact-layout";
 import { useCompactLayout, type CompactGroup } from "./useCompactLayout";
 import { CompactBackgroundControls, CompactWindowIcon } from "./CompactBackgroundControls";
+import { RubyText } from "../ruby/RubyText";
+import { shouldReserveRubyLine, useRubyConfig } from "../ruby/ruby-store";
 
 const EMPTY_PREVIEWS: LiveTranscription[] = [];
 const EMPTY_FILTER: readonly string[] = [];
@@ -64,6 +66,17 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
 }) {
   const { t } = useTranslation();
   const stackRef = useRef<HTMLDivElement>(null);
+  const rubyConfig = useRubyConfig();
+  const compactRubyEnabled = rubyConfig.enabled && rubyConfig.languages.ja.enabled && rubyConfig.surfaces.compact;
+  const jaScript = rubyConfig.languages.ja.script;
+  const reserveOriginalClass = (group: CompactGroup) =>
+    compactRubyEnabled && shouldReserveRubyLine(group.text, jaScript, group.language, group.languageHint)
+      ? "compact-original compact-ruby-line"
+      : "compact-original";
+  const reserveTranslationClass = (group: CompactGroup) =>
+    compactRubyEnabled && shouldReserveRubyLine(group.translation, jaScript, group.targetLanguage)
+      ? "compact-translation compact-ruby-line"
+      : "compact-translation";
   const perPlayerEnabled = playerLimit !== undefined;
   const fixedPlayerMode = perPlayerEnabled && (displayMode ?? "fixed") === "fixed";
   const scrollPlayerMode = perPlayerEnabled && !fixedPlayerMode;
@@ -96,9 +109,9 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
   const minimumRows = captionTracks + Number(layout.visibleGroups.some(group => group.source === "chatbox"));
   useEffect(() => {
     if (locked || layout.frozen) return;
-    const minimum = playerCaptionMinimumHeight(layout.parallel ? minimumRows : 1, fontSize);
+    const minimum = playerCaptionMinimumHeight(layout.parallel ? minimumRows : 1, fontSize, layout.rubyFlags);
     void onCaptionHeight?.(minimum > COMPACT_WINDOW_SIZE.height ? minimum : 0);
-  }, [layout.parallel, layout.frozen, minimumRows, fontSize, locked, onCaptionHeight]);
+  }, [layout.parallel, layout.frozen, layout.rubyFlags, minimumRows, fontSize, locked, onCaptionHeight]);
   const latest = layout.visibleGroups.at(-1);
   const visibleKeys = layout.visibleGroups.map(group => group.key).join("\0");
   const followingRef = useRef(true);
@@ -277,6 +290,8 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
           <div ref={stackRef} className={`compact-subtitle-stack${layout.parallel ? " compact-parallel" : ""}${layout.scrollable ? " compact-scrollable" : ""}`}>
             {layout.visibleGroups.map((group, index) => (
               <CompactSubtitleRow key={group.key} group={group} playerName={playerName}
+                originalClassName={reserveOriginalClass(group)}
+                translationClassName={reserveTranslationClass(group)}
                 current={(Boolean(layout.parallel) && group.source !== "chatbox")
                   || (scrollPlayerMode && Boolean(group.live))
                   || index === layout.visibleGroups.length - 1}
@@ -294,8 +309,28 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
               {layout.measurementGroups.map((group, index) => (
                 <div key={group.key} className={`compact-subtitle-row ${index === layout.measurementGroups.length - 1 ? "compact-subtitle-current" : "compact-subtitle-history"}`}>
                   <CompactSpeaker speaker={group.speaker} source={group.source} playerName={playerName} />
-                  {group.text && <p className="compact-original" lang={contentLanguageTag(group.language)}>{group.text}</p>}
-                  {group.translation && <p className="compact-translation" lang={contentLanguageTag(group.targetLanguage)}>{group.translation}{group.streaming && <span className="streaming-ellipsis">…</span>}</p>}
+                  {group.text && (
+                    <p className={reserveOriginalClass(group)} lang={contentLanguageTag(group.language)}>
+                      <RubyText
+                        surface="compact"
+                        text={group.text}
+                        language={group.language}
+                        languageHint={group.languageHint}
+                        streaming={Boolean(group.live)}
+                      />
+                    </p>
+                  )}
+                  {group.translation && (
+                    <p className={reserveTranslationClass(group)} lang={contentLanguageTag(group.targetLanguage)}>
+                      <RubyText
+                        surface="compact"
+                        text={group.translation}
+                        language={group.targetLanguage}
+                        streaming={group.streaming || Boolean(group.live)}
+                      />
+                      {group.streaming && <span className="streaming-ellipsis">…</span>}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
@@ -452,9 +487,11 @@ function CompactSpeaker({ speaker: identity, source, playerName }: { speaker?: S
   return <div className="compact-speaker">{source && <MessageSourceIcon source={source} size={12} chatboxLabel={t("chatbox.title")} className="compact-source-icon" />}{label}</div>;
 }
 
-function CompactSubtitleRow({ group, playerName, current, budget, frozen, onSelect }: {
+function CompactSubtitleRow({ group, playerName, originalClassName, translationClassName, current, budget, frozen, onSelect }: {
   group: CompactGroup;
   playerName?: string;
+  originalClassName: string;
+  translationClassName: string;
   current: boolean;
   budget?: CompactTextBudget;
   frozen: boolean;
@@ -463,18 +500,23 @@ function CompactSubtitleRow({ group, playerName, current, budget, frozen, onSele
   return (
     <div className={`compact-subtitle-row ${current ? "compact-subtitle-current" : "compact-subtitle-history"}`}>
       <CompactSpeaker speaker={group.speaker} source={group.source} playerName={playerName} />
-      {group.text && <CompactText className="compact-original" lang={contentLanguageTag(group.language)} text={group.text}
+      {group.text && <CompactText className={originalClassName} lang={contentLanguageTag(group.language)} text={group.text}
+        rubyLanguage={group.language} rubyHint={group.languageHint} live={Boolean(group.live)}
         height={budget?.original} frozen={frozen} onMouseUp={() => void onSelect(group.context, group.origin)} />}
-      {group.translation && <CompactText className="compact-translation" lang={contentLanguageTag(group.targetLanguage)}
-        text={group.translation} streaming={group.streaming} height={budget?.translation} frozen={frozen} />}
+      {group.translation && <CompactText className={translationClassName} lang={contentLanguageTag(group.targetLanguage)}
+        text={group.translation} rubyLanguage={group.targetLanguage} live={Boolean(group.live)}
+        streaming={group.streaming} height={budget?.translation} frozen={frozen} />}
     </div>
   );
 }
 
-function CompactText({ className, lang, text, streaming = false, height, frozen, onMouseUp }: {
+function CompactText({ className, lang, text, rubyLanguage, rubyHint, live = false, streaming = false, height, frozen, onMouseUp }: {
   className: string;
   lang?: string;
   text: string;
+  rubyLanguage?: string | null;
+  rubyHint?: string | null;
+  live?: boolean;
   streaming?: boolean;
   height?: number;
   frozen: boolean;
@@ -508,7 +550,8 @@ function CompactText({ className, lang, text, streaming = false, height, frozen,
 
   return (
     <p ref={ref} className={className} lang={lang} onMouseUp={onMouseUp} style={height === undefined ? undefined : { height }}>
-      {text}{streaming && <span className="streaming-ellipsis" aria-hidden="true">…</span>}
+      <RubyText surface="compact" text={text} language={rubyLanguage} languageHint={rubyHint} streaming={streaming || live} />
+      {streaming && <span className="streaming-ellipsis" aria-hidden="true">…</span>}
     </p>
   );
 }

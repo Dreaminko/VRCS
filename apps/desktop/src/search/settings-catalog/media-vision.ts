@@ -255,6 +255,15 @@ export const TRANSLATION_SETTINGS_TARGETS: SettingsSearchTarget[] = [
     keywordsKey: "globalSearch.settingsKeywords.trans-target-self",
     keywords: ["chatbox"],
   },
+  {
+    id: "trans-ruby",
+    category: "translation",
+    titleKey: "settings.ruby.title",
+    pathKeys: ["settings.categories.translation", "settings.ruby.title"],
+    detail: true,
+    keywordsKey: "globalSearch.settingsKeywords.trans-ruby",
+    keywords: ["ruby", "furigana", "romaji", "ふりがな", "振り仮名"],
+  },
 ];
 
 // VR Overlay
