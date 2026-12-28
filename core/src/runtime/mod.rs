@@ -1,12 +1,11 @@
-//! Shared runtime state and context projections below HTTP and MCP transport adapters.
+//! Shared runtime state below HTTP and MCP transport adapters.
 
 pub(crate) mod mcp;
 pub(crate) mod model_cache;
 
-use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use tokio::sync::{Mutex as AsyncMutex, Semaphore, broadcast, watch};
 
@@ -20,7 +19,7 @@ use crate::pipeline::TranscriptionPipeline;
 use crate::subtitle_output::SubtitleLifecyclePublisher;
 use crate::translation::{TranslationDispatcher, TranslationService};
 use crate::unitext::UniTextDispatcher;
-use crate::{asr, smart_turn, vad};
+use crate::{asr, vad};
 
 pub(crate) use mcp::{McpBoxFuture, McpReconfigureFn, McpRuntimeStatus, McpServerHandle};
 pub(crate) use model_cache::ModelCatalogCache;
@@ -58,53 +57,48 @@ pub(crate) struct ConfigRuntime {
     pub(crate) config_control: AsyncMutex<()>,
 }
 
-pub(crate) struct ConfigRuntimeInput {
-    pub(crate) config_path: PathBuf,
-    pub(crate) model_directory: PathBuf,
-    pub(crate) asr_model_dir_override: Option<PathBuf>,
-    pub(crate) config: AppConfig,
-}
-
 impl ConfigRuntime {
-    pub(crate) fn new(input: ConfigRuntimeInput) -> Self {
+    pub(crate) fn new(
+        config_path: PathBuf,
+        model_directory: PathBuf,
+        asr_model_dir_override: Option<PathBuf>,
+        config: AppConfig,
+    ) -> Self {
         let download_sources = Arc::new(crate::downloads::DownloadSources::new(
-            input.config.storage.model_download_source,
+            config.storage.model_download_source,
         ));
-        let ocr_directory = crate::ocr::model_directory(&input.model_directory);
-        let ruby_directory = crate::ruby::model_directory(&input.model_directory);
-        let qwen_runtime_dir = input.config_path.with_file_name("runtimes").join("qwen");
+        let ocr_directory = crate::ocr::model_directory(&model_directory);
+        let ruby_directory = crate::ruby::model_directory(&model_directory);
+        let qwen_runtime_dir = config_path.with_file_name("runtimes").join("qwen");
         let gpu_catalog = Arc::new(crate::gpu::GpuCatalog::new(
             qwen_runtime_dir,
-            input.config.local_inference.gpu_preference.clone(),
+            config.local_inference.gpu_preference.clone(),
         ));
         let ruby_service = crate::ruby::RubyService::new(
             ruby_directory,
             Arc::clone(&download_sources),
-            input.config.ruby.clone(),
+            config.ruby.clone(),
         );
-        let mut initial_snapshot = input.config.clone();
+        let mut initial_snapshot = config.clone();
         initial_snapshot.resolve_model_assignments();
         Self {
-            features_tx: watch::channel(input.config.features.clone()).0,
-            vision_config_tx: watch::channel(
-                crate::config::apply_feature_gates(&input.config).vision,
-            )
-            .0,
-            ruby_config_tx: watch::channel(input.config.ruby.clone()).0,
+            features_tx: watch::channel(config.features.clone()).0,
+            vision_config_tx: watch::channel(crate::config::apply_feature_gates(&config).vision).0,
+            ruby_config_tx: watch::channel(config.ruby.clone()).0,
             config_changed: watch::channel(0).0,
             question_microphone: Arc::new(AtomicBool::new(false)),
             local_ocr: Arc::new(
                 crate::ocr::LocalOcrRuntime::new(ocr_directory)
                     .with_download_sources(Arc::clone(&download_sources))
                     .with_gpu_catalog(Arc::clone(&gpu_catalog))
-                    .with_keep_loaded(input.config.ocr.keep_loaded),
+                    .with_keep_loaded(config.ocr.keep_loaded),
             ),
             ruby_service,
             gpu_catalog,
             download_sources,
-            config_path: input.config_path,
-            asr_model_dir_override: input.asr_model_dir_override,
-            config: Arc::new(RwLock::new(input.config)),
+            config_path,
+            asr_model_dir_override,
+            config: Arc::new(RwLock::new(config)),
             committed_snapshot: RwLock::new(CommittedConfigSnapshot {
                 config: Arc::new(initial_snapshot),
                 revision: 0,
@@ -175,68 +169,7 @@ pub(crate) struct CaptureRuntime {
     pub(crate) microphone_monitor: MicrophoneMonitor,
 }
 
-pub(crate) struct CaptureRuntimeInput {
-    pub(crate) qwen_runtime_dir: PathBuf,
-    pub(crate) gpu_catalog: Arc<crate::gpu::GpuCatalog>,
-    pub(crate) live_tx: broadcast::Sender<LiveTranscription>,
-    pub(crate) vad_runtime: vad::VadRuntimeState,
-    pub(crate) vad_preparer: vad::VadPreparer,
-    pub(crate) model_manager: Arc<asr::ModelManager>,
-    pub(crate) vad_model_path: PathBuf,
-    pub(crate) shutdown: watch::Receiver<bool>,
-    pub(crate) vrchat_log: crate::vrchat_log::VrchatLog,
-    pub(crate) room_context: crate::room_context::RoomContextStore,
-}
-
 impl CaptureRuntime {
-    pub(crate) fn new(input: CaptureRuntimeInput) -> Self {
-        let smart_turn_runtime = smart_turn::SmartTurnRuntime::new(
-            input
-                .vad_model_path
-                .with_file_name(smart_turn::MODEL_FILENAME),
-        )
-        .with_download_sources(Arc::clone(&input.model_manager.download_sources));
-
-        let (capture_requested_tx, _) = watch::channel(false);
-
-        Self {
-            live_tx: input.live_tx,
-            vad_runtime: input.vad_runtime.clone(),
-            vad_preparer: input.vad_preparer.clone(),
-            model_manager: input.model_manager,
-            qwen_runtime: Arc::new(
-                asr::QwenRuntime::new(input.qwen_runtime_dir).with_gpu_catalog(input.gpu_catalog),
-            ),
-            capture_control: AsyncMutex::new(()),
-            capture_requested: AtomicBool::new(false),
-            capture_requested_tx,
-            network_capture_requested: AtomicBool::new(false),
-            vrchat_log: input.vrchat_log,
-            room_context: input.room_context,
-            network_session: Default::default(),
-            chatbox_task: AsyncMutex::new(None),
-            speaker_pipeline: TranscriptionPipeline::new(
-                crate::audio::CaptureSource::Speaker,
-                "speaker",
-                input.vad_model_path.clone(),
-                input.vad_runtime.clone(),
-                input.vad_preparer.clone(),
-                smart_turn_runtime.clone(),
-                input.shutdown.clone(),
-            ),
-            microphone_pipeline: TranscriptionPipeline::new(
-                crate::audio::CaptureSource::Microphone,
-                "microphone",
-                input.vad_model_path,
-                input.vad_runtime,
-                input.vad_preparer,
-                smart_turn_runtime,
-                input.shutdown,
-            ),
-            microphone_monitor: MicrophoneMonitor::new(),
-        }
-    }
-
     pub(crate) fn set_capture_requested(&self, requested: bool) {
         self.capture_requested.store(requested, Ordering::SeqCst);
         let _ = self.capture_requested_tx.send(requested);
@@ -275,56 +208,7 @@ pub(crate) struct ContentServices {
     pub(crate) chatbox_preferences: RwLock<crate::chatbox::ChatboxPreferences>,
 }
 
-pub(crate) struct ContentServicesInput {
-    pub(crate) db: Arc<Mutex<Database>>,
-    pub(crate) db_read: Arc<Mutex<Database>>,
-    pub(crate) db_read_pool: Vec<Arc<Mutex<Database>>>,
-    pub(crate) conversation_catalog_tx: broadcast::Sender<CatalogBroadcast>,
-    pub(crate) subtitle_output: SubtitleLifecyclePublisher,
-    pub(crate) translation_service: Arc<TranslationService>,
-    pub(crate) learning_service: Arc<crate::learning::LearningService>,
-    pub(crate) translation_dispatcher: TranslationDispatcher,
-    pub(crate) glossary: Arc<crate::glossary::GlossaryStore>,
-    pub(crate) local_translation_models: Arc<crate::translation::LocalTranslationModels>,
-    pub(crate) plamo_runtime: Arc<crate::translation::PlamoRuntime>,
-    pub(crate) local_llama_models: Arc<crate::llm::local_models::CustomLocalModels>,
-    pub(crate) local_llama_runtime: Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
-    pub(crate) room_context: crate::room_context::RoomContextReader,
-}
-
 impl ContentServices {
-    pub(crate) fn new(input: ContentServicesInput) -> Self {
-        let db_read_pool = if input.db_read_pool.is_empty() {
-            vec![Arc::clone(&input.db_read)]
-        } else {
-            input.db_read_pool
-        };
-        Self {
-            conversation_title_slots: Arc::new(Semaphore::new(1)),
-            db: input.db,
-            db_read: input.db_read,
-            db_read_pool,
-            db_read_cursor: std::sync::atomic::AtomicUsize::new(0),
-            dictionary_lookup_cache: Mutex::new(std::collections::HashMap::new()),
-            conversation_catalog_tx: input.conversation_catalog_tx,
-            subtitle_output: input.subtitle_output,
-            translation_service: input.translation_service,
-            learning_service: input.learning_service,
-            translation_dispatcher: input.translation_dispatcher,
-            glossary: input.glossary,
-            local_translation_models: input.local_translation_models,
-            plamo_runtime: input.plamo_runtime,
-            local_llama_models: input.local_llama_models,
-            text_ai: crate::llm::TextAiService::with_local_llama(
-                crate::http_client(),
-                Arc::clone(&input.local_llama_runtime),
-            ),
-            local_llama_runtime: input.local_llama_runtime,
-            room_context: input.room_context,
-            chatbox_preferences: RwLock::new(crate::chatbox::ChatboxPreferences::default()),
-        }
-    }
-
     pub(crate) fn next_read_db(&self) -> Arc<Mutex<Database>> {
         let index = self.db_read_cursor.fetch_add(1, Ordering::Relaxed) % self.db_read_pool.len();
         Arc::clone(&self.db_read_pool[index])
@@ -356,65 +240,14 @@ pub(crate) struct IntegrationRuntime {
     pub(crate) mcp_status: RwLock<McpRuntimeStatus>,
     pub(crate) lan_server: AsyncMutex<Option<crate::lan_server::LanInferenceServer>>,
     pub(crate) lan_server_status: RwLock<crate::lan_server::LanServerRuntimeStatus>,
-    mcp_reconfigure: OnceLock<McpReconfigureFn>,
-    app_state: OnceLock<Weak<AppState>>,
+    pub(crate) mcp_reconfigure: OnceLock<McpReconfigureFn>,
     pub(crate) shutdown: watch::Receiver<bool>,
     pub(crate) vrchat_mute_sync: crate::vrchat_mute_sync::VrchatMuteSync,
     pub(crate) vrcx: crate::vrcx::VrcxIntegration,
     pub(crate) automation: Arc<crate::automation::AutomationRuntime>,
 }
 
-pub(crate) struct IntegrationRuntimeInput {
-    pub(crate) vr_overlay_config_tx: watch::Sender<(VrOverlayConfig, VrOcrConfig)>,
-    pub(crate) osc: OscChatboxDispatcher,
-    pub(crate) unitext: UniTextDispatcher,
-    pub(crate) session_token: String,
-    pub(crate) domain_events: crate::domain_events::DomainEventHub,
-    pub(crate) external_api_server: Option<crate::external_api::ExternalApiServer>,
-    pub(crate) external_api_status: crate::external_api::ExternalApiRuntimeStatus,
-    pub(crate) shutdown: watch::Receiver<bool>,
-    pub(crate) vrchat_mute_sync: crate::vrchat_mute_sync::VrchatMuteSync,
-    pub(crate) vrcx: crate::vrcx::VrcxIntegration,
-}
-
 impl IntegrationRuntime {
-    pub(crate) fn new(input: IntegrationRuntimeInput) -> Self {
-        Self {
-            vr_overlay_config_tx: input.vr_overlay_config_tx,
-            osc: input.osc,
-            osc_inbound_server: AsyncMutex::new(None),
-            osc_inbound_status: Arc::new(RwLock::new(
-                crate::osc::OscInboundRuntimeStatus::disabled(),
-            )),
-            unitext: input.unitext,
-            http: crate::anki::client(),
-            model_catalogs: ModelCatalogCache::default(),
-            bearer_token: format!("Bearer {}", input.session_token),
-            session_token: input.session_token,
-            domain_events: input.domain_events,
-            external_api_server: AsyncMutex::new(input.external_api_server),
-            external_api_status: RwLock::new(input.external_api_status),
-            mcp_server: AsyncMutex::new(None),
-            mcp_status: RwLock::new(McpRuntimeStatus::disabled()),
-            lan_server: AsyncMutex::new(None),
-            lan_server_status: RwLock::new(crate::lan_server::LanServerRuntimeStatus::disabled()),
-            mcp_reconfigure: OnceLock::new(),
-            app_state: OnceLock::new(),
-            shutdown: input.shutdown,
-            vrchat_mute_sync: input.vrchat_mute_sync,
-            vrcx: input.vrcx,
-            automation: Arc::new(crate::automation::AutomationRuntime::default()),
-        }
-    }
-
-    pub(crate) fn set_app_state(&self, state: &Arc<AppState>) {
-        let _ = self.app_state.set(Arc::downgrade(state));
-    }
-
-    pub(crate) fn app_state(&self) -> Option<Arc<AppState>> {
-        self.app_state.get().and_then(Weak::upgrade)
-    }
-
     pub(crate) fn set_mcp_reconfigure(&self, handler: McpReconfigureFn) {
         let _ = self.mcp_reconfigure.set(handler);
     }
@@ -456,50 +289,7 @@ impl AppState {
             integrations: Arc::new(integrations),
         }
     }
-}
 
-#[derive(Clone)]
-pub(crate) struct ContentState(pub(crate) Arc<ContentServices>);
-
-impl Deref for ContentState {
-    type Target = ContentServices;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct IntegrationState(pub(crate) Arc<IntegrationRuntime>);
-
-impl Deref for IntegrationState {
-    type Target = IntegrationRuntime;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct CaptureContext {
-    pub(crate) config: Arc<ConfigRuntime>,
-    pub(crate) capture: Arc<CaptureRuntime>,
-    pub(crate) content: Arc<ContentServices>,
-    pub(crate) integrations: Arc<IntegrationRuntime>,
-}
-
-impl CaptureContext {
-    pub(crate) fn from_app(state: &AppState) -> Self {
-        Self {
-            config: Arc::clone(&state.config),
-            capture: Arc::clone(&state.capture),
-            content: Arc::clone(&state.content),
-            integrations: Arc::clone(&state.integrations),
-        }
-    }
-}
-
-impl AppState {
     pub(crate) fn lan_server_deps(&self) -> crate::lan_server::LanServerDeps {
         crate::lan_server::LanServerDeps {
             config_path: self.config.config_path.clone(),
@@ -510,76 +300,6 @@ impl AppState {
             plamo_runtime: Arc::clone(&self.content.plamo_runtime),
             local_llama_runtime: Arc::clone(&self.content.local_llama_runtime),
             domain_events: self.integrations.domain_events.clone(),
-        }
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct SettingsContext(pub(crate) CaptureContext);
-
-impl SettingsContext {
-    pub(crate) fn from_app(state: &AppState) -> Self {
-        Self(CaptureContext::from_app(state))
-    }
-}
-
-impl Deref for SettingsContext {
-    type Target = CaptureContext;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct ServiceContext {
-    pub(crate) config: Arc<ConfigRuntime>,
-    pub(crate) content: Arc<ContentServices>,
-    pub(crate) integrations: Arc<IntegrationRuntime>,
-}
-
-impl ServiceContext {
-    pub(crate) fn from_app(state: &AppState) -> Self {
-        Self {
-            config: Arc::clone(&state.config),
-            content: Arc::clone(&state.content),
-            integrations: Arc::clone(&state.integrations),
-        }
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct ModelContext {
-    pub(crate) capture: Arc<CaptureRuntime>,
-}
-
-#[derive(Clone)]
-pub(crate) struct OutputContext {
-    pub(crate) content: Arc<ContentServices>,
-    pub(crate) integrations: Arc<IntegrationRuntime>,
-}
-
-#[derive(Clone)]
-pub(crate) struct RealtimeContext {
-    pub(crate) config: Arc<ConfigRuntime>,
-    pub(crate) capture: Arc<CaptureRuntime>,
-    pub(crate) content: Arc<ContentServices>,
-    pub(crate) integrations: Arc<IntegrationRuntime>,
-}
-
-#[derive(Clone)]
-pub(crate) struct HealthContext {
-    pub(crate) config: Arc<ConfigRuntime>,
-    pub(crate) capture: Arc<CaptureRuntime>,
-    pub(crate) integrations: Arc<IntegrationRuntime>,
-}
-
-impl HealthContext {
-    pub(crate) fn from_app(state: &AppState) -> Self {
-        Self {
-            config: Arc::clone(&state.config),
-            capture: Arc::clone(&state.capture),
-            integrations: Arc::clone(&state.integrations),
         }
     }
 }

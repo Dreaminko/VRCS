@@ -15,7 +15,7 @@ use crate::providers::{
     managed_llama_profile,
 };
 
-use super::{ApiResult, RealtimeContext, api_error};
+use super::{ApiResult, AppState, api_error};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,13 +32,13 @@ pub(super) struct GpuQuery {
 }
 
 pub(super) async fn gpus(
-    State(state): State<RealtimeContext>,
+    State(state): State<Arc<AppState>>,
     Query(query): Query<GpuQuery>,
 ) -> Json<crate::gpu::GpuInventory> {
     Json(state.config.gpu_catalog.inventory(query.refresh).await)
 }
 
-pub(super) async fn status(State(state): State<RealtimeContext>) -> ApiResult<Json<Value>> {
+pub(super) async fn status(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
     Ok(Json(state_value(&state).await?))
 }
 
@@ -76,7 +76,7 @@ pub(super) async fn inspect(Json(input): Json<InspectInput>) -> ApiResult<Json<V
 }
 
 pub(super) async fn import(
-    State(state): State<RealtimeContext>,
+    State(state): State<Arc<AppState>>,
     Json(input): Json<ImportLocalModelInput>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     require_supported()?;
@@ -99,7 +99,7 @@ pub(super) async fn import(
 }
 
 pub(super) async fn update(
-    State(state): State<RealtimeContext>,
+    State(state): State<Arc<AppState>>,
     AxumPath(id): AxumPath<String>,
     Json(patch): Json<UpdateLocalModelInput>,
 ) -> ApiResult<Json<Value>> {
@@ -128,7 +128,7 @@ pub(super) async fn update(
 }
 
 pub(super) async fn delete(
-    State(state): State<RealtimeContext>,
+    State(state): State<Arc<AppState>>,
     AxumPath(id): AxumPath<String>,
 ) -> ApiResult<Json<Value>> {
     state
@@ -155,7 +155,7 @@ pub(super) async fn delete(
 }
 
 pub(super) async fn load(
-    State(state): State<RealtimeContext>,
+    State(state): State<Arc<AppState>>,
     AxumPath(id): AxumPath<String>,
 ) -> ApiResult<Json<Value>> {
     require_supported()?;
@@ -168,7 +168,7 @@ pub(super) async fn load(
     Ok(Json(state_value(&state).await?))
 }
 
-pub(super) async fn unload(State(state): State<RealtimeContext>) -> ApiResult<Json<Value>> {
+pub(super) async fn unload(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
     state
         .content
         .local_llama_runtime
@@ -179,7 +179,7 @@ pub(super) async fn unload(State(state): State<RealtimeContext>) -> ApiResult<Js
 }
 
 pub(super) async fn test_model(
-    State(state): State<RealtimeContext>,
+    State(state): State<Arc<AppState>>,
     AxumPath(id): AxumPath<String>,
 ) -> ApiResult<Json<Value>> {
     require_supported()?;
@@ -276,7 +276,7 @@ pub(super) async fn test_model(
     })))
 }
 
-async fn state_value(state: &RealtimeContext) -> ApiResult<Value> {
+async fn state_value(state: &Arc<AppState>) -> ApiResult<Value> {
     let models_store = Arc::clone(&state.content.local_llama_models);
     let models = tokio::task::spawn_blocking(move || models_store.list())
         .await

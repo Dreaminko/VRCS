@@ -1,8 +1,8 @@
-use crate::runtime::ServiceContext;
+use crate::runtime::AppState;
 use crate::translation::TranslationError;
 
 pub(crate) async fn translate_chatbox_text(
-    state: &ServiceContext,
+    state: &AppState,
     text: &str,
     source_language: Option<&str>,
     target_language: Option<&str>,

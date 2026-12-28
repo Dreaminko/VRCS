@@ -8,9 +8,7 @@ use serde_json::{Value, json};
 use crate::asr;
 use crate::error::AppError;
 
-use super::{
-    ApiResult, ModelContext, SettingsContext, api_domain_error_with_params, api_error_with_params,
-};
+use super::{ApiResult, AppState, api_domain_error_with_params, api_error_with_params};
 
 fn ensure_package(id: &str) -> ApiResult<()> {
     if asr::is_supported_qwen_package(id) {
@@ -35,7 +33,7 @@ fn require_managed_inference() -> ApiResult<()> {
     }
 }
 
-pub(super) async fn runtime_status(State(state): State<ModelContext>) -> Json<Value> {
+pub(super) async fn runtime_status(State(state): State<Arc<AppState>>) -> Json<Value> {
     let available = state
         .capture
         .qwen_runtime
@@ -57,7 +55,7 @@ pub(super) async fn runtime_status(State(state): State<ModelContext>) -> Json<Va
 }
 
 pub(super) async fn download_runtime(
-    State(state): State<ModelContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     require_managed_inference()?;
     state
@@ -74,7 +72,7 @@ pub(super) async fn download_runtime(
     Ok((StatusCode::ACCEPTED, Json(json!({ "started": true }))))
 }
 
-pub(super) async fn cancel_runtime(State(state): State<ModelContext>) -> Json<Value> {
+pub(super) async fn cancel_runtime(State(state): State<Arc<AppState>>) -> Json<Value> {
     state
         .capture
         .model_manager
@@ -83,7 +81,7 @@ pub(super) async fn cancel_runtime(State(state): State<ModelContext>) -> Json<Va
     Json(json!({ "cancelled": true }))
 }
 
-pub(super) async fn list(State(state): State<ModelContext>) -> ApiResult<Json<Value>> {
+pub(super) async fn list(State(state): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
     let manager = Arc::clone(&state.capture.model_manager);
     let records = tokio::task::spawn_blocking(move || manager.list_qwen())
         .await
@@ -107,7 +105,7 @@ pub(super) async fn list(State(state): State<ModelContext>) -> ApiResult<Json<Va
 }
 
 pub(super) async fn download(
-    State(state): State<ModelContext>,
+    State(state): State<Arc<AppState>>,
     Path(package): Path<String>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     require_managed_inference()?;
@@ -138,7 +136,7 @@ pub(super) async fn download(
 }
 
 pub(super) async fn cancel(
-    State(state): State<ModelContext>,
+    State(state): State<Arc<AppState>>,
     Path(package): Path<String>,
 ) -> ApiResult<Json<Value>> {
     ensure_package(&package)?;
@@ -159,7 +157,7 @@ pub(super) async fn cancel(
 }
 
 pub(super) async fn verify(
-    State(state): State<ModelContext>,
+    State(state): State<Arc<AppState>>,
     Path(package): Path<String>,
 ) -> ApiResult<Json<Value>> {
     ensure_package(&package)?;
@@ -186,7 +184,7 @@ pub(super) async fn verify(
 }
 
 pub(super) async fn delete(
-    State(state): State<SettingsContext>,
+    State(state): State<Arc<AppState>>,
     Path(package): Path<String>,
 ) -> ApiResult<Json<Value>> {
     ensure_package(&package)?;
@@ -243,7 +241,7 @@ pub(super) async fn delete(
 }
 
 async fn fallback_after_delete(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     mut candidate: crate::config::AppConfig,
     removed: &str,
 ) -> ApiResult<crate::config::AppConfig> {

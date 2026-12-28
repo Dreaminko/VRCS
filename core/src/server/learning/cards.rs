@@ -12,7 +12,7 @@ use crate::learning::{
     FillBlankPrepareRequest, generate_draft_for_request,
 };
 
-use super::super::{ApiResult, ServiceContext, api_error, api_error_with_params, db_call};
+use super::super::{ApiResult, AppState, api_error, api_error_with_params, db_call};
 use super::analysis::learning_ai_config;
 use super::helpers::{
     learning_db_call, learning_db_error, learning_not_found, learning_service_error,
@@ -20,7 +20,7 @@ use super::helpers::{
 };
 
 pub(in crate::server) async fn learning_item_draft(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     Json(request): Json<CreateLearningDraftRequest>,
 ) -> ApiResult<Json<Value>> {
@@ -36,7 +36,7 @@ pub(in crate::server) async fn learning_item_draft(
 }
 
 pub(in crate::server) async fn learning_item_fill_blank_prepare(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     Json(mut request): Json<FillBlankPrepareRequest>,
 ) -> ApiResult<Json<Value>> {
@@ -58,7 +58,7 @@ pub(in crate::server) async fn learning_item_fill_blank_prepare(
 }
 
 pub(in crate::server) async fn learning_item_fill_blank_generate(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     Json(mut request): Json<FillBlankGenerateRequest>,
 ) -> ApiResult<Json<Value>> {
@@ -84,7 +84,7 @@ pub(in crate::server) async fn learning_item_fill_blank_generate(
 }
 
 pub(in crate::server) async fn learning_item_export(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     body: Bytes,
 ) -> ApiResult<Json<Value>> {
@@ -227,7 +227,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let state = ServiceContext::from_app(&handle.state);
+        let state = Arc::clone(&handle.state);
         {
             let mut config = state.config.config.write().unwrap();
             config.anki.enabled = true;
@@ -357,7 +357,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let state = ServiceContext::from_app(&handle.state);
+        let state = Arc::clone(&handle.state);
         {
             let mut config = state.config.config.write().unwrap();
             config.asr.api_profiles.push(crate::config::ApiProfile {

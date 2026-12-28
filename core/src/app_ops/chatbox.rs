@@ -11,7 +11,7 @@ use crate::conversation_catalog::{publish_conversation_delta, publish_latest_cat
 use crate::db::db_call;
 use crate::models::{Subtitle, SubtitleTranslation, now_iso8601};
 use crate::osc::ManualSendError;
-use crate::runtime::{OutputContext, ServiceContext};
+use crate::runtime::AppState;
 
 use super::{AppOpError, AppOpErrorKind, AppOpResult};
 
@@ -30,9 +30,9 @@ pub(crate) fn resolve_outputs(
     }
 }
 
-pub(crate) fn osc_inbound_callback(state: ServiceContext) -> crate::osc::InboundChatboxCallback {
+pub(crate) fn osc_inbound_callback(state: Arc<AppState>) -> crate::osc::InboundChatboxCallback {
     Arc::new(move |text| {
-        let state = state.clone();
+        let state = Arc::clone(&state);
         Box::pin(async move { process_osc_inbound_chatbox(&state, text).await })
     })
 }
@@ -68,7 +68,7 @@ impl Drop for TypingIndicatorGuard {
 }
 
 pub(crate) async fn process_osc_inbound_chatbox(
-    state: &ServiceContext,
+    state: &AppState,
     text: String,
 ) -> Result<(), String> {
     let text = compact_text(&text);
@@ -173,11 +173,7 @@ pub(crate) async fn process_osc_inbound_chatbox(
             .flatten(),
         overflow_policy: osc_config.overflow_policy,
     };
-    let output_ctx = OutputContext {
-        content: Arc::clone(&state.content),
-        integrations: Arc::clone(&state.integrations),
-    };
-    let (result, osc_sent) = send_input_with_outcome(&output_ctx, input, "osc_inbound").await;
+    let (result, osc_sent) = send_input_with_outcome(state, input, "osc_inbound").await;
     if let Some(guard) = typing_guard.as_mut() {
         if osc_sent {
             guard.disarm();
@@ -189,7 +185,7 @@ pub(crate) async fn process_osc_inbound_chatbox(
 }
 
 pub(crate) async fn send_input(
-    state: &OutputContext,
+    state: &AppState,
     input: ChatboxComposeInput,
     source: &str,
 ) -> AppOpResult<Value> {
@@ -197,7 +193,7 @@ pub(crate) async fn send_input(
 }
 
 async fn send_input_with_outcome(
-    state: &OutputContext,
+    state: &AppState,
     input: ChatboxComposeInput,
     source: &str,
 ) -> (AppOpResult<Value>, bool) {
@@ -334,7 +330,7 @@ async fn send_input_with_outcome(
 }
 
 async fn record_delivery(
-    state: &OutputContext,
+    state: &AppState,
     message: NewChatboxMessage,
 ) -> crate::error::AppResult<ChatboxMessage> {
     let context_scope_id = state.content.room_context.snapshot().scope_id;
@@ -345,7 +341,7 @@ async fn record_delivery(
 }
 
 async fn finish_delivery(
-    state: &OutputContext,
+    state: &AppState,
     saved: crate::error::AppResult<ChatboxMessage>,
     message_id: &str,
     translation_origin: Option<ChatboxTranslationOrigin>,
@@ -364,7 +360,7 @@ async fn finish_delivery(
 }
 
 async fn record_conversation_message(
-    state: &OutputContext,
+    state: &AppState,
     message: &ChatboxMessage,
     translation_origin: Option<&ChatboxTranslationOrigin>,
 ) -> crate::error::AppResult<Subtitle> {

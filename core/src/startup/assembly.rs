@@ -1,18 +1,21 @@
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{Mutex as AsyncMutex, Semaphore, broadcast, watch};
 use tokio::task::JoinHandle;
 
 use crate::db::Database;
+use crate::microphone_monitor::MicrophoneMonitor;
+use crate::pipeline::TranscriptionPipeline;
 use crate::runtime::{
-    AppState, CaptureRuntime, CaptureRuntimeInput, ConfigRuntime, ConfigRuntimeInput,
-    ContentServices, ContentServicesInput, IntegrationRuntime, IntegrationRuntimeInput,
-    McpRuntimeStatus, McpServerHandle,
+    AppState, CaptureRuntime, ConfigRuntime, ContentServices, IntegrationRuntime, McpRuntimeStatus,
+    McpServerHandle, ModelCatalogCache,
 };
 use crate::{
-    asr, credentials, domain_events, external_api, glossary, learning, osc, subtitle_output,
-    translation, unitext, vad, vrchat_mute_sync, vrcx,
+    asr, credentials, domain_events, external_api, glossary, learning, osc, smart_turn,
+    subtitle_output, translation, unitext, vad, vrchat_mute_sync, vrcx,
 };
 
 use super::plan::StartupPlan;
@@ -63,12 +66,12 @@ impl RuntimeAssembly {
                 "Legacy OCR model directory could not be moved into shared model storage"
             );
         }
-        let config_runtime = ConfigRuntime::new(ConfigRuntimeInput {
-            config_path: plan.config_path.clone(),
-            model_directory: plan.asr_model_dir.clone(),
-            asr_model_dir_override: plan.asr_model_dir_override.clone(),
-            config: plan.config.clone(),
-        });
+        let config_runtime = ConfigRuntime::new(
+            plan.config_path.clone(),
+            plan.asr_model_dir.clone(),
+            plan.asr_model_dir_override.clone(),
+            plan.config.clone(),
+        );
         let vad_preparer = vad::VadPreparer::new(
             plan.vad_model_path.clone(),
             plan.managed_vad_model,
@@ -207,25 +210,58 @@ impl RuntimeAssembly {
         let (vr_overlay_config_tx, _) =
             watch::channel((effective.vr_overlay.clone(), effective.ocr.clone()));
 
-        let capture_runtime = CaptureRuntime::new(CaptureRuntimeInput {
-            qwen_runtime_dir,
-            gpu_catalog,
+        let smart_turn_runtime = smart_turn::SmartTurnRuntime::new(
+            plan.vad_model_path
+                .with_file_name(smart_turn::MODEL_FILENAME),
+        )
+        .with_download_sources(Arc::clone(&model_manager.download_sources));
+        let (capture_requested_tx, _) = watch::channel(false);
+        let capture_runtime = CaptureRuntime {
             live_tx,
             vad_runtime: vad_runtime.clone(),
-            vad_preparer,
+            vad_preparer: vad_preparer.clone(),
             model_manager: Arc::clone(&model_manager),
-            vad_model_path: plan.vad_model_path,
-            shutdown: shutdown_rx.clone(),
+            qwen_runtime: Arc::new(
+                asr::QwenRuntime::new(qwen_runtime_dir).with_gpu_catalog(gpu_catalog),
+            ),
+            capture_control: AsyncMutex::new(()),
+            capture_requested: AtomicBool::new(false),
+            capture_requested_tx,
+            network_capture_requested: AtomicBool::new(false),
             vrchat_log,
             room_context: room_context.clone(),
-        });
+            network_session: Default::default(),
+            chatbox_task: AsyncMutex::new(None),
+            speaker_pipeline: TranscriptionPipeline::new(
+                crate::audio::CaptureSource::Speaker,
+                "speaker",
+                plan.vad_model_path.clone(),
+                vad_runtime.clone(),
+                vad_preparer.clone(),
+                smart_turn_runtime.clone(),
+                shutdown_rx.clone(),
+            ),
+            microphone_pipeline: TranscriptionPipeline::new(
+                crate::audio::CaptureSource::Microphone,
+                "microphone",
+                plan.vad_model_path,
+                vad_runtime.clone(),
+                vad_preparer,
+                smart_turn_runtime,
+                shutdown_rx.clone(),
+            ),
+            microphone_monitor: MicrophoneMonitor::new(),
+        };
         capture_runtime
             .qwen_runtime
             .set_keep_loaded(effective.asr.managed_qwen.keep_loaded);
-        let content_services = ContentServices::new(ContentServicesInput {
+        let content_services = ContentServices {
+            conversation_title_slots: Arc::new(Semaphore::new(1)),
             db,
             db_read,
             db_read_pool,
+            db_read_cursor: AtomicUsize::new(0),
+            dictionary_lookup_cache: Mutex::new(HashMap::new()),
             conversation_catalog_tx,
             subtitle_output,
             translation_service,
@@ -235,28 +271,45 @@ impl RuntimeAssembly {
             local_translation_models,
             plamo_runtime,
             local_llama_models,
+            text_ai: crate::llm::TextAiService::with_local_llama(
+                crate::http_client(),
+                Arc::clone(&local_llama_runtime),
+            ),
             local_llama_runtime,
             room_context: room_context.reader(),
-        });
-        let integration_runtime = IntegrationRuntime::new(IntegrationRuntimeInput {
+            chatbox_preferences: RwLock::new(crate::chatbox::ChatboxPreferences::default()),
+        };
+        let integration_runtime = IntegrationRuntime {
             vr_overlay_config_tx,
             osc,
+            osc_inbound_server: AsyncMutex::new(None),
+            osc_inbound_status: Arc::new(RwLock::new(
+                crate::osc::OscInboundRuntimeStatus::disabled(),
+            )),
             unitext,
+            http: crate::anki::client(),
+            model_catalogs: ModelCatalogCache::default(),
+            bearer_token: format!("Bearer {}", plan.session_token),
             session_token: plan.session_token.clone(),
             domain_events,
-            external_api_server,
-            external_api_status,
+            external_api_server: AsyncMutex::new(external_api_server),
+            external_api_status: RwLock::new(external_api_status),
+            mcp_server: AsyncMutex::new(None),
+            mcp_status: RwLock::new(McpRuntimeStatus::disabled()),
+            lan_server: AsyncMutex::new(None),
+            lan_server_status: RwLock::new(crate::lan_server::LanServerRuntimeStatus::disabled()),
+            mcp_reconfigure: OnceLock::new(),
             shutdown: shutdown_rx.clone(),
             vrchat_mute_sync,
             vrcx,
-        });
+            automation: Arc::new(crate::automation::AutomationRuntime::default()),
+        };
         let state = Arc::new(AppState::new(
             config_runtime,
             capture_runtime,
             content_services,
             integration_runtime,
         ));
-        state.integrations.set_app_state(&state);
         state
             .integrations
             .set_mcp_reconfigure(Arc::new(crate::mcp::reconfigure_handle));
@@ -451,16 +504,14 @@ async fn start_lan_server(
 }
 
 async fn start_osc_inbound(
-    state: &AppState,
+    state: &Arc<AppState>,
     config: &crate::config::OscConfig,
     shutdown: watch::Receiver<bool>,
 ) {
     if !config.inbound.enabled {
         return;
     }
-    let callback = crate::app_ops::chatbox::osc_inbound_callback(
-        crate::runtime::ServiceContext::from_app(state),
-    );
+    let callback = crate::app_ops::chatbox::osc_inbound_callback(Arc::clone(state));
     let status = Arc::clone(&state.integrations.osc_inbound_status);
     match osc::OscInboundServer::start(config, callback, Arc::clone(&status), shutdown).await {
         Ok(Some(server)) => {

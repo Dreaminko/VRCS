@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 use crate::error::AppError;
 use crate::learning::{LearningError, LearningItem, LearningStatus};
 
-use super::super::{ApiResult, ServiceContext, api_error, api_error_with_params, db_call};
+use super::super::{ApiResult, AppState, api_error, api_error_with_params, db_call};
 
 async fn learning_db_call_on<T, F>(
-    state: &ServiceContext,
+    state: &Arc<AppState>,
     db: Arc<std::sync::Mutex<crate::db::Database>>,
     operation: F,
 ) -> crate::error::AppResult<T>
@@ -29,7 +29,7 @@ where
 }
 
 pub(super) async fn learning_db_call<T, F>(
-    state: &ServiceContext,
+    state: &Arc<AppState>,
     operation: F,
 ) -> crate::error::AppResult<T>
 where
@@ -40,7 +40,7 @@ where
 }
 
 pub(super) async fn learning_db_read_call<T, F>(
-    state: &ServiceContext,
+    state: &Arc<AppState>,
     operation: F,
 ) -> crate::error::AppResult<T>
 where
@@ -50,14 +50,14 @@ where
     learning_db_call_on(state, state.content.next_read_db(), operation).await
 }
 
-pub(super) async fn load_item(state: &ServiceContext, id: i64) -> ApiResult<LearningItem> {
+pub(super) async fn load_item(state: &Arc<AppState>, id: i64) -> ApiResult<LearningItem> {
     learning_db_read_call(state, move |db| db.learning_item(id))
         .await
         .map_err(learning_db_error)?
         .ok_or_else(|| learning_not_found(id))
 }
 
-pub(super) async fn load_editable_item(state: &ServiceContext, id: i64) -> ApiResult<LearningItem> {
+pub(super) async fn load_editable_item(state: &Arc<AppState>, id: i64) -> ApiResult<LearningItem> {
     let item = load_item(state, id).await?;
     if item.status == LearningStatus::Archived {
         return Err(api_error_with_params(
@@ -155,7 +155,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let state = ServiceContext::from_app(&handle.state);
+        let state = Arc::clone(&handle.state);
         let db = state.content.db.clone();
         let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel();

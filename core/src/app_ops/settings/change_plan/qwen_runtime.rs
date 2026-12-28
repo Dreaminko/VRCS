@@ -1,6 +1,6 @@
 use crate::app_ops::capture::{CaptureReloadPlan, has_audio_sources};
 use crate::config::{AppConfig, QWEN_MANAGED_BACKEND};
-use crate::runtime::SettingsContext;
+use crate::runtime::AppState;
 
 pub(super) struct QwenRuntimeChange {
     preload: bool,
@@ -35,7 +35,7 @@ impl QwenRuntimeChange {
 
     pub(super) async fn prepare(
         &self,
-        state: &SettingsContext,
+        state: &AppState,
         candidate: &AppConfig,
     ) -> Result<(), String> {
         state
@@ -56,7 +56,7 @@ impl QwenRuntimeChange {
         Ok(())
     }
 
-    pub(super) async fn rollback(&self, state: &SettingsContext) -> Result<(), String> {
+    pub(super) async fn rollback(&self, state: &AppState) -> Result<(), String> {
         state
             .config
             .gpu_catalog

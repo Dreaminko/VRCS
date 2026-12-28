@@ -6,7 +6,7 @@ use crate::llm::structured::{
     strip_think_tags,
 };
 use crate::llm::{TextAiError, TextAiRequest, TextAiResolveOptions};
-use crate::runtime::CaptureContext;
+use crate::runtime::AppState;
 
 use super::catalog::{build_automation_catalog, normalize_automation_input};
 use super::engine::live_context;
@@ -145,7 +145,7 @@ fn parse_ai_output(raw: &str) -> ParsedAiOutput {
 }
 
 pub(crate) async fn chat(
-    state: &CaptureContext,
+    state: &AppState,
     req: AutomationAiChatRequest,
 ) -> Result<AutomationAiChatResponse, TextAiError> {
     if !req.messages.iter().any(|m| !m.content.trim().is_empty()) {

@@ -8,7 +8,7 @@ use crate::audio;
 use crate::config::{AppConfig, GlossarySource, QWEN_MANAGED_BACKEND};
 use crate::models::SettingsUpdate;
 use crate::providers;
-use crate::runtime::{AppState, SettingsContext, revision_token_for};
+use crate::runtime::{AppState, revision_token_for};
 
 const MAX_DIFF_ITEMS: usize = 200;
 
@@ -311,12 +311,11 @@ pub(crate) fn update_settings_with_patch<'a>(
         });
         let candidate = build_candidate_config(&current, &patch)?;
 
-        let ctx = SettingsContext::from_app(state);
         let current_sanitized = sanitize_config_json(&current);
 
         if dry_run {
             let rev = Box::pin(dry_run_candidate_update(
-                &ctx,
+                state,
                 *candidate.clone(),
                 expected_revision,
             ))
@@ -336,7 +335,7 @@ pub(crate) fn update_settings_with_patch<'a>(
         }
 
         let (rev, committed) = Box::pin(apply_validated_candidate_update(
-            &ctx,
+            state,
             *candidate,
             expected_revision,
         ))

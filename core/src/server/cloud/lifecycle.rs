@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::http::StatusCode;
 use serde_json::Value;
@@ -5,10 +7,10 @@ use serde_json::Value;
 use crate::config::{ApiProfile, AppConfig};
 use crate::credentials;
 
-use super::super::{ApiResult, SettingsContext, api_error, capture, settings};
+use super::super::{ApiResult, AppState, api_error, capture, settings};
 
 pub(super) async fn commit_profile_config(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     mut candidate: AppConfig,
 ) -> ApiResult<()> {
     candidate.resolve_model_assignments();
@@ -19,7 +21,7 @@ pub(super) async fn commit_profile_config(
     Ok(())
 }
 
-pub(super) fn bump_config_revision(state: &SettingsContext) {
+pub(super) fn bump_config_revision(state: &Arc<AppState>) {
     state.config.bump_committed_revision();
     state
         .config
@@ -28,7 +30,7 @@ pub(super) fn bump_config_revision(state: &SettingsContext) {
 }
 
 pub(super) async fn reload_after_credential_change(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     config: &AppConfig,
     profile: &ApiProfile,
     previous: Option<String>,
@@ -83,7 +85,7 @@ pub(super) async fn reload_after_credential_change(
     Ok(())
 }
 
-fn notify_vision_if_matching(state: &SettingsContext, config: &AppConfig, profile_id: &str) {
+fn notify_vision_if_matching(state: &Arc<AppState>, config: &AppConfig, profile_id: &str) {
     let mut resolved = config.clone();
     resolved.resolve_model_assignments();
     if resolved.vision.profile_id.as_deref() == Some(profile_id) {

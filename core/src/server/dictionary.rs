@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use super::{ApiResult, ContentState, api_error, api_error_with_params, dictionary_import_error};
+use super::{ApiResult, AppState, api_error, api_error_with_params, dictionary_import_error};
 use crate::db::Database;
 use crate::error::AppError;
 
@@ -82,7 +82,7 @@ fn remove_import(import_id: &str) {
 }
 
 pub(super) async fn subtitle_history(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> ApiResult<Json<Vec<crate::models::Subtitle>>> {
     let limit = match params.get("limit") {
@@ -115,6 +115,7 @@ pub(super) async fn subtitle_history(
         ),
     };
     let subtitles = state
+        .content
         .db_read_call(move |db| match before_id {
             Some(before_id) => db.subtitle_history_before(limit, before_id),
             None => db.subtitle_history(limit),
@@ -131,7 +132,7 @@ pub(super) async fn subtitle_history(
 }
 
 pub(super) async fn dictionary_lookup(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> ApiResult<Json<Vec<crate::models::DictionaryEntry>>> {
     let query = params
@@ -147,6 +148,7 @@ pub(super) async fn dictionary_lookup(
     let cache_key = (query.trim().to_owned(), 10u32);
     if !cache_key.0.is_empty()
         && let Some(cached) = state
+            .content
             .dictionary_lookup_cache
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -157,6 +159,7 @@ pub(super) async fn dictionary_lookup(
     }
     let query_clone = query.clone();
     let entries = state
+        .content
         .db_read_call(move |db| db.lookup(&query_clone, 10))
         .await
         .map_err(|error| {
@@ -168,6 +171,7 @@ pub(super) async fn dictionary_lookup(
         })?;
     if !cache_key.0.is_empty() {
         let mut cache = state
+            .content
             .dictionary_lookup_cache
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -180,9 +184,10 @@ pub(super) async fn dictionary_lookup(
 }
 
 pub(super) async fn dictionary_list(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<Vec<crate::models::DictionarySource>>> {
     let sources = state
+        .content
         .db_read_call(|db| db.dictionary_sources())
         .await
         .map_err(|error| {
@@ -196,8 +201,7 @@ pub(super) async fn dictionary_list(
 }
 
 pub(super) async fn dictionary_import(
-    State(state): State<ContentState>,
-    State(context): State<super::CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Extension(import_permit): Extension<Arc<OwnedSemaphorePermit>>,
     headers: HeaderMap,
     body: axum::body::Bytes,
@@ -233,9 +237,9 @@ pub(super) async fn dictionary_import(
             ));
         }
     };
-    let features = context.config.features_tx.subscribe();
+    let features = state.config.features_tx.subscribe();
     let worker_progress = progress.clone();
-    let db = Arc::clone(&state.db);
+    let db = Arc::clone(&state.content.db);
     let result = tokio::task::spawn_blocking(move || {
         let _import_permit = import_permit;
         crate::yomitan::import_yomitan_with_progress(
@@ -261,6 +265,7 @@ pub(super) async fn dictionary_import(
     match result {
         Ok(imported) => {
             state
+                .content
                 .dictionary_lookup_cache
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -275,7 +280,7 @@ pub(super) async fn dictionary_import(
                 remove_import(&import_id);
             }
             super::feature_gate::require_feature(
-                &context.config.config.read().expect("config lock"),
+                &state.config.config.read().expect("config lock"),
                 crate::config::FeatureKey::Learning,
             )?;
             Err(dictionary_import_error(error))
@@ -304,10 +309,10 @@ pub(super) async fn dictionary_import_progress(
 }
 
 pub(super) async fn dictionary_delete(
-    State(state): State<ContentState>,
+    State(state): State<Arc<AppState>>,
     axum::extract::Path(source_id): axum::extract::Path<i64>,
 ) -> ApiResult<Json<Value>> {
-    let db = Arc::clone(&state.db);
+    let db = Arc::clone(&state.content.db);
     let hidden = tokio::task::spawn_blocking(move || -> crate::error::AppResult<bool> {
         let hidden = {
             let guard = db
@@ -347,6 +352,7 @@ pub(super) async fn dictionary_delete(
         ));
     }
     state
+        .content
         .dictionary_lookup_cache
         .lock()
         .unwrap_or_else(|e| e.into_inner())

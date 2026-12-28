@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -9,14 +11,14 @@ use crate::learning::{
     resolve_ready_learning_translation_target,
 };
 
-use super::super::{ApiResult, ServiceContext, api_error};
+use super::super::{ApiResult, AppState, api_error};
 use super::helpers::{
     learning_db_call, learning_db_error, learning_not_found, learning_service_error,
     learning_validation_error, load_editable_item, validate_id,
 };
 
 pub(in crate::server) async fn learning_item_analyze(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     Json(mut request): Json<AnalyzeLearningItemRequest>,
 ) -> ApiResult<Json<Value>> {
@@ -50,7 +52,7 @@ pub(in crate::server) struct TranslateLearningItemRequest {
 }
 
 pub(in crate::server) async fn learning_item_translate(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
     Json(request): Json<TranslateLearningItemRequest>,
 ) -> ApiResult<Json<Value>> {
@@ -128,7 +130,7 @@ pub(in crate::server) async fn learning_item_translate(
 }
 
 pub(in crate::server) async fn selection_query(
-    State(state): State<ServiceContext>,
+    State(state): State<Arc<AppState>>,
     Json(mut request): Json<SelectionQueryRequest>,
 ) -> ApiResult<Json<Value>> {
     let (profiles, learning) = learning_ai_config(&state)?;
@@ -158,7 +160,7 @@ fn apply_learning_timeout_floor(
 }
 
 pub(super) fn learning_ai_config(
-    state: &ServiceContext,
+    state: &Arc<AppState>,
 ) -> ApiResult<(
     Vec<crate::config::ApiProfile>,
     crate::config::LearningAiConfig,
@@ -209,7 +211,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let state = ServiceContext::from_app(&handle.state);
+        let state = Arc::clone(&handle.state);
         {
             let mut config = state.config.config.write().unwrap();
             config.asr.api_profiles.push(crate::config::ApiProfile {
@@ -323,7 +325,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let state = ServiceContext::from_app(&handle.state);
+        let state = Arc::clone(&handle.state);
         {
             let mut config = state.config.config.write().unwrap();
             config.asr.api_profiles.push(crate::config::ApiProfile {

@@ -10,7 +10,7 @@ use crate::player_audio::{AudioEvent, session::NetworkConsumers};
 
 use super::super::{AppOpError, AppOpResult};
 use super::plan::{CaptureReloadPlan, active_asr_profile, effective_asr_config, has_audio_sources};
-use crate::runtime::CaptureContext;
+use crate::runtime::AppState;
 
 pub(crate) struct CaptureStartOutcome {
     pub(crate) device: Option<AudioDevice>,
@@ -66,7 +66,7 @@ pub(crate) fn validate_capture_sources(config: &AppConfig) -> AppOpResult<bool> 
 }
 
 pub(crate) async fn validate_capture_config(
-    state: &CaptureContext,
+    state: &AppState,
     config: &AppConfig,
 ) -> AppOpResult<()> {
     validate_platform_capture(config)?;
@@ -127,7 +127,7 @@ pub(crate) async fn validate_capture_config(
     Ok(())
 }
 
-fn asr_context_source(state: &CaptureContext) -> crate::asr::AsrContextSource {
+fn asr_context_source(state: &AppState) -> crate::asr::AsrContextSource {
     crate::asr::AsrContextSource::new(
         Arc::clone(&state.config.config),
         state.capture.room_context.reader(),
@@ -136,7 +136,7 @@ fn asr_context_source(state: &CaptureContext) -> crate::asr::AsrContextSource {
     )
 }
 
-fn pipeline_dependencies(state: &CaptureContext) -> PipelineDependencies {
+fn pipeline_dependencies(state: &AppState) -> PipelineDependencies {
     PipelineDependencies::new(
         Arc::clone(&state.content.db),
         state.capture.live_tx.clone(),
@@ -157,7 +157,7 @@ fn pipeline_dependencies(state: &CaptureContext) -> PipelineDependencies {
 }
 
 async fn start_speaker_pipeline(
-    state: &CaptureContext,
+    state: &AppState,
     config: &AppConfig,
     voice: Option<mpsc::Receiver<AudioEvent>>,
 ) -> AppOpResult<Option<AudioDevice>> {
@@ -227,7 +227,7 @@ async fn start_speaker_pipeline(
 }
 
 async fn start_microphone_pipeline(
-    state: &CaptureContext,
+    state: &AppState,
     config: &AppConfig,
 ) -> AppOpResult<Option<AudioDevice>> {
     if config.audio.microphone.mode == "disabled"
@@ -262,7 +262,7 @@ async fn start_microphone_pipeline(
 }
 
 async fn start_planned_pipelines(
-    state: &CaptureContext,
+    state: &AppState,
     config: &AppConfig,
     mut plan: CaptureReloadPlan,
 ) -> AppOpResult<(Option<AudioDevice>, Option<AudioDevice>)> {
@@ -394,7 +394,7 @@ pub(crate) fn isolate_audio_failure<T>(
 }
 
 pub(crate) async fn reconcile_network(
-    state: &CaptureContext,
+    state: &AppState,
     config: &AppConfig,
 ) -> AppOpResult<Option<mpsc::Receiver<AudioEvent>>> {
     let keep_alive = state
@@ -410,7 +410,7 @@ pub(crate) async fn reconcile_network(
 }
 
 pub(crate) async fn reconcile_network_with(
-    state: &CaptureContext,
+    state: &AppState,
     config: &AppConfig,
     keep_alive: bool,
     consumers: NetworkConsumers,
@@ -451,7 +451,7 @@ pub(crate) async fn reconcile_network_with(
     Ok(subscriptions.voice)
 }
 
-pub(crate) async fn stop_pipelines(state: &CaptureContext, plan: CaptureReloadPlan) {
+pub(crate) async fn stop_pipelines(state: &AppState, plan: CaptureReloadPlan) {
     if plan.network_restart {
         state.capture.network_session.stop().await;
     } else {
@@ -483,7 +483,7 @@ pub(crate) async fn stop_pipelines(state: &CaptureContext, plan: CaptureReloadPl
 }
 
 pub(crate) async fn start_pipelines(
-    state: &CaptureContext,
+    state: &AppState,
     config: &AppConfig,
     plan: CaptureReloadPlan,
 ) -> AppOpResult<()> {
@@ -495,7 +495,7 @@ pub(crate) async fn start_pipelines(
         .map(|_| ())
 }
 
-pub(crate) async fn start_microphone_test(state: &CaptureContext) -> AppOpResult<AudioDevice> {
+pub(crate) async fn start_microphone_test(state: &AppState) -> AppOpResult<AudioDevice> {
     crate::platform_capabilities::require_audio().map_err(platform_capture_error)?;
     let _control = state.capture.capture_control.lock().await;
     if state.capture.capture_requested.load(Ordering::SeqCst)
@@ -531,12 +531,12 @@ pub(crate) async fn start_microphone_test(state: &CaptureContext) -> AppOpResult
         .map_err(|error| AppOpError::unavailable(error.code(), error.to_string()))
 }
 
-pub(crate) async fn stop_microphone_test(state: &CaptureContext) {
+pub(crate) async fn stop_microphone_test(state: &AppState) {
     let _control = state.capture.capture_control.lock().await;
     state.capture.microphone_monitor.stop().await;
 }
 
-pub(crate) async fn start_network_capture(state: &CaptureContext) -> AppOpResult<()> {
+pub(crate) async fn start_network_capture(state: &AppState) -> AppOpResult<()> {
     let _control = state.capture.capture_control.lock().await;
     let global = state.config.config.read().expect("config lock").clone();
     let config = state
@@ -586,7 +586,7 @@ pub(crate) async fn start_network_capture(state: &CaptureContext) -> AppOpResult
     Ok(())
 }
 
-pub(crate) async fn stop_network_capture(state: &CaptureContext) -> bool {
+pub(crate) async fn stop_network_capture(state: &AppState) -> bool {
     let _control = state.capture.capture_control.lock().await;
     state.capture.set_network_capture_requested(false);
     if let Some(task) = state.capture.chatbox_task.lock().await.take() {
@@ -639,7 +639,7 @@ pub(crate) async fn stop_network_capture(state: &CaptureContext) -> bool {
 }
 
 pub(crate) async fn start_capture(
-    state: &CaptureContext,
+    state: &AppState,
     input: crate::language_session::CaptureStartInput,
 ) -> AppOpResult<CaptureStartOutcome> {
     let _control = state.capture.capture_control.lock().await;
@@ -737,7 +737,7 @@ pub(crate) async fn start_capture(
     })
 }
 
-pub(crate) async fn stop_capture(state: &CaptureContext) {
+pub(crate) async fn stop_capture(state: &AppState) {
     if let Err(error) = state.capture.qwen_runtime.cancel_loading().await {
         tracing::warn!(%error, "could not cancel Qwen ASR startup");
     }
@@ -780,7 +780,7 @@ pub(crate) async fn stop_capture(state: &CaptureContext) {
     state.integrations.osc.update_config(osc);
 }
 
-pub(crate) async fn resume_microphone(state: &CaptureContext) -> Result<(), String> {
+pub(crate) async fn resume_microphone(state: &AppState) -> Result<(), String> {
     if !state.capture.capture_requested.load(Ordering::SeqCst)
         || state.capture.microphone_pipeline.running()
     {

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -7,14 +9,14 @@ use serde_json::{Value, json};
 use crate::config::{GlossaryEntry, GlossarySource, is_safe_glossary_id};
 use crate::glossary::GlossaryRefreshError;
 
-use super::{ApiResult, CaptureContext, api_error};
+use super::{ApiResult, AppState, api_error};
 
-pub(super) async fn statuses(State(state): State<CaptureContext>) -> Json<Value> {
+pub(super) async fn statuses(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(json!(state.content.glossary.statuses()))
 }
 
 pub(super) async fn refresh(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     state
@@ -27,7 +29,7 @@ pub(super) async fn refresh(
 }
 
 pub(super) async fn get_entries(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let inspection = state.content.glossary.inspect_source(&id).ok_or_else(|| {
@@ -50,7 +52,7 @@ pub(super) struct PutEntriesRequest {
 }
 
 pub(super) async fn put_entries(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Json(payload): Json<PutEntriesRequest>,
 ) -> ApiResult<Json<Value>> {

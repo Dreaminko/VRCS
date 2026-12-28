@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::config::AppConfig;
-use crate::runtime::SettingsContext;
+use crate::runtime::AppState;
 
 pub(super) struct ModelDirectoryChange {
     pub(super) changed: bool,
@@ -17,11 +17,7 @@ pub(super) struct ModelDirectoryChange {
 }
 
 impl ModelDirectoryChange {
-    pub(super) fn between(
-        state: &SettingsContext,
-        current: &AppConfig,
-        candidate: &AppConfig,
-    ) -> Self {
+    pub(super) fn between(state: &AppState, current: &AppConfig, candidate: &AppConfig) -> Self {
         let changed = candidate.storage.model_directory != current.storage.model_directory;
         let candidate_path = state
             .config
@@ -46,7 +42,7 @@ impl ModelDirectoryChange {
         }
     }
 
-    pub(super) async fn apply(&mut self, state: &SettingsContext) -> Result<(), String> {
+    pub(super) async fn apply(&mut self, state: &AppState) -> Result<(), String> {
         if self.changed {
             state.content.local_translation_models.cancel().await;
             let lifecycle = state
@@ -68,7 +64,7 @@ impl ModelDirectoryChange {
         Ok(())
     }
 
-    pub(super) async fn rollback(&mut self, state: &SettingsContext) -> Result<(), String> {
+    pub(super) async fn rollback(&mut self, state: &AppState) -> Result<(), String> {
         if !self.models_moved && !self.translation_moved && !self.ocr_moved && !self.ruby_moved {
             return Ok(());
         }
@@ -116,7 +112,7 @@ impl ModelDirectoryChange {
     }
 }
 
-async fn move_model_directory(state: &SettingsContext, path: PathBuf) -> Result<(), String> {
+async fn move_model_directory(state: &AppState, path: PathBuf) -> Result<(), String> {
     let manager = Arc::clone(&state.capture.model_manager);
     tokio::task::spawn_blocking(move || manager.move_model_dir(path))
         .await
@@ -124,7 +120,7 @@ async fn move_model_directory(state: &SettingsContext, path: PathBuf) -> Result<
 }
 
 async fn move_translation_models(
-    state: &SettingsContext,
+    state: &AppState,
     path: PathBuf,
     lifecycle: tokio::sync::OwnedRwLockWriteGuard<()>,
 ) -> Result<(), String> {
@@ -134,10 +130,10 @@ async fn move_translation_models(
         .map_err(|error| format!("Translation model directory migration task failed: {error}"))?
 }
 
-async fn move_ocr_directory(state: &SettingsContext, path: PathBuf) -> Result<(), String> {
+async fn move_ocr_directory(state: &AppState, path: PathBuf) -> Result<(), String> {
     state.config.local_ocr.move_model_dir(path).await
 }
 
-async fn move_ruby_directory(state: &SettingsContext, path: PathBuf) -> Result<(), String> {
+async fn move_ruby_directory(state: &AppState, path: PathBuf) -> Result<(), String> {
     state.config.ruby_service.move_model_dir(path).await
 }

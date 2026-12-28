@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult};
 use crate::config::{AppConfig, McpConfig};
 use crate::credentials;
-use crate::runtime::{McpRuntimeStatus, SettingsContext};
+use crate::runtime::{AppState, McpRuntimeStatus};
 
 pub(super) struct McpChange {
     reload: bool,
@@ -18,7 +20,7 @@ impl McpChange {
 
     pub(super) async fn apply(
         &mut self,
-        state: &SettingsContext,
+        state: &Arc<AppState>,
         candidate: &AppConfig,
     ) -> AppOpResult<()> {
         if !self.reload {
@@ -40,7 +42,7 @@ impl McpChange {
 
     pub(super) async fn rollback(
         &mut self,
-        state: &SettingsContext,
+        state: &Arc<AppState>,
         previous: &AppConfig,
     ) -> Result<(), String> {
         if !self.applied {
@@ -74,21 +76,17 @@ async fn read_mcp_token(config: &McpConfig) -> AppOpResult<Option<String>> {
 }
 
 pub(super) async fn reload_mcp_runtime(
-    state: &SettingsContext,
+    state: &Arc<AppState>,
     config: &McpConfig,
     token: Option<String>,
 ) -> Result<(), String> {
-    let app_state = state
-        .integrations
-        .app_state()
-        .ok_or_else(|| "VRCS Core state is unavailable for MCP reconfiguration".to_string())?;
     let mut server = state.integrations.mcp_server.lock().await;
     let result = state
         .integrations
         .reconfigure_mcp(
             &mut server,
             config,
-            app_state,
+            Arc::clone(state),
             token,
             state.integrations.shutdown.clone(),
         )

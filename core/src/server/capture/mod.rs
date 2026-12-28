@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -8,7 +10,7 @@ use crate::audio;
 use crate::config::AppConfig;
 use crate::error::AppError;
 
-use super::{ApiResult, CaptureContext, api_domain_error, api_error, map_app_op_error};
+use super::{ApiResult, AppState, api_domain_error, api_error, map_app_op_error};
 
 pub(crate) use ops::{CaptureReloadPlan, stop_pipelines, uses_asr_profile};
 
@@ -22,7 +24,7 @@ fn validate_platform_capture(config: &AppConfig) -> ApiResult<()> {
 }
 
 pub(crate) async fn validate_capture_config(
-    state: &CaptureContext,
+    state: &Arc<AppState>,
     config: &AppConfig,
 ) -> ApiResult<()> {
     ops::validate_capture_config(state, config)
@@ -31,7 +33,7 @@ pub(crate) async fn validate_capture_config(
 }
 
 pub(crate) async fn start_pipelines(
-    state: &CaptureContext,
+    state: &Arc<AppState>,
     config: &AppConfig,
     plan: CaptureReloadPlan,
 ) -> ApiResult<()> {
@@ -58,7 +60,7 @@ pub(super) async fn audio_devices() -> ApiResult<Json<Value>> {
 }
 
 pub(super) async fn microphone_test_start(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<Value>> {
     let device = ops::start_microphone_test(&state)
         .await
@@ -66,13 +68,13 @@ pub(super) async fn microphone_test_start(
     Ok(Json(json!({ "running": true, "device": device })))
 }
 
-pub(super) async fn microphone_test_stop(State(state): State<CaptureContext>) -> Json<Value> {
+pub(super) async fn microphone_test_stop(State(state): State<Arc<AppState>>) -> Json<Value> {
     ops::stop_microphone_test(&state).await;
     Json(json!({ "running": false }))
 }
 
 pub(super) async fn network_capture_start(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
 ) -> ApiResult<Json<Value>> {
     ops::start_network_capture(&state)
         .await
@@ -83,7 +85,7 @@ pub(super) async fn network_capture_start(
     })))
 }
 
-pub(super) async fn network_capture_stop(State(state): State<CaptureContext>) -> Json<Value> {
+pub(super) async fn network_capture_stop(State(state): State<Arc<AppState>>) -> Json<Value> {
     let capture_requested = ops::stop_network_capture(&state).await;
     Json(json!({
         "running": false,
@@ -93,7 +95,7 @@ pub(super) async fn network_capture_stop(State(state): State<CaptureContext>) ->
 }
 
 pub(super) async fn capture_start(
-    State(state): State<CaptureContext>,
+    State(state): State<Arc<AppState>>,
     input: Option<Json<crate::language_session::CaptureStartInput>>,
 ) -> ApiResult<Json<Value>> {
     let input = input.map(|Json(input)| input).unwrap_or_default();
@@ -110,7 +112,7 @@ pub(super) async fn capture_start(
     })))
 }
 
-pub(super) async fn capture_stop(State(state): State<CaptureContext>) -> Json<Value> {
+pub(super) async fn capture_stop(State(state): State<Arc<AppState>>) -> Json<Value> {
     ops::stop_capture(&state).await;
     Json(json!({ "running": false }))
 }
