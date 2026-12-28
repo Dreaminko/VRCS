@@ -749,6 +749,7 @@ export function AutomationEditor({
     if (saving) return;
     if (dirty) {
       confirmAction.confirm({
+        mode: "dialog",
         title: t("common.discardChanges"),
         message: t("common.confirmDiscardChanges"),
         confirmLabel: t("common.discardChanges"),

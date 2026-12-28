@@ -65,7 +65,7 @@ export function ApiProfileEditor({
   onChange: (draft: ApiProfileEditorDraft) => void;
   onSave: () => void;
   onCancel?: () => void;
-  onRemoveCredential?: () => void;
+  onRemoveCredential?: (trigger?: HTMLButtonElement | null) => void;
 }) {
   const { t } = useTranslation();
   const { core } = usePlatformCapabilities();
@@ -519,7 +519,12 @@ export function ApiProfileEditor({
       <div className="api-profile-editor-actions">
         <div>
           {credential?.stored_configured && !credential.environment_override && onRemoveCredential && (
-            <button className="secondary-button api-danger-button" type="button" disabled={saving} onClick={onRemoveCredential}>
+            <button
+              className="secondary-button api-danger-button"
+              type="button"
+              disabled={saving}
+              onClick={(event) => onRemoveCredential(event?.currentTarget)}
+            >
               {t("settings.apiManagement.removeCredential")}
             </button>
           )}

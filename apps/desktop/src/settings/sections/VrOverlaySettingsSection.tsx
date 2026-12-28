@@ -155,7 +155,7 @@ function OverlayCardActions({
   sampleDisabled: boolean;
   sampleVisible: boolean;
   onToggleSample: () => void;
-  onRestoreDefaults: () => void;
+  onRestoreDefaults: (trigger?: HTMLButtonElement | null) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -164,7 +164,7 @@ function OverlayCardActions({
         {sampleVisible ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
         {sampleVisible ? t("settings.vrOverlay.hideSample") : t("settings.vrOverlay.showSample")}
       </button>
-      <button className="secondary-button" type="button" disabled={disabled} onClick={onRestoreDefaults}>
+      <button className="secondary-button" type="button" disabled={disabled} onClick={(event) => onRestoreDefaults(event?.currentTarget)}>
         <RotateCcw size={15} aria-hidden="true" />{t("settings.vrOverlay.restoreDefaults")}
       </button>
     </div>
@@ -537,7 +537,9 @@ export function VrOverlaySettingsSection({
                     className="secondary-button"
                     type="button"
                     disabled={headsetDisabled}
-                    onClick={() => confirmAction.confirm({
+                    onClick={(event) => confirmAction.confirm({
+                      anchor: event?.currentTarget,
+                      tone: "primary",
                       title: t("settings.vrDashboard.resetPosition"),
                       message: t("settings.vrOverlay.headset.resetPositionConfirm"),
                       confirmLabel: t("settings.vrDashboard.resetPosition"),
@@ -556,7 +558,9 @@ export function VrOverlaySettingsSection({
               sampleDisabled={headsetDisabled || nativeBusy !== null || saveState === "saving"}
               sampleVisible={headsetStatus?.sample_visible ?? false}
               onToggleSample={() => toggleSample("headset", headsetStatus?.sample_visible ?? false)}
-              onRestoreDefaults={() => confirmAction.confirm({
+              onRestoreDefaults={(trigger) => confirmAction.confirm({
+                anchor: trigger,
+                tone: "primary",
                 title: t("settings.vrOverlay.restoreDefaults"),
                 message: t("settings.vrOverlay.headset.restoreDefaultsConfirm"),
                 confirmLabel: t("settings.vrOverlay.restoreDefaults"),
@@ -682,7 +686,9 @@ export function VrOverlaySettingsSection({
                     className="secondary-button"
                     type="button"
                     disabled={wristDisabled}
-                    onClick={() => confirmAction.confirm({
+                    onClick={(event) => confirmAction.confirm({
+                      anchor: event?.currentTarget,
+                      tone: "primary",
                       title: t("settings.vrDashboard.resetPosition"),
                       message: t("settings.vrOverlay.wrist.resetPositionConfirm"),
                       confirmLabel: t("settings.vrDashboard.resetPosition"),
@@ -712,7 +718,9 @@ export function VrOverlaySettingsSection({
               sampleDisabled={wristDisabled || nativeBusy !== null || saveState === "saving"}
               sampleVisible={wristStatus?.sample_visible ?? false}
               onToggleSample={() => toggleSample("wrist", wristStatus?.sample_visible ?? false)}
-              onRestoreDefaults={() => confirmAction.confirm({
+              onRestoreDefaults={(trigger) => confirmAction.confirm({
+                anchor: trigger,
+                tone: "primary",
                 title: t("settings.vrOverlay.restoreDefaults"),
                 message: t("settings.vrOverlay.wrist.restoreDefaultsConfirm"),
                 confirmLabel: t("settings.vrOverlay.restoreDefaults"),

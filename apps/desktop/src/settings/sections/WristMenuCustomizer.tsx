@@ -580,7 +580,9 @@ export function WristMenuCustomizer({
             className="secondary-button wrist-menu-compact-btn"
             type="button"
             disabled={isDefault}
-            onClick={() => confirmAction.confirm({
+            onClick={(event) => confirmAction.confirm({
+              anchor: event?.currentTarget,
+              tone: "primary",
               title: t("settings.vrOverlay.restoreDefaults"),
               message: t("settings.vrOverlay.wristMenuRestoreDefaultsConfirm"),
               confirmLabel: t("settings.vrOverlay.restoreDefaults"),

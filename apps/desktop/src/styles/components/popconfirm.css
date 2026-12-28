@@ -1,0 +1,140 @@
+.popconfirm-surface {
+  position: fixed;
+  z-index: var(--z-floating-menu);
+  display: grid;
+  gap: 11px;
+  padding: 13px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--overlay-shadow), var(--shadow-floating);
+  animation: vrcs-menu-pop-in 150ms var(--motion-ease-enter) both;
+}
+.popconfirm-surface.popover-above {
+  transform-origin: var(--arrow-left, 50%) bottom;
+  animation-name: vrcs-menu-pop-in-above;
+}
+.popconfirm-surface.popover-below {
+  transform-origin: var(--arrow-left, 50%) top;
+}
+.popconfirm-surface.popover-right {
+  transform-origin: left calc(var(--arrow-top, 24px) + 5px);
+  animation-name: vrcs-submenu-pop-in;
+}
+.popconfirm-surface.popover-left {
+  transform-origin: right calc(var(--arrow-top, 24px) + 5px);
+  animation-name: vrcs-submenu-pop-in-left;
+}
+.popconfirm-surface.popconfirm-in-dialog {
+  z-index: var(--z-modal-menu);
+}
+.popconfirm-surface.closing {
+  pointer-events: none;
+  animation: vrcs-menu-pop-out var(--motion-duration-fast) var(--motion-ease-exit) forwards;
+}
+
+.popconfirm-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+.popconfirm-body.no-icon {
+  grid-template-columns: minmax(0, 1fr);
+}
+.popconfirm-icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--error);
+  background: var(--error-soft);
+}
+.popconfirm-surface.is-primary .popconfirm-icon {
+  color: var(--primary-ink);
+  background: var(--primary-soft);
+}
+.popconfirm-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.popconfirm-copy strong {
+  color: var(--text);
+  font-size: var(--type-md);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  text-wrap: balance;
+}
+.popconfirm-copy p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-sm);
+  line-height: var(--leading-copy);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  text-wrap: pretty;
+}
+
+.popconfirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+.popconfirm-actions :is(.secondary-button, .primary-button) {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-xs);
+  font-size: var(--type-sm);
+}
+.popconfirm-actions .popconfirm-danger-button {
+  border-color: var(--error-border);
+  color: var(--error);
+  background: var(--error-soft);
+  box-shadow: none;
+}
+@media (hover: hover) {
+  .popconfirm-actions .popconfirm-danger-button:hover:not(:disabled) {
+    border-color: var(--error);
+    color: var(--error);
+    background: color-mix(in srgb, var(--error-soft) 78%, var(--error) 14%);
+  }
+}
+
+.popconfirm-arrow {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: solid var(--border-strong);
+  background: var(--surface);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.popconfirm-surface:is(.popover-above, .popover-below) .popconfirm-arrow {
+  left: var(--arrow-left, 24px);
+}
+.popconfirm-surface.popover-above .popconfirm-arrow {
+  bottom: -6px;
+  border-width: 0 1px 1px 0;
+}
+.popconfirm-surface.popover-below .popconfirm-arrow {
+  top: -6px;
+  border-width: 1px 0 0 1px;
+}
+.popconfirm-surface:is(.popover-right, .popover-left) .popconfirm-arrow {
+  top: var(--arrow-top, 24px);
+}
+.popconfirm-surface.popover-right .popconfirm-arrow {
+  left: -6px;
+  border-width: 0 0 1px 1px;
+}
+.popconfirm-surface.popover-left .popconfirm-arrow {
+  right: -6px;
+  border-width: 1px 1px 0 0;
+}

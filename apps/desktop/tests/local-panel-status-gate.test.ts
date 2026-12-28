@@ -252,7 +252,7 @@ async function bundleWithMocks<T>(
       setup(builder) {
         builder.onResolve(
           {
-            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core|@tauri-apps\/plugin-dialog)$|\/providers\/api$|\/local-llama-api$|\/local-translation-api$|\/local-gpu$|\/useApiProfileCatalog$|ConfirmDialog$|CustomLocalModelDialog$|ModelDirectorySetting$|ManagedQwenSettings$|SettingsControls$/,
+            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core|@tauri-apps\/plugin-dialog)$|\/providers\/api$|\/local-llama-api$|\/local-translation-api$|\/local-gpu$|\/useApiProfileCatalog$|ConfirmDialog$|Popconfirm$|CustomLocalModelDialog$|ModelDirectorySetting$|ManagedQwenSettings$|SettingsControls$/,
           },
           (args) => ({ path: args.path, namespace: "mock" }),
         );
@@ -334,6 +334,7 @@ async function bundleWithMocks<T>(
           return {
             contents: `
               export const ConfirmDialog = () => null;
+              export const Popconfirm = () => null;
               export const CustomLocalModelDialog = () => null;
               export const ModelDirectorySetting = () => null;
               export const QwenRuntimePanel = () => null;

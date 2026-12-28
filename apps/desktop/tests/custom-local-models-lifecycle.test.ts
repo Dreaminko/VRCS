@@ -373,7 +373,7 @@ async function loadCustomLocalModelsPanel(
       setup(builder) {
         builder.onResolve(
           {
-            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|local-llama-api$|\/providers\/api$|useApiProfileCatalog$|CustomLocalModelDialog$|ConfirmDialog$|ErrorDetailDisclosure$/,
+            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|local-llama-api$|\/providers\/api$|useApiProfileCatalog$|CustomLocalModelDialog$|ConfirmDialog$|Popconfirm$|ErrorDetailDisclosure$/,
           },
           (args) => ({ path: args.path, namespace: "test" }),
         );
@@ -411,7 +411,7 @@ async function loadCustomLocalModelsPanel(
             return { contents: "export const refreshApiProfileCatalog = async () => [];" };
           }
           return {
-            contents: "export const CustomLocalModelDialog = () => null; export const ConfirmDialog = () => null; export const ErrorDetailDisclosure = () => null;",
+            contents: "export const CustomLocalModelDialog = () => null; export const ConfirmDialog = () => null; export const Popconfirm = () => null; export const ErrorDetailDisclosure = () => null;",
           };
         });
       },

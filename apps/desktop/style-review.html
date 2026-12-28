@@ -531,6 +531,7 @@
       .review-inline-stage .conversation-hover-card,
       .review-inline-stage .selection-popover-surface,
       .review-inline-stage .subtitle-analysis-popover,
+      .review-inline-stage .popconfirm-surface,
       .review-inline-stage .update-notice,
       .review-inline-stage .undo-toast-viewport,
       .review-inline-stage .control-tooltip,
@@ -577,6 +578,10 @@
       .review-inline-stage .selection-popover-surface,
       .review-inline-stage .subtitle-analysis-popover {
         width: 330px;
+        max-width: 100%;
+      }
+      .review-inline-stage .popconfirm-surface {
+        width: 304px;
         max-width: 100%;
       }
       .review-inline-stage .subtitle-analysis-popover .popover-arrow,
@@ -841,6 +846,8 @@
                   <div class="review-swatch"><div class="review-swatch-chip" style="background: var(--surface)"></div><strong>--surface</strong><span>主卡片表面</span></div>
                   <div class="review-swatch"><div class="review-swatch-chip" style="background: var(--surface-subtle)"></div><strong>--surface-subtle</strong><span>次级底色</span></div>
                   <div class="review-swatch"><div class="review-swatch-chip" style="background: var(--surface-elevated)"></div><strong>--surface-elevated</strong><span>抬升表面</span></div>
+                  <div class="review-swatch"><div class="review-swatch-chip" style="background: var(--surface-fill-block)"></div><strong>--surface-fill-block</strong><span>无框柔和底块</span></div>
+                  <div class="review-swatch"><div class="review-swatch-chip" style="background: var(--surface-fill-block-hover)"></div><strong>--surface-fill-block-hover</strong><span>柔和底块悬停</span></div>
                   <div class="review-swatch"><div class="review-swatch-chip" style="background: var(--surface-selected)"></div><strong>--surface-selected</strong><span>选中底色</span></div>
                   <div class="review-swatch"><div class="review-swatch-chip" style="background: var(--text)"></div><strong>--text</strong><span>主文字</span></div>
                   <div class="review-swatch"><div class="review-swatch-chip" style="background: var(--text-secondary)"></div><strong>--text-secondary</strong><span>次级文字</span></div>
@@ -867,20 +874,25 @@
               <div class="review-card-head">
                 <div>
                   <h3>圆角与阴影层级</h3>
-                  <p>sm (8px) / md (12px) / lg (20px) / pill (999px) 与 4 档阴影</p>
+                  <p>xs (6px) / sm (8px) / md-sm (10px) / md (12px) / lg (20px) / xl (24px) / pill 与阴影阶梯</p>
                 </div>
                 <span class="review-source-badge">styles/base.css</span>
               </div>
               <div class="review-stage is-grid-2">
-                <div class="review-token-box" style="border-radius: var(--radius-sm); box-shadow: var(--control-shadow)">--radius-sm<br>--control-shadow</div>
-                <div class="review-token-box" style="border-radius: var(--radius-md); box-shadow: var(--shadow-subtle)">--radius-md<br>--shadow-subtle</div>
-                <div class="review-token-box" style="border-radius: var(--radius-lg); box-shadow: var(--shadow-floating)">--radius-lg<br>--shadow-floating</div>
+                <div class="review-token-box" style="border-radius: var(--radius-xs); box-shadow: var(--control-shadow)">--radius-xs (6px)<br>同心内层控件</div>
+                <div class="review-token-box" style="border-radius: var(--radius-sm); box-shadow: var(--control-shadow)">--radius-sm (8px)<br>--control-shadow</div>
+                <div class="review-token-box" style="border-radius: var(--radius-md); box-shadow: var(--shadow-subtle)">--radius-md (12px)<br>--shadow-subtle</div>
+                <div class="review-token-box" style="border-radius: var(--radius-lg); box-shadow: var(--shadow-floating)">--radius-lg (20px)<br>--shadow-floating</div>
+                <div class="review-token-box" style="border-radius: var(--radius-xl); box-shadow: var(--shadow-floating)">--radius-xl (24px)<br>顶层大面板</div>
                 <div class="review-token-box" style="border-radius: var(--radius-pill); box-shadow: var(--shadow-tooltip)">--radius-pill<br>--shadow-tooltip</div>
               </div>
               <div class="review-card-foot">
+                <button type="button" class="review-class-tag" data-copy="--radius-xs">--radius-xs</button>
                 <button type="button" class="review-class-tag" data-copy="--radius-sm">--radius-sm</button>
+                <button type="button" class="review-class-tag" data-copy="--radius-md-sm">--radius-md-sm</button>
                 <button type="button" class="review-class-tag" data-copy="--radius-md">--radius-md</button>
                 <button type="button" class="review-class-tag" data-copy="--radius-lg">--radius-lg</button>
+                <button type="button" class="review-class-tag" data-copy="--radius-xl">--radius-xl</button>
                 <button type="button" class="review-class-tag" data-copy="--shadow-floating">--shadow-floating</button>
               </div>
             </article>
@@ -2546,6 +2558,20 @@
                     <div class="warning-dialog-copy"><h2>捕获可能被拦截</h2><p>请确认已授权系统音频权限后再开始采集。</p></div>
                     <button type="button" class="primary-button">知道了</button>
                   </div>
+                  <section class="popconfirm-surface popover-right is-danger" role="alertdialog" aria-label="删除会话？">
+                    <div class="popconfirm-body">
+                      <span class="popconfirm-icon" aria-hidden="true"><i data-icon="trash-2" data-size="15"></i></span>
+                      <div class="popconfirm-copy">
+                        <strong>删除此会话记录？</strong>
+                        <p>侧边栏对话右侧锚定确认浮层，视线无需离开触发项。</p>
+                      </div>
+                    </div>
+                    <div class="popconfirm-actions">
+                      <button type="button" class="secondary-button">取消</button>
+                      <button type="button" class="secondary-button popconfirm-danger-button">删除</button>
+                    </div>
+                    <i class="popconfirm-arrow" aria-hidden="true"></i>
+                  </section>
                 </div>
                 <div class="fatal-error-card">
                   <span class="fatal-error-icon"><i data-icon="triangle-alert" data-size="22"></i></span>
@@ -2558,6 +2584,7 @@
               </div>
               <div class="review-card-foot">
                 <button type="button" class="review-class-tag" data-copy=".confirm-dialog">.confirm-dialog</button>
+                <button type="button" class="review-class-tag" data-copy=".popconfirm-surface">.popconfirm-surface</button>
                 <button type="button" class="review-class-tag" data-copy=".warning-dialog">.warning-dialog</button>
                 <button type="button" class="review-class-tag" data-copy=".api-profile-dialog">.api-profile-dialog</button>
                 <button type="button" class="review-class-tag" data-copy=".fatal-error-card">.fatal-error-card</button>
@@ -2679,6 +2706,7 @@
                     <div class="model-row-body">
                       <div class="model-row-title"><strong>SenseVoice Small</strong><span class="model-active-chip">使用中</span><span class="model-size">239 MB</span></div>
                       <p>轻量低延迟多语言本地语音识别模型</p>
+                      <code style="max-width: 340px" title="C:\Users\VRPlayer\AppData\Local\VRCS\models\sensevoice\sensevoice-small-int8.onnx"><span class="middle-truncate"><span class="middle-truncate-head">C:\Users\VRPlayer\AppData\Local\VRCS\models\sensevoice\</span><span class="middle-truncate-tail">sensevoice-small-int8.onnx</span></span></code>
                     </div>
                     <div class="model-row-action">
                       <button type="button" class="model-delete-button"><i data-icon="trash-2" data-size="14"></i>删除</button>
@@ -2721,6 +2749,7 @@
               <div class="review-card-foot">
                 <button type="button" class="review-class-tag" data-copy=".api-profile-row">.api-profile-row</button>
                 <button type="button" class="review-class-tag" data-copy=".model-row">.model-row</button>
+                <button type="button" class="review-class-tag" data-copy=".middle-truncate">.middle-truncate</button>
                 <button type="button" class="review-class-tag" data-copy=".glossary-entry-workspace">.glossary-entry-workspace</button>
               </div>
             </article>

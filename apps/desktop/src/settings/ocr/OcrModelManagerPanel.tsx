@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { localizedError } from "../../shared/app-utils";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { Popconfirm } from "../../shared/ui/Popconfirm";
 import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { formatBytes } from "../settings-derived";
@@ -81,13 +81,14 @@ export function OcrModelManagerPanel({ locale, disabled }: {
         </article>
       </div> : null}
     </LocalPanelStatusGate>
-    <ConfirmDialog
+    <Popconfirm
       open={confirmDelete}
+      anchorRef={deleteButtonRef}
       title={t("common.delete")}
       message={t("settings.recognition.confirmDelete", { name: "PP-OCRv6 small" })}
       confirmLabel={t("common.delete")}
       busy={removing}
-      icon={<Trash2 size={16} />}
+      icon={<Trash2 size={15} />}
       returnFocusRef={deleteButtonRef}
       onClose={() => setConfirmDelete(false)}
       onConfirm={() => {

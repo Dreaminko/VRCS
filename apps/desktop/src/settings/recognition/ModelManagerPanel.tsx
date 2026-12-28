@@ -3,9 +3,10 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { localizedError } from "../../shared/app-utils";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { Popconfirm } from "../../shared/ui/Popconfirm";
 import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { MiddleTruncate } from "../../shared/ui/MiddleTruncate";
 import type { QwenModelRecord, QwenRuntimeStatus } from "../../providers/types";
 import { managedQwenModelLabel } from "../../providers/recognition-services";
 import { formatBytes } from "../settings-derived";
@@ -143,7 +144,7 @@ export function ModelManagerPanel({
                   <span className="model-size">{formatBytes(model.total_bytes, locale)}</span>
                 </div>
                 {model.status !== "installed" && <p>{t(`settings.recognition.qwenStatus.${model.status}`)}</p>}
-                <code>{model.repository}</code>
+                <code><MiddleTruncate text={model.repository} /></code>
                 {busy && <div className="model-progress-wrap">
                   <div className="model-progress-track" role="progressbar" aria-label={t("settings.recognition.downloadProgress", { name: model.id })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(model.progress * 100)}>
                     <span style={{ width: `${Math.max(0.02, model.progress) * 100}%` }} />
@@ -173,13 +174,14 @@ export function ModelManagerPanel({
           {qwen.message}
         </InlineAlert>
       )}
-      <ConfirmDialog
+      <Popconfirm
         open={Boolean(pendingRemoval)}
+        anchorRef={returnFocusRef}
         title={t("common.delete")}
         message={t("settings.recognition.confirmDelete", { name: pendingRemoval?.name ?? "" })}
         confirmLabel={t("common.delete")}
         busy={removing}
-        icon={<Trash2 size={16} />}
+        icon={<Trash2 size={15} />}
         returnFocusRef={returnFocusRef}
         onClose={() => setPendingRemoval(null)}
         onConfirm={confirmRemoval}

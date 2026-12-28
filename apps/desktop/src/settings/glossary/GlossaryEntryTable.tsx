@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FileUp, Plus, 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { Popconfirm } from "../../shared/ui/Popconfirm";
 import { useUndoToast } from "../../shared/ui/UndoToast";
 import { restoreListItemAtIndex } from "../../shared/ui/undo-list";
 import { TRANSLATION_LANGUAGES, localizedLanguageName } from "../../translation/translation-languages";
@@ -327,6 +327,7 @@ export function GlossaryEntryTable({
   const requestRemoval = (rowIds: ReadonlySet<string>) => {
     if (rowIds.size) setPendingRemoval(new Set(rowIds));
   };
+  const bulkDeleteButtonRef = useRef<HTMLButtonElement>(null);
   const confirmRemoval = () => {
     if (!pendingRemoval) return;
     onChange(entries.filter((entry) => !pendingRemoval.has(entry.rowId)));
@@ -552,6 +553,7 @@ export function GlossaryEntryTable({
               {t("settings.glossary.table.applyBulkAction")}
             </button>
             <button
+              ref={bulkDeleteButtonRef}
               className="api-row-icon-button api-danger-button"
               type="button"
               disabled={saving}
@@ -566,12 +568,14 @@ export function GlossaryEntryTable({
           <small>{t("settings.glossary.glossaryEntryLimit", { count: MAX_GLOSSARY_ENTRIES })}</small>
         )}
       </div>
-      <ConfirmDialog
+      <Popconfirm
         open={Boolean(pendingRemoval)}
+        anchorRef={bulkDeleteButtonRef}
         title={t("common.delete")}
         message={t("settings.glossary.table.confirmDeleteEntries", { count: pendingRemoval?.size ?? 0 })}
         confirmLabel={t("settings.glossary.table.deleteSelected")}
-        icon={<Trash2 size={16} />}
+        icon={<Trash2 size={15} />}
+        returnFocusRef={bulkDeleteButtonRef}
         onClose={() => setPendingRemoval(null)}
         onConfirm={confirmRemoval}
       />

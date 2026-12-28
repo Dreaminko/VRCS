@@ -228,7 +228,9 @@ export function TranslationEnhancementSettings({
             className="secondary-button"
             type="button"
             disabled={disabled || systemPromptDraft === DEFAULT_TRANSLATION_PROMPT}
-            onClick={() => confirmAction.confirm({
+            onClick={(event) => confirmAction.confirm({
+              anchor: event?.currentTarget,
+              tone: "primary",
               title: t("settings.translation.restorePrompt"),
               message: t("settings.translation.restorePromptConfirm"),
               confirmLabel: t("settings.translation.restorePrompt"),

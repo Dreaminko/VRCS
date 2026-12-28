@@ -240,7 +240,7 @@ async function bundleComponent<T>(
       setup(builder) {
         builder.onResolve(
           {
-            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core|@tauri-apps\/plugin-dialog)$|\/providers\/api$|\/local-llama-api$|\/local-gpu$|\/useApiProfileCatalog$|\/integrations\/api$|\/core-client\/useCoreEventStream$|\/core-client\/transport$|\/core-client\/capabilities$|\/ocr\/api$|(?:^|\/)useOcrModels$|\/shared\/ui\/UndoToast$|\/shared\/ui\/ShortcutField$|\/shared\/ui\/LanguagePicker$|\/shared\/hooks\/use-confirm-action$|ConfirmDialog$|CustomLocalModelDialog$|ModelDirectorySetting$|SettingsControls$|SettingsDisclosure$|TranslationRouteList$|ModelSelectionField$|ApiCapabilitySelector$/,
+            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core|@tauri-apps\/plugin-dialog)$|\/providers\/api$|\/local-llama-api$|\/local-gpu$|\/useApiProfileCatalog$|\/integrations\/api$|\/core-client\/useCoreEventStream$|\/core-client\/transport$|\/core-client\/capabilities$|\/ocr\/api$|(?:^|\/)useOcrModels$|\/shared\/ui\/UndoToast$|\/shared\/ui\/ShortcutField$|\/shared\/ui\/LanguagePicker$|\/shared\/hooks\/use-confirm-action$|ConfirmDialog$|Popconfirm$|CustomLocalModelDialog$|ModelDirectorySetting$|SettingsControls$|SettingsDisclosure$|TranslationRouteList$|ModelSelectionField$|ApiCapabilitySelector$/,
           },
           (args) => ({ path: args.path, namespace: "mock" }),
         );
@@ -389,6 +389,7 @@ async function bundleComponent<T>(
           return {
             contents: `
               export const ConfirmDialog = () => null;
+              export const Popconfirm = () => null;
               export const CustomLocalModelDialog = () => null;
               export const ModelDirectorySetting = () => null;
               export const PreferenceToggle = () => null;

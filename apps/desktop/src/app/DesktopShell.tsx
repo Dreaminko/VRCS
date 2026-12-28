@@ -171,6 +171,7 @@ export function DesktopShell({
     (nextPage: Page, onProceed: () => void) => {
       if (page === "automation" && nextPage !== "automation" && automationDirtyRef.current) {
         confirmAction.confirm({
+          mode: "dialog",
           title: t("common.discardChanges"),
           message: t("common.confirmDiscardChanges"),
           confirmLabel: t("common.discardChanges"),
