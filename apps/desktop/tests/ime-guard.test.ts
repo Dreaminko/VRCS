@@ -71,7 +71,7 @@ test("shared IME helper has no React runtime dependencies", () => {
 test("all guarded text-input and overlay handlers use isImeComposingEvent", () => {
   const guardedFiles: ReadonlyArray<{ path: string; minCalls: number }> = [
     { path: "search/useGlobalSearchNavigation.ts", minCalls: 1 },
-    { path: "search/GlobalSearch.tsx", minCalls: 1 },
+    { path: "search/GlobalSearchPopover.tsx", minCalls: 1 },
     { path: "shared/ui/DropdownField.tsx", minCalls: 5 },
     { path: "shared/ui/ModalDialog.tsx", minCalls: 1 },
     { path: "shared/hooks/use-dismissible-layer.ts", minCalls: 1 },
