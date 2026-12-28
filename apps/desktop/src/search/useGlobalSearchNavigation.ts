@@ -1,17 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
-import type { ConversationSummary } from "../conversations/conversations";
 import type { DictionaryEntry } from "../dictionary/types";
-import type { LearningItemSummary } from "../learning/types";
-import type { SubtitleSearchHit } from "../subtitles/types";
 import { isImeComposingEvent } from "../shared/lib/ime.ts";
-import type { RecentSearchItem } from "./recent-items";
 import type { GlobalSearchController } from "./useGlobalSearch";
-import type {
-  GlobalSearchTab,
-  QuickActionId,
-  SettingsSearchTarget,
-} from "./types";
+import type { GlobalSearchTab } from "./types";
 
 export type FlatResultAction = {
   id: string;
@@ -57,61 +49,23 @@ export function tabCountLabel(tab: GlobalSearchTab, search: TabCountSearchSlice)
   }
 }
 
+export interface UseGlobalSearchNavigationOptions {
+  search: GlobalSearchController;
+  mounted: boolean;
+  tabsHidden?: boolean;
+  learningAvailable: boolean;
+  showHomeView: boolean;
+  flatActions: readonly FlatResultAction[];
+}
+
 export function useGlobalSearchNavigation({
   search,
   mounted,
   tabsHidden = false,
   learningAvailable,
   showHomeView,
-  showSubtitles,
-  showConversations,
-  showLearning,
-  showDictionary,
-  showSettings,
-  clearingRecents,
-  visibleRecents,
-  discoverTabs,
-  visibleSubtitles,
-  visibleConversations,
-  visibleLearning,
-  visibleDictionary,
-  visibleSettings,
-  visibleQuickActions,
-  activateRecent,
-  activateSubtitle,
-  activateConversation,
-  activateLearning,
-  activateSetting,
-  setExpandedDictKey,
-  onQuickAction,
-}: {
-  search: GlobalSearchController;
-  mounted: boolean;
-  tabsHidden?: boolean;
-  learningAvailable: boolean;
-  showHomeView: boolean;
-  showSubtitles: boolean;
-  showConversations: boolean;
-  showLearning: boolean;
-  showDictionary: boolean;
-  showSettings: boolean;
-  clearingRecents: boolean;
-  visibleRecents: RecentSearchItem[];
-  discoverTabs: ReadonlyArray<{ tab: GlobalSearchTab }>;
-  visibleSubtitles: SubtitleSearchHit[];
-  visibleConversations: ConversationSummary[];
-  visibleLearning: LearningItemSummary[];
-  visibleDictionary: DictionaryEntry[];
-  visibleSettings: SettingsSearchTarget[];
-  visibleQuickActions: ReadonlyArray<{ id: QuickActionId }>;
-  activateRecent: (item: RecentSearchItem) => void;
-  activateSubtitle: (hit: SubtitleSearchHit) => void;
-  activateConversation: (conversation: Pick<ConversationSummary, "id" | "title">) => void;
-  activateLearning: (item: LearningItemSummary) => void;
-  activateSetting: (setting: SettingsSearchTarget) => void;
-  setExpandedDictKey: Dispatch<SetStateAction<string | null>>;
-  onQuickAction: (action: QuickActionId) => void;
-}) {
+  flatActions,
+}: UseGlobalSearchNavigationOptions) {
   const listRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const tabButtonRefs = useRef<Partial<Record<GlobalSearchTab, HTMLButtonElement | null>>>({});
@@ -227,111 +181,7 @@ export function useGlobalSearchNavigation({
   useEffect(() => {
     keyboardNavRef.current = false;
     setActiveIndex(0);
-    setExpandedDictKey(null);
-  }, [search.query, search.tab, search.filters, setExpandedDictKey]);
-
-  const flatActions = useMemo<FlatResultAction[]>(() => {
-    const actions: FlatResultAction[] = [];
-    if (showHomeView) {
-      if (!clearingRecents) {
-        for (const item of visibleRecents) {
-          actions.push({
-            id: `rec:${item.key}`,
-            activate: () => activateRecent(item),
-          });
-        }
-      }
-      for (const entry of discoverTabs) {
-        actions.push({
-          id: `disc:${entry.tab}`,
-          activate: () => {
-            search.setTab(entry.tab);
-            search.inputRef.current?.focus();
-          },
-        });
-      }
-      return actions;
-    }
-    if (showSubtitles) {
-      for (const hit of visibleSubtitles) {
-        const sid = hit.subtitle.id;
-        const cid = hit.subtitle.conversation_id;
-        if (sid !== null && cid) {
-          actions.push({
-            id: `sub:${cid}:${sid}`,
-            activate: () => activateSubtitle(hit),
-          });
-        }
-      }
-    }
-    if (showConversations) {
-      for (const conv of visibleConversations) {
-        actions.push({
-          id: `conv:${conv.id}`,
-          activate: () => activateConversation(conv),
-        });
-      }
-    }
-    if (showLearning) {
-      for (const item of visibleLearning) {
-        actions.push({
-          id: `learn:${item.id}`,
-          activate: () => activateLearning(item),
-        });
-      }
-    }
-    if (showDictionary) {
-      visibleDictionary.forEach((entry, index) => {
-        const key = dictEntryKey(entry, index);
-        actions.push({
-          id: `dict:${key}`,
-          activate: () => setExpandedDictKey((current) => (current === key ? null : key)),
-        });
-      });
-    }
-    if (showSettings) {
-      for (const setting of visibleSettings) {
-        actions.push({
-          id: `set:${setting.id}`,
-          activate: () => activateSetting(setting),
-        });
-      }
-      for (const action of visibleQuickActions) {
-        actions.push({
-          id: `act:${action.id}`,
-          activate: () => {
-            search.closeSearch(true);
-            onQuickAction(action.id);
-          },
-        });
-      }
-    }
-    return actions;
-  }, [
-    activateConversation,
-    activateLearning,
-    activateRecent,
-    activateSetting,
-    activateSubtitle,
-    clearingRecents,
-    discoverTabs,
-    onQuickAction,
-    search,
-    setExpandedDictKey,
-    showConversations,
-    showDictionary,
-    showHomeView,
-    showLearning,
-    showSettings,
-    showSubtitles,
-    visibleConversations,
-    visibleDictionary,
-    visibleLearning,
-    visibleQuickActions,
-    visibleRecents,
-    visibleSettings,
-    visibleSubtitles,
-  ]);
+  }, [search.query, search.tab, search.filters]);
 
   const activeActionId = flatActions[activeIndex]?.id ?? null;
 

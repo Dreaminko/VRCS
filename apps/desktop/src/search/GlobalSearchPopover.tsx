@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -39,7 +39,7 @@ import { isAsyncDomainBusy, isEmptyAsyncDomainLoading } from "./useAsyncSearchDo
 import { useGlobalSearch } from "./useGlobalSearch";
 import { useGlobalSearchAi } from "./useGlobalSearchAi";
 import { useGlobalSearchBodyMotion } from "./useGlobalSearchBodyMotion";
-import { useGlobalSearchNavigation } from "./useGlobalSearchNavigation";
+import { dictEntryKey, useGlobalSearchNavigation, type FlatResultAction } from "./useGlobalSearchNavigation";
 import { useGlobalSearchRecents } from "./useGlobalSearchRecents";
 import type {
   GlobalSearchOpenOptions,
@@ -49,6 +49,28 @@ import type {
 } from "./types";
 
 const loadGlobalSearchAiPanel = createLazyModuleLoader(() => import("./GlobalSearchAiPanel"));
+
+export interface GlobalSearchProps {
+  enabled: boolean;
+  coreReady: boolean;
+  page: Page;
+  features?: FeatureSettings;
+  conversations?: ConversationSummary[];
+  selectedConversationId?: string;
+  learningAvailable: boolean;
+  openSearchRef?: RefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
+  onSelectConversation: (conversationId: string) => void;
+  onSelectSubtitle: (conversationId: string, subtitleId: number) => void;
+  onSelectLearningItem: (itemId: number) => void;
+  onSelectPage?: (page: Page) => void;
+  onSelectSettings: (category: SettingsCategory, apiTab?: ApiSettingsTab, highlightText?: string) => void;
+  onQuickAction: (action: QuickActionId) => void;
+  onCollectDictionaryEntry?: (entry: DictionaryEntry) => Promise<void>;
+}
+
+export type GlobalSearchPopoverProps = GlobalSearchProps & {
+  initialOpenOptions?: GlobalSearchOpenOptions | null;
+};
 
 export function GlobalSearchPopover({
   enabled,
@@ -67,24 +89,7 @@ export function GlobalSearchPopover({
   onQuickAction,
   onCollectDictionaryEntry,
   initialOpenOptions,
-}: {
-  enabled: boolean;
-  coreReady: boolean;
-  page: Page;
-  features?: FeatureSettings;
-  conversations?: ConversationSummary[];
-  selectedConversationId?: string;
-  learningAvailable: boolean;
-  openSearchRef?: RefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
-  onSelectConversation: (conversationId: string) => void;
-  onSelectSubtitle: (conversationId: string, subtitleId: number) => void;
-  onSelectLearningItem: (itemId: number) => void;
-  onSelectPage?: (page: Page) => void;
-  onSelectSettings: (category: SettingsCategory, apiTab?: ApiSettingsTab, highlightText?: string) => void;
-  onQuickAction: (action: QuickActionId) => void;
-  onCollectDictionaryEntry?: (entry: DictionaryEntry) => Promise<void>;
-  initialOpenOptions?: GlobalSearchOpenOptions | null;
-}) {
+}: GlobalSearchPopoverProps) {
   const storeConversations = useConversationSummaries(conversationsProp === undefined);
   const conversations = conversationsProp ?? storeConversations;
   const search = useGlobalSearch({
@@ -97,23 +102,6 @@ export function GlobalSearchPopover({
     features,
     initialOpenOptions,
   });
-
-  useLayoutEffect(() => {
-    if (!initialOpenOptions) return;
-    const input = search.inputRef.current;
-    if (!input) return;
-    input.focus();
-    const length = input.value.length;
-    if (length > 0) {
-      try {
-        input.setSelectionRange(length, length);
-      } catch {
-        // Ignore input types/environments that do not support selection ranges.
-      }
-    }
-    // Only run on initial mount handoff from the eager trigger shell.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     if (!openSearchRef) return;
@@ -391,35 +379,6 @@ export function GlobalSearchPopover({
     [search.dictionaryItems, showAll],
   );
 
-  const navigation = useGlobalSearchNavigation({
-    search,
-    mounted,
-    tabsHidden: ai.active,
-    learningAvailable,
-    showHomeView,
-    showSubtitles,
-    showConversations,
-    showLearning,
-    showDictionary,
-    showSettings,
-    clearingRecents,
-    visibleRecents,
-    discoverTabs: discoverEntries,
-    visibleSubtitles,
-    visibleConversations,
-    visibleLearning,
-    visibleDictionary,
-    visibleSettings,
-    visibleQuickActions,
-    activateRecent,
-    activateSubtitle,
-    activateConversation,
-    activateLearning,
-    activateSetting,
-    setExpandedDictKey,
-    onQuickAction,
-  });
-
   const handleSelectDiscoverTab = useCallback((tab: GlobalSearchTab) => {
     search.setTab(tab);
     search.inputRef.current?.focus();
@@ -429,6 +388,115 @@ export function GlobalSearchPopover({
     search.closeSearch(true);
     onQuickAction(actionId);
   }, [onQuickAction, search]);
+
+  useEffect(() => {
+    setExpandedDictKey(null);
+  }, [search.query, search.tab, search.filters]);
+
+  const flatActions = useMemo<FlatResultAction[]>(() => {
+    const actions: FlatResultAction[] = [];
+    if (showHomeView) {
+      if (!clearingRecents) {
+        for (const item of visibleRecents) {
+          actions.push({
+            id: `rec:${item.key}`,
+            activate: () => activateRecent(item),
+          });
+        }
+      }
+      for (const entry of discoverEntries) {
+        actions.push({
+          id: `disc:${entry.tab}`,
+          activate: () => handleSelectDiscoverTab(entry.tab),
+        });
+      }
+      return actions;
+    }
+    if (showSubtitles) {
+      for (const hit of visibleSubtitles) {
+        const sid = hit.subtitle.id;
+        const cid = hit.subtitle.conversation_id;
+        if (sid !== null && cid) {
+          actions.push({
+            id: `sub:${cid}:${sid}`,
+            activate: () => activateSubtitle(hit),
+          });
+        }
+      }
+    }
+    if (showConversations) {
+      for (const conv of visibleConversations) {
+        actions.push({
+          id: `conv:${conv.id}`,
+          activate: () => activateConversation(conv),
+        });
+      }
+    }
+    if (showLearning) {
+      for (const item of visibleLearning) {
+        actions.push({
+          id: `learn:${item.id}`,
+          activate: () => activateLearning(item),
+        });
+      }
+    }
+    if (showDictionary) {
+      visibleDictionary.forEach((entry, index) => {
+        const key = dictEntryKey(entry, index);
+        actions.push({
+          id: `dict:${key}`,
+          activate: () => setExpandedDictKey((current) => (current === key ? null : key)),
+        });
+      });
+    }
+    if (showSettings) {
+      for (const setting of visibleSettings) {
+        actions.push({
+          id: `set:${setting.id}`,
+          activate: () => activateSetting(setting),
+        });
+      }
+      for (const action of visibleQuickActions) {
+        actions.push({
+          id: `act:${action.id}`,
+          activate: () => handleActivateQuickAction(action.id),
+        });
+      }
+    }
+    return actions;
+  }, [
+    activateConversation,
+    activateLearning,
+    activateRecent,
+    activateSetting,
+    activateSubtitle,
+    clearingRecents,
+    discoverEntries,
+    handleActivateQuickAction,
+    handleSelectDiscoverTab,
+    showConversations,
+    showDictionary,
+    showHomeView,
+    showLearning,
+    showSettings,
+    showSubtitles,
+    visibleConversations,
+    visibleDictionary,
+    visibleLearning,
+    visibleQuickActions,
+    visibleRecents,
+    visibleSettings,
+    visibleSubtitles,
+  ]);
+
+  const navigation = useGlobalSearchNavigation({
+    search,
+    mounted,
+    tabsHidden: ai.active,
+    learningAvailable,
+    showHomeView,
+    flatActions,
+  });
 
   const trimmedQuery = search.query.trim();
   const subtitleDomainView = useMemo(() => ({
