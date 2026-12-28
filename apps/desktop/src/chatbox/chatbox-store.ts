@@ -1,4 +1,8 @@
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import {
+  createExternalStore,
+  useStoreSelector,
+  type StoreListener,
+} from "../shared/external-store";
 
 import {
   type ChatboxDraft,
@@ -9,8 +13,6 @@ import type {
   ChatboxComposeInput,
   ChatboxPreview,
 } from "./types";
-
-type Listener = () => void;
 
 export interface ChatboxTranslationBasis {
   original: string;
@@ -86,43 +88,28 @@ function createInitialChatboxState(): ChatboxStoreState {
   };
 }
 
-let currentState: ChatboxStoreState = createInitialChatboxState();
-const listeners = new Set<Listener>();
-
-const noopSubscribe = () => () => undefined;
-
-function notify(): void {
-  for (const listener of listeners) listener();
-}
+const chatboxStore = createExternalStore<ChatboxStoreState>(createInitialChatboxState);
 
 export function getChatboxState(): ChatboxStoreState {
-  return currentState;
+  return chatboxStore.get();
 }
 
 export function publishChatboxState(next: ChatboxStoreState): boolean {
-  if (next === currentState) return false;
-  currentState = next;
-  notify();
-  return true;
+  return chatboxStore.publish(next);
 }
 
 export function updateChatboxState(
   updater: (current: ChatboxStoreState) => ChatboxStoreState,
 ): ChatboxStoreState {
-  const next = updater(currentState);
-  publishChatboxState(next);
-  return currentState;
+  return chatboxStore.update(updater);
 }
 
-export function subscribeChatboxState(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+export function subscribeChatboxState(listener: StoreListener): () => void {
+  return chatboxStore.subscribe(listener);
 }
 
 export function resetChatboxStore(): void {
-  publishChatboxState(createInitialChatboxState());
+  chatboxStore.reset();
 }
 
 export function resolveChatboxDraftInput(
@@ -228,49 +215,7 @@ export function useChatboxSelector<T>(
   isEqual: (previous: T, next: T) => boolean = Object.is,
   enabled = true,
 ): T {
-  const selectorRef = useRef(selector);
-  const isEqualRef = useRef(isEqual);
-  selectorRef.current = selector;
-  isEqualRef.current = isEqual;
-  const cacheRef = useRef<{
-    hasValue: boolean;
-    state: ChatboxStoreState;
-    selector: (state: ChatboxStoreState) => T;
-    value: T;
-  }>({
-    hasValue: false,
-    state: currentState,
-    selector,
-    value: undefined as T,
-  });
-
-  const getSnapshot = useCallback(() => {
-    const state = getChatboxState();
-    const currentSelector = selectorRef.current;
-    const cached = cacheRef.current;
-    if (cached.hasValue && cached.state === state && cached.selector === currentSelector) {
-      return cached.value;
-    }
-    const next = currentSelector(state);
-    if (cached.hasValue && isEqualRef.current(cached.value, next)) {
-      cached.state = state;
-      cached.selector = currentSelector;
-      return cached.value;
-    }
-    cacheRef.current = {
-      hasValue: true,
-      state,
-      selector: currentSelector,
-      value: next,
-    };
-    return next;
-  }, []);
-
-  return useSyncExternalStore(
-    enabled ? subscribeChatboxState : noopSubscribe,
-    getSnapshot,
-    getSnapshot,
-  );
+  return useStoreSelector(chatboxStore, selector, { isEqual, enabled });
 }
 
 export function useChatboxComposerState(enabled = true): ChatboxComposerSnapshot {

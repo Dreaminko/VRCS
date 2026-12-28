@@ -3,6 +3,8 @@ import { Activity } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { vrchatNetworkStatus } from "../../capture/vrchat-network-status";
+import { samePlayerAudioSummary, useHealthSelector } from "../../core-client/health-store";
+import { shallowEqual } from "../../shared/external-store";
 import { recognitionEngineLabel } from "../../providers/recognition-services";
 import type {
   ConnectionState,
@@ -17,24 +19,44 @@ import { useTopStatusMotion } from "./useTopStatusMotion";
 
 const STATUS_EXPANDED_KEY = "vrcs.status-expanded";
 
+function sameTopStatusHealth(previous: Health | null, next: Health | null): boolean {
+  if (previous === next) return true;
+  if (!previous || !next) return false;
+  return (
+    previous.capture_requested === next.capture_requested
+    && previous.capture_running === next.capture_running
+    && previous.network_capture_requested === next.network_capture_requested
+    && previous.network_capture_running === next.network_capture_running
+    && previous.microphone_capture_state === next.microphone_capture_state
+    && shallowEqual(previous.osc, next.osc)
+    && shallowEqual(previous.unitext, next.unitext)
+    && shallowEqual(previous.vrchat_mute_sync, next.vrchat_mute_sync)
+    && shallowEqual(previous.vrchat_chatbox, next.vrchat_chatbox)
+    && samePlayerAudioSummary(previous.player_audio, next.player_audio)
+    && samePlayerAudioSummary(previous.network_capture, next.network_capture)
+  );
+}
+
 export function TopStatus({ connection, health, settings, apiProfiles = [], providerDefinitions = [], controls }: {
   connection: ConnectionState;
-  health: Health | null;
+  health?: Health | null;
   settings: Settings | null;
   apiProfiles?: ApiProfileView[];
   providerDefinitions?: ProviderDefinition[];
   controls?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const liveHealth = useHealthSelector((current) => (health === undefined ? current : null), sameTopStatusHealth);
+  const effectiveHealth = health !== undefined ? health : liveHealth;
   const [expanded, setExpanded] = useState(() => {
     try { return localStorage.getItem(STATUS_EXPANDED_KEY) !== "false"; }
     catch { return true; }
   });
   const motion = useTopStatusMotion(expanded);
   const connectionLabel = t(`status.connection.${connection}`);
-  const networkStatus = vrchatNetworkStatus(health, settings, t);
-  const statusLabel = networkStatus?.label ?? transcriptionStatusLabel(health, t);
-  const vrchatStatus = vrchatSendStatus(health, settings, t);
+  const networkStatus = vrchatNetworkStatus(effectiveHealth, settings, t);
+  const statusLabel = networkStatus?.label ?? transcriptionStatusLabel(effectiveHealth, t);
+  const vrchatStatus = vrchatSendStatus(effectiveHealth, settings, t);
   const toggleLabel = t(expanded ? "common.collapseNamed" : "common.expandNamed", { name: t("status.summary") });
   const toggle = (event: MouseEvent<HTMLButtonElement>) => {
     motion.prepare(event.detail > 0);

@@ -1,12 +1,11 @@
 import { Bell } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  currentSystemNotificationPreferences,
   sendSystemNotification,
-  subscribeSystemNotificationPreferences,
   updateSystemNotificationPreferences,
+  useSystemNotificationPreferences,
 } from "../../shared/system-notifications";
 import { PreferenceToggle } from "../SettingsControls";
 
@@ -16,10 +15,7 @@ export function NotificationSettingsCard({
   automationEnabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const prefs = useSyncExternalStore(
-    subscribeSystemNotificationPreferences,
-    currentSystemNotificationPreferences,
-  );
+  const prefs = useSystemNotificationPreferences();
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ kind: "sent" | "failed"; detail?: string } | null>(null);
 

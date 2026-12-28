@@ -55,7 +55,6 @@ export interface GlobalSearchProps {
   coreReady: boolean;
   page: Page;
   features?: FeatureSettings;
-  conversations?: ConversationSummary[];
   selectedConversationId?: string;
   learningAvailable: boolean;
   openSearchRef?: RefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
@@ -77,7 +76,6 @@ export function GlobalSearchPopover({
   coreReady,
   page,
   features,
-  conversations: conversationsProp,
   selectedConversationId,
   learningAvailable,
   openSearchRef,
@@ -90,8 +88,7 @@ export function GlobalSearchPopover({
   onCollectDictionaryEntry,
   initialOpenOptions,
 }: GlobalSearchPopoverProps) {
-  const storeConversations = useConversationSummaries(conversationsProp === undefined);
-  const conversations = conversationsProp ?? storeConversations;
+  const conversations = useConversationSummaries();
   const search = useGlobalSearch({
     enabled,
     coreReady,

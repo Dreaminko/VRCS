@@ -1,3 +1,5 @@
+import { createExternalStore, useStoreValue, type StoreListener } from "./external-store.ts";
+
 const REDUCED_MOTION_STORAGE_KEY = "vrcs.reducedMotion";
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
@@ -9,15 +11,14 @@ export function readReducedMotionPreference(): boolean {
   }
 }
 
-let preference = readReducedMotionPreference();
-const listeners = new Set<() => void>();
+const reducedMotionStore = createExternalStore<boolean>(readReducedMotionPreference);
 
 export function currentReducedMotionPreference(): boolean {
-  return preference;
+  return reducedMotionStore.get();
 }
 
 export function prefersReducedMotion(): boolean {
-  return preference || (typeof matchMedia === "function" && matchMedia(REDUCED_MOTION_QUERY).matches);
+  return reducedMotionStore.get() || (typeof matchMedia === "function" && matchMedia(REDUCED_MOTION_QUERY).matches);
 }
 
 function applyMotionPreference(): void {
@@ -32,35 +33,32 @@ function applyMotionPreference(): void {
   }
 }
 
-function notifyListeners(): void {
-  for (const listener of listeners) listener();
-}
-
 export function updateReducedMotionPreference(enabled: boolean): void {
-  preference = enabled;
   try {
     window.localStorage.setItem(REDUCED_MOTION_STORAGE_KEY, String(enabled));
   } catch {
     // Keep the current preference when storage is unavailable.
   }
+  reducedMotionStore.publish(enabled);
   applyMotionPreference();
-  notifyListeners();
 }
 
-export function subscribeReducedMotionPreference(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
+export function subscribeReducedMotionPreference(listener: StoreListener): () => void {
+  return reducedMotionStore.subscribe(listener);
+}
+
+export function useReducedMotionPreference(): boolean {
+  return useStoreValue(reducedMotionStore);
 }
 
 export function initializeMotionPreference(): () => void {
-  preference = readReducedMotionPreference();
+  reducedMotionStore.publish(readReducedMotionPreference());
   applyMotionPreference();
   const media = window.matchMedia(REDUCED_MOTION_QUERY);
   const onStorage = (event: StorageEvent) => {
     if (event.key !== null && event.key !== REDUCED_MOTION_STORAGE_KEY) return;
-    preference = readReducedMotionPreference();
+    reducedMotionStore.publish(readReducedMotionPreference());
     applyMotionPreference();
-    notifyListeners();
   };
   window.addEventListener("storage", onStorage);
   media.addEventListener("change", applyMotionPreference);

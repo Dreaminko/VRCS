@@ -1,7 +1,8 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 
 import { request } from "../core-client/transport";
 import type { ApiCapability, ApiProfileView, QwenRuntimeStatus } from "../providers/types";
+import { createExternalStore, useStoreValue } from "../shared/external-store";
 
 export const MANAGED_LLAMA_PROFILE_ID = "managed_llama_local";
 
@@ -205,28 +206,19 @@ interface LocalLlamaStoreState {
   loading: boolean;
 }
 
-let storeState: LocalLlamaStoreState = { models: [], loading: true };
+const localLlamaStore = createExternalStore<LocalLlamaStoreState>({ models: [], loading: true });
 let storeLoaded = false;
 let storeFailed = false;
 let storeRequestVersion = 0;
 let storePending: Promise<CustomLocalModelView[]> | undefined;
-const storeListeners = new Set<() => void>();
 
 function publishStore(patch: Partial<LocalLlamaStoreState>) {
-  storeState = { ...storeState, ...patch };
-  storeListeners.forEach((listener) => listener());
-}
-
-function subscribeStore(listener: () => void) {
-  storeListeners.add(listener);
-  return () => {
-    storeListeners.delete(listener);
-  };
+  localLlamaStore.update((current) => ({ ...current, ...patch }));
 }
 
 export function refreshLocalLlamaModels(force = false): Promise<CustomLocalModelView[]> {
   if (!force && storePending) return storePending;
-  if (!force && storeLoaded && !storeFailed) return Promise.resolve(storeState.models);
+  if (!force && storeLoaded && !storeFailed) return Promise.resolve(localLlamaStore.get().models);
   const version = ++storeRequestVersion;
   publishStore({ loading: !storeLoaded });
   storePending = localLlamaApi.status().then(
@@ -251,7 +243,7 @@ export function refreshLocalLlamaModels(force = false): Promise<CustomLocalModel
 }
 
 export function useLocalLlamaModels(enabled = true) {
-  const snapshot = useSyncExternalStore(subscribeStore, () => storeState);
+  const snapshot = useStoreValue(localLlamaStore);
   useEffect(() => {
     if (enabled) void refreshLocalLlamaModels().catch(() => undefined);
   }, [enabled]);

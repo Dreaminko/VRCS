@@ -1,8 +1,9 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { DEFAULT_CARD_TEMPLATES, cloneCardTemplateMap } from "../analysis-format";
 import { normalizeLearningLanguage } from "../language-control";
+import { useStoreValue, type SubscribableStore } from "../../shared/external-store";
 import { learningModelSelection } from "../../shared/protocol/model-selection";
 import type { Settings } from "../../shared/protocol/settings";
 import type { CardTemplateLayout, CustomCardBlock, CustomCardTemplate, LearningCardType } from "../types";
@@ -16,9 +17,14 @@ import {
 
 export type { LearningPreferences } from "../preferences";
 
+const learningPreferencesStore: SubscribableStore<string | null> = {
+  subscribe: subscribeLearningPreferences,
+  getSnapshot: learningPreferencesSnapshot,
+};
+
 export function useLearningAiConfiguration(settings?: Settings | null) {
   const { i18n } = useTranslation();
-  const serialized = useSyncExternalStore(subscribeLearningPreferences, learningPreferencesSnapshot);
+  const serialized = useStoreValue(learningPreferencesStore);
   const saved = useMemo(() => readLearningPreferences(serialized), [serialized]);
   const templates = useMemo(() => readCardTemplatePreferences(serialized), [serialized]);
   const fillBlankPreferences = useMemo(() => readFillBlankPreferences(serialized), [serialized]);

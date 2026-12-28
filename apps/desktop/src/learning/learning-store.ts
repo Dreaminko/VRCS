@@ -1,12 +1,9 @@
-import { useCallback, useSyncExternalStore } from "react";
-
+import { useStoreSelector } from "../shared/external-store";
 import type { LearningItemEdits } from "./learning-edits";
 import type { StreamingLearningAnalysis } from "./types";
 import {
-  getLearningItemEdits,
-  getStreamingLearningAnalysis,
-  subscribeLearningItemEdits,
-  subscribeStreamingLearningAnalysis,
+  learningItemEditsStore,
+  streamingLearningAnalysisStore,
 } from "./learning-store-core";
 
 export {
@@ -25,23 +22,23 @@ export {
   updateStreamingLearningAnalysisStage,
 } from "./learning-store-core";
 
-const noopSubscribe = () => () => undefined;
-const undefinedSnapshot = () => undefined;
+const EMPTY_STREAMING_RECORD: Record<number, StreamingLearningAnalysis | undefined> = {};
+const EMPTY_EDITS_RECORD: Record<number, LearningItemEdits> = {};
+const emptyStreamingState = () => EMPTY_STREAMING_RECORD;
+const emptyEditsState = () => EMPTY_EDITS_RECORD;
 
 export function useStreamingLearningAnalysis(
   itemId: number | null | undefined,
   enabled = true,
 ): StreamingLearningAnalysis | undefined {
   const active = enabled && itemId !== null && itemId !== undefined;
-  const getSnapshot = useCallback(
-    () => (active ? getStreamingLearningAnalysis(itemId) : undefined),
-    [active, itemId],
-  );
-
-  return useSyncExternalStore(
-    active ? subscribeStreamingLearningAnalysis : noopSubscribe,
-    active ? getSnapshot : undefinedSnapshot,
-    undefinedSnapshot,
+  return useStoreSelector(
+    streamingLearningAnalysisStore,
+    (byItem) => (active ? byItem[itemId] : undefined),
+    {
+      enabled: active,
+      disabledState: emptyStreamingState,
+    },
   );
 }
 
@@ -50,14 +47,12 @@ export function useLearningItemEdits(
   enabled = true,
 ): LearningItemEdits | undefined {
   const active = enabled && itemId !== null && itemId !== undefined;
-  const getSnapshot = useCallback(
-    () => (active ? getLearningItemEdits(itemId) : undefined),
-    [active, itemId],
-  );
-
-  return useSyncExternalStore(
-    active ? subscribeLearningItemEdits : noopSubscribe,
-    active ? getSnapshot : undefinedSnapshot,
-    undefinedSnapshot,
+  return useStoreSelector(
+    learningItemEditsStore,
+    (byItem) => (active ? byItem[itemId] : undefined),
+    {
+      enabled: active,
+      disabledState: emptyEditsState,
+    },
   );
 }

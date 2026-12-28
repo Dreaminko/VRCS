@@ -133,38 +133,49 @@ test("groupNoteLines groups titled sections, leading bullets, and varied bullet 
   );
 });
 
-test("settingsHealthKey ignores volatile player arrays and detects other health changes", async () => {
-  const { settingsHealthKey, isSettingsHealthEqual } = await loadTsxModule<
-    typeof import("../src/app/desktop-shell-pages.tsx")
-  >("../src/app/desktop-shell-pages.tsx");
+test("health-store structural comparators ignore volatile player arrays and detect meaningful changes", async () => {
+  const { samePlayerAudioSummary, sameLanguageSession } = await loadTsxModule<
+    typeof import("../src/core-client/health-store.ts")
+  >("../src/core-client/health-store.ts");
 
-  assert.equal(settingsHealthKey(null), null);
-  assert.equal(isSettingsHealthEqual(null, null), true);
+  assert.equal(samePlayerAudioSummary(undefined, undefined), true);
+  assert.equal(samePlayerAudioSummary(null, null), true);
 
-  const healthA = {
-    status: "ok",
-    asr_status: "ready",
-    capture_requested: false,
-    network_players: [{ id: "p1", name: "Alice" }],
-    player_audio: { enabled: true, players: [{ id: "p1" }] },
-    network_capture: { enabled: false, players: [{ id: "p2" }] },
-  } as unknown as Health;
+  const playerAudioA = {
+    phase: "running",
+    active_players: 2,
+    detail: null,
+    players: [{ speaker: { id: "p1", index: 0 }, distance_m: 1.5 }],
+  } as unknown as NonNullable<Health["player_audio"]>;
 
-  const healthB = {
-    status: "ok",
-    asr_status: "ready",
-    capture_requested: false,
-    network_players: [{ id: "p3", name: "Bob" }],
-    player_audio: { enabled: true, players: [] },
-    network_capture: { enabled: false, players: [{ id: "p9" }] },
-  } as unknown as Health;
+  const playerAudioB = {
+    phase: "running",
+    active_players: 2,
+    detail: null,
+    players: [{ speaker: { id: "p9", index: 3 }, distance_m: 4.2 }],
+  } as unknown as NonNullable<Health["player_audio"]>;
 
-  const healthC = {
-    ...healthA,
-    capture_requested: true,
-  } as unknown as Health;
+  const playerAudioC = {
+    ...playerAudioA,
+    phase: "waiting_key",
+  } as unknown as NonNullable<Health["player_audio"]>;
 
-  assert.equal(isSettingsHealthEqual(healthA, healthB), true);
-  assert.equal(isSettingsHealthEqual(healthA, healthC), false);
-  assert.notEqual(settingsHealthKey(healthA), settingsHealthKey(healthC));
+  assert.equal(samePlayerAudioSummary(playerAudioA, playerAudioB), true);
+  assert.equal(samePlayerAudioSummary(playerAudioA, playerAudioC), false);
+
+  const sessionA = {
+    kind: "preset",
+    preset_id: "ja-en",
+    preset_name: "JA-EN",
+    osc_translation_strategy: "preferred_only",
+    speaker_recognition_languages: ["ja"],
+    microphone_recognition_languages: ["en"],
+    translation: { mode: "enabled", speaker_targets: [], microphone_targets: [] },
+  } as unknown as Health["language_session"];
+
+  const sessionB = structuredClone(sessionA);
+  const sessionC = { ...structuredClone(sessionA), preset_id: "ko-en" } as unknown as Health["language_session"];
+
+  assert.equal(sameLanguageSession(sessionA, sessionB), true);
+  assert.equal(sameLanguageSession(sessionA, sessionC), false);
 });
