@@ -303,7 +303,7 @@ impl Placement {
         // Always revoke the pending request, including after an active drag.
         self.pending = None;
     }
-    #[cfg(any(windows, linux_vr))]
+    #[cfg(any(windows, linux_vr, test))]
     pub fn cancel_drag(&mut self) {
         if self.drag.take().is_some() {
             self.revision += 1;
