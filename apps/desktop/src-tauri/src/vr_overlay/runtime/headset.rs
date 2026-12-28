@@ -1,8 +1,6 @@
 #[cfg(any(windows, linux_vr))]
 use std::time::Instant;
 
-use tauri::AppHandle;
-
 use super::state::WorkerState;
 use super::{ResourceState, VrOverlayStatus, resource_error};
 use crate::vr_overlay::backend::{Backend, OverlayKind};
@@ -92,7 +90,6 @@ fn apply_headset_opacity_and_show(
 
 #[cfg(any(windows, linux_vr))]
 fn present_headset_surface(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     backend: &mut Backend,
@@ -139,11 +136,12 @@ fn present_headset_surface(
             state.surfaces.ui.layout.headset_pressed,
             None,
         ));
-        let visible =
-            state
-                .surfaces
-                .headset
-                .refresh(app, backend, OverlayKind::Headset, feedback)?;
+        let visible = state.surfaces.headset.refresh(
+            &mut state.surfaces.store,
+            backend,
+            OverlayKind::Headset,
+            feedback,
+        )?;
         apply_headset_opacity_and_show(
             state,
             backend,
@@ -194,7 +192,7 @@ fn present_headset_surface(
     };
 
     let visible = state.surfaces.headset.present(
-        app,
+        &mut state.surfaces.store,
         backend,
         OverlayKind::Headset,
         view,
@@ -327,13 +325,10 @@ fn build_headset_view(
 }
 
 pub(super) fn update_headset(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     backend: &mut Backend,
 ) {
-    #[cfg(all(not(windows), not(linux_vr)))]
-    let _ = app;
     #[cfg(windows)]
     let question_draft = state
         .ocr
@@ -392,7 +387,7 @@ pub(super) fn update_headset(
     }
 
     #[cfg(any(windows, linux_vr))]
-    let presented = present_headset_surface(app, state, status, backend, &snap, question_draft);
+    let presented = present_headset_surface(state, status, backend, &snap, question_draft);
     #[cfg(all(not(windows), not(linux_vr)))]
     let presented: Result<Option<(bool, f32)>, String> =
         Err("VR Overlay is only supported on Windows".into());

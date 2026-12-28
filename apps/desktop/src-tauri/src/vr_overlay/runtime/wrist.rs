@@ -1,8 +1,6 @@
 #[cfg(any(windows, linux_vr))]
 use std::time::Instant;
 
-use tauri::AppHandle;
-
 use super::state::WorkerState;
 use super::{ResourceState, VrOverlayStatus};
 use crate::vr_overlay::backend::Backend;
@@ -26,26 +24,24 @@ use vrcs_core::VrOverlayWristConfig;
 
 #[cfg(any(windows, linux_vr))]
 pub(super) fn refresh_wrist(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     backend: &mut Backend,
 ) {
-    render_wrist(app, state, status, backend, false);
+    render_wrist(state, status, backend, false);
 }
 
 #[cfg(any(windows, linux_vr))]
 pub(super) fn update_wrist(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     backend: &mut Backend,
 ) {
-    render_wrist(app, state, status, backend, true);
+    render_wrist(state, status, backend, true);
 }
 
 #[cfg(any(windows, linux_vr))]
-pub(super) fn update_edit_toolbar(app: &AppHandle, state: &mut WorkerState, backend: &mut Backend) {
+pub(super) fn update_edit_toolbar(state: &mut WorkerState, backend: &mut Backend) {
     let (pose, view, dark) = {
         let bridge = lock_unpoisoned(&state.bridge);
         let edit = bridge.layout_edit();
@@ -64,16 +60,17 @@ pub(super) fn update_edit_toolbar(app: &AppHandle, state: &mut WorkerState, back
     let origin = backend.ocr_tracking().ok().map(|t| t.2);
     let (Some(pose), Some(toolbar), Some(origin)) = (pose, view, origin) else {
         backend.hide(OverlayKind::EditToolbar);
-        state
-            .surfaces
-            .edit_toolbar
-            .stop(app, Some(backend), OverlayKind::EditToolbar);
+        state.surfaces.edit_toolbar.stop(
+            &mut state.surfaces.store,
+            Some(backend),
+            OverlayKind::EditToolbar,
+        );
         return;
     };
     let result = (|| -> Result<(), String> {
         backend.ensure_edit_toolbar(pose, origin)?;
         let ready = state.surfaces.edit_toolbar.present(
-            app,
+            &mut state.surfaces.store,
             backend,
             OverlayKind::EditToolbar,
             SurfaceView::EditToolbar { dark, toolbar },
@@ -252,7 +249,6 @@ fn build_dialogue_cache(
 #[cfg(any(windows, linux_vr))]
 #[allow(clippy::too_many_arguments)]
 fn present_wrist_dialogue(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     backend: &mut Backend,
@@ -298,7 +294,7 @@ fn present_wrist_dialogue(
         }
         let hover = state.surfaces.ui.dialogue.hover;
         let ready = state.surfaces.ui.dialogue.surface.refresh(
-            app,
+            &mut state.surfaces.store,
             backend,
             OverlayKind::Wrist,
             Some((hover, None, None)),
@@ -349,7 +345,7 @@ fn present_wrist_dialogue(
     let view =
         build_dialogue_surface_view(state, snap, placement, frame, notice.clone(), notice_error);
     let ready = state.surfaces.ui.dialogue.surface.present(
-        app,
+        &mut state.surfaces.store,
         backend,
         OverlayKind::Wrist,
         view,
@@ -426,7 +422,6 @@ fn build_dialogue_surface_view(
 
 #[cfg(any(windows, linux_vr))]
 fn render_wrist(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     backend: &mut Backend,
@@ -513,30 +508,29 @@ fn render_wrist(
             state.surfaces.dialogue_cache = None;
             state.surfaces.ui.dialogue.retention == Some(retention)
                 && state.surfaces.ui.dialogue.fade.active()
-                && state.surfaces.ui.dialogue.surface.hold_for_fade(
-                    app,
-                    backend,
-                    OverlayKind::Wrist,
-                )
+                && state
+                    .surfaces
+                    .ui
+                    .dialogue
+                    .surface
+                    .hold_for_fade(backend, OverlayKind::Wrist)
         } else if !business && !snap.edit_active {
             let hover = state.surfaces.ui.dialogue.hover;
             state.surfaces.ui.dialogue.surface.refresh(
-                app,
+                &mut state.surfaces.store,
                 backend,
                 OverlayKind::Wrist,
                 Some((hover, None, None)),
             )?
         } else {
-            let Some(ready) = present_wrist_dialogue(
-                app, state, status, backend, &snap, &placement, retention, now,
-            )?
+            let Some(ready) =
+                present_wrist_dialogue(state, status, backend, &snap, &placement, retention, now)?
             else {
                 return Ok(());
             };
             ready
         };
         finalize_wrist_visibility(
-            app,
             state,
             status,
             backend,
@@ -560,7 +554,6 @@ fn render_wrist(
 #[cfg(any(windows, linux_vr))]
 #[allow(clippy::too_many_arguments)]
 fn finalize_wrist_visibility(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     backend: &mut Backend,
@@ -572,7 +565,13 @@ fn finalize_wrist_visibility(
     ready: bool,
     now: Instant,
 ) -> Result<(), String> {
-    if state.surfaces.ui.dialogue.surface.current_frame(app) {
+    if state
+        .surfaces
+        .ui
+        .dialogue
+        .surface
+        .current_frame(&state.surfaces.store)
+    {
         state.surfaces.ui.dialogue.retention = state.surfaces.ui.dialogue.pending;
     }
     // Ordinary content updates keep their current alpha while the renderer replaces pixels.
@@ -599,12 +598,11 @@ fn finalize_wrist_visibility(
         ResourceState::ReadyHidden
     };
     if !target && !fade.animating {
-        state
-            .surfaces
-            .ui
-            .dialogue
-            .surface
-            .stop(app, Some(backend), OverlayKind::Wrist);
+        state.surfaces.ui.dialogue.surface.stop(
+            &mut state.surfaces.store,
+            Some(backend),
+            OverlayKind::Wrist,
+        );
     }
     status.wrist.last_error_code = None;
     Ok(())
@@ -612,7 +610,6 @@ fn finalize_wrist_visibility(
 
 #[cfg(all(not(windows), not(linux_vr)))]
 pub(super) fn update_wrist(
-    _app: &AppHandle,
     _state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     _backend: &mut Backend,

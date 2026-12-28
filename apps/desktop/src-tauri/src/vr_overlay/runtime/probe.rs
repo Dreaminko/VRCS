@@ -211,8 +211,7 @@ pub(super) fn reset_detached_state(app: &AppHandle, state: &mut WorkerState) {
         .layout_edit_mut()
         .cancel_grab();
     #[cfg(any(windows, linux_vr))]
-    crate::vr_overlay::surface::release_gpu(app);
-    #[cfg(not(any(windows, linux_vr)))]
+    crate::vr_overlay::surface::release_gpu(&mut state.surfaces.store);
     let _ = app;
     if let Some(mut backend) = state.conn.backend.take() {
         backend.hide_all();

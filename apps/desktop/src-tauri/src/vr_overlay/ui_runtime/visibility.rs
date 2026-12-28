@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use std::time::Instant;
-use tauri::AppHandle;
 use vrcs_core::VrOverlayConfig;
 
 use super::UiRuntime;
@@ -12,6 +11,7 @@ use crate::vr_overlay::layout_edit::{EditDraft, GrabTarget};
 use crate::vr_overlay::placement::{Mode, Pose};
 use crate::vr_overlay::player_display;
 use crate::vr_overlay::pose::{DeviceId, SpaceId};
+use crate::vr_overlay::surface::SurfaceStore;
 use crate::vr_overlay::surface_protocol::SurfaceView;
 use crate::vr_overlay::ui_driver;
 use crate::vr_overlay::wrist_menu;
@@ -217,7 +217,7 @@ impl UiRuntime {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn present_menu_surfaces(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &mut Backend,
         config: &VrOverlayConfig,
         ctx: &TickContext,
@@ -249,7 +249,7 @@ impl UiRuntime {
                 }
                 backend.ensure_wrist_menu(active_menu_cfg)?;
                 let ready = self.menu.surface.present(
-                    app,
+                    surfaces,
                     backend,
                     OverlayKind::WristMenu,
                     frame.clone(),
@@ -260,7 +260,7 @@ impl UiRuntime {
                 ready
             } else if self.menu.visible {
                 self.menu.surface.refresh(
-                    app,
+                    surfaces,
                     backend,
                     OverlayKind::WristMenu,
                     Some((hovered, self.menu.pressed, hold_progress)),
@@ -268,11 +268,12 @@ impl UiRuntime {
             } else if self.menu.fade.active() {
                 self.menu
                     .surface
-                    .hold_for_fade(app, backend, OverlayKind::WristMenu)
+                    .hold_for_fade(backend, OverlayKind::WristMenu)
             } else {
                 false
             };
-            let ready = ready && (self.menu.fade.active() || self.menu.surface.current_frame(app));
+            let ready =
+                ready && (self.menu.fade.active() || self.menu.surface.current_frame(surfaces));
             let panel_ready = if panel_visible
                 && (business || menu_ui_changed || self.menu.panel_frame.is_none())
             {
@@ -286,7 +287,7 @@ impl UiRuntime {
                 });
                 backend.ensure_wrist_menu_panel(active_menu_cfg)?;
                 let ready = self.menu.panel_surface.present(
-                    app,
+                    surfaces,
                     backend,
                     OverlayKind::WristMenuPanel,
                     frame.clone(),
@@ -297,7 +298,7 @@ impl UiRuntime {
                 ready
             } else if panel_visible {
                 self.menu.panel_surface.refresh(
-                    app,
+                    surfaces,
                     backend,
                     OverlayKind::WristMenuPanel,
                     Some((menu_panel_hovered, self.menu.panel_pressed, None)),
@@ -308,12 +309,12 @@ impl UiRuntime {
             {
                 self.menu
                     .panel_surface
-                    .hold_for_fade(app, backend, OverlayKind::WristMenuPanel)
+                    .hold_for_fade(backend, OverlayKind::WristMenuPanel)
             } else {
                 false
             };
             let panel_ready = panel_ready
-                && (self.menu.fade.active() || self.menu.panel_surface.current_frame(app));
+                && (self.menu.fade.active() || self.menu.panel_surface.current_frame(surfaces));
             let fade = self.menu.fade.advance(self.menu.visible, ready, now);
             if ready && (ctx.edit_active || fade.factor > 0.0 || fade.animating) {
                 let menu_opacity = active_menu_cfg.opacity.clamp(0.1, 1.0);
@@ -338,12 +339,12 @@ impl UiRuntime {
             if !self.menu.visible && !fade.animating {
                 self.menu
                     .surface
-                    .stop(app, Some(backend), OverlayKind::WristMenu);
+                    .stop(surfaces, Some(backend), OverlayKind::WristMenu);
             }
             if !panel_visible && (self.menu.visible || !fade.animating) {
                 self.menu
                     .panel_surface
-                    .stop(app, Some(backend), OverlayKind::WristMenuPanel);
+                    .stop(surfaces, Some(backend), OverlayKind::WristMenuPanel);
                 self.menu.panel_frame = None;
             }
             Ok(())

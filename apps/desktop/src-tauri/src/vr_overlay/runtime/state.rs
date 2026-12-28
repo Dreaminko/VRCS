@@ -84,6 +84,8 @@ pub(super) struct DashboardRuntimeState {
 
 #[cfg(any(windows, linux_vr))]
 pub(super) struct SurfaceRuntimeState {
+    pub(super) store: crate::vr_overlay::surface::SurfaceStore,
+    pub(super) font_revision: u64,
     pub(super) ui: crate::vr_overlay::ui_runtime::UiRuntime,
     pub(super) edit_toolbar: crate::vr_overlay::surface::SurfaceRenderer,
     pub(super) headset: crate::vr_overlay::surface::SurfaceRenderer,

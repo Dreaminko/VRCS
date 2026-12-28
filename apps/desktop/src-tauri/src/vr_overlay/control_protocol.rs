@@ -49,7 +49,7 @@ impl ControlAction {
         }
     }
 
-    #[cfg(any(windows, linux_vr, test))]
+    #[cfg(any(all(any(windows, linux_vr), debug_assertions), test))]
     pub fn region_id(&self) -> u8 {
         match self {
             // Keep personnel navigation and pages at 4 and above; reserve 30+ for auxiliary buttons.

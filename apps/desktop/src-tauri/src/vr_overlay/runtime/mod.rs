@@ -8,6 +8,8 @@ mod tick;
 mod worker;
 mod wrist;
 
+#[cfg(any(windows, linux_vr))]
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
@@ -182,6 +184,10 @@ pub struct Manager {
     pending_control: Arc<Mutex<PendingControl>>,
     latest_config: Arc<Mutex<Option<(VrOverlayConfig, VrOcrConfig)>>>,
     latest_dashboard: Arc<Mutex<Option<Arc<DashboardViewModel>>>>,
+    #[cfg(any(windows, linux_vr))]
+    custom_font: Arc<Mutex<Option<String>>>,
+    #[cfg(any(windows, linux_vr))]
+    custom_font_revision: Arc<AtomicU64>,
     stopping: Mutex<Option<Arc<AtomicBool>>>,
     wakeup: Arc<AtomicBool>,
     worker_thread: Arc<Mutex<Option<std::thread::Thread>>>,
@@ -212,6 +218,10 @@ impl Manager {
             pending_control: Arc::new(Mutex::new(PendingControl::default())),
             latest_config: Arc::new(Mutex::new(None)),
             latest_dashboard: Arc::new(Mutex::new(None)),
+            #[cfg(any(windows, linux_vr))]
+            custom_font: Arc::new(Mutex::new(None)),
+            #[cfg(any(windows, linux_vr))]
+            custom_font_revision: Arc::new(AtomicU64::new(0)),
             stopping: Mutex::new(None),
             wakeup: Arc::new(AtomicBool::new(false)),
             worker_thread: Arc::new(Mutex::new(None)),
@@ -239,6 +249,13 @@ impl Manager {
     pub fn update_dashboard(&self, view: DashboardViewModel) -> Result<(), String> {
         *lock_unpoisoned(&self.latest_dashboard) = Some(Arc::new(view));
         Ok(())
+    }
+
+    #[cfg(any(windows, linux_vr))]
+    pub fn set_custom_font(&self, font: Option<String>) {
+        if update_custom_font_slot(&self.custom_font, &self.custom_font_revision, font) {
+            self.wake_worker();
+        }
     }
 
     pub fn start(
@@ -277,6 +294,10 @@ impl Manager {
         let latest_config = self.latest_config.clone();
         let latest_dashboard = self.latest_dashboard.clone();
         let bridge = self.bridge.clone();
+        #[cfg(any(windows, linux_vr))]
+        let custom_font = self.custom_font.clone();
+        #[cfg(any(windows, linux_vr))]
+        let custom_font_revision = self.custom_font_revision.clone();
         let wakeup = self.wakeup.clone();
         self.wakeup.store(false, Ordering::Release);
         let worker = std::thread::Builder::new()
@@ -290,6 +311,10 @@ impl Manager {
                     latest_config,
                     latest_dashboard,
                     bridge,
+                    #[cfg(any(windows, linux_vr))]
+                    custom_font,
+                    #[cfg(any(windows, linux_vr))]
+                    custom_font_revision,
                     stopping,
                     wakeup,
                     initial_config,
@@ -468,4 +493,19 @@ pub(super) fn unix_timestamp() -> String {
         .duration_since(UNIX_EPOCH)
         .map(|value| value.as_secs().to_string())
         .unwrap_or_else(|_| "0".into())
+}
+
+#[cfg(any(windows, linux_vr))]
+fn update_custom_font_slot(
+    slot: &Mutex<Option<String>>,
+    revision: &AtomicU64,
+    font: Option<String>,
+) -> bool {
+    let mut guard = lock_unpoisoned(slot);
+    if *guard == font {
+        return false;
+    }
+    *guard = font;
+    revision.fetch_add(1, Ordering::Release);
+    true
 }

@@ -50,6 +50,7 @@ pub(crate) fn menu_progress_changed(a: &SurfaceView, b: &SurfaceView) -> bool {
 }
 
 /// Returns true if two `SurfaceLayout`s have identical interactive geometry.
+#[cfg(any(debug_assertions, test))]
 pub(crate) fn same_layout_geometry(prev: Option<&SurfaceLayout>, next: &SurfaceLayout) -> bool {
     prev.is_some_and(|prev| {
         prev.key == next.key
@@ -122,16 +123,19 @@ pub(crate) fn update_surface_state(
 }
 
 /// Renders a surface with `GpuUiEngine::render_surface` and validates its layout
-/// whenever geometry changes (or when no prior layout exists).
+/// in debug and test builds whenever geometry changes (or when no prior layout exists).
 pub(crate) fn render_and_validate(
     engine: &mut GpuUiEngine,
-    surface_id: SurfaceId,
+    #[cfg_attr(not(any(debug_assertions, test)), allow(unused_variables))] surface_id: SurfaceId,
     state: &SurfaceState,
     runtime: &mut SurfaceRuntimeState,
-    prev_layout: Option<&SurfaceLayout>,
+    #[cfg_attr(not(any(debug_assertions, test)), allow(unused_variables))] prev_layout: Option<
+        &SurfaceLayout,
+    >,
     now: Instant,
 ) -> Result<(SurfaceLayout, DrawList), String> {
     let (layout, draw) = engine.render_surface(state, runtime, now);
+    #[cfg(any(debug_assertions, test))]
     if !same_layout_geometry(prev_layout, &layout) {
         layout.validate(surface_id)?;
     }

@@ -188,8 +188,8 @@ fn write_stored_config(app: &tauri::AppHandle, config: &CustomFontConfig) -> Res
 
 fn sync_vr_overlay_font(app: &tauri::AppHandle, font: Option<String>) {
     #[cfg(any(windows, linux_vr))]
-    if let Some(hub) = app.try_state::<crate::vr_overlay::surface::SurfaceHub>() {
-        hub.set_custom_font(font);
+    if let Some(manager) = app.try_state::<crate::vr_overlay::Manager>() {
+        manager.set_custom_font(font);
     }
     #[cfg(not(any(windows, linux_vr)))]
     let _ = (app, font);
