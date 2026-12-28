@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager as _, State, WebviewWindow};
 use vrcs_core::VrOverlayConfig;
 
+use super::bridge::BridgeCoordinator;
 use super::control_protocol::{ControlAction, ControlSnapshot, ControlSource};
 use super::dashboard::{DashboardAction, DashboardSaveState, DashboardState, DashboardViewModel};
 use super::gpu_ui::SurfaceRuntimeState;
@@ -20,7 +21,7 @@ use super::gpu_ui::painter_d3d11::{D3d11Painter, D3d11SurfaceTarget};
 use super::interaction::{Hit, Key, Kind, Router, Sample, Surface};
 use super::layout_edit::{EditPhase, EditTarget, EditToolbarAction, GrabTarget, LayoutEditSession};
 use super::ocr_wrist::{self, Action, LaserEvent, View};
-use super::placement::{Mode, Placement, Pose, Request};
+use super::placement::{Mode, Pose, Request};
 use super::surface_protocol::{
     READER_DRAG_REGION, SurfaceId, SurfaceKey, SurfaceLayout, SurfaceState, SurfaceView,
     reader_action,
@@ -199,7 +200,7 @@ struct Preview {
     pressed: Option<u8>,
     hold_progress: Option<f32>,
     cursor: Option<[f32; 2]>,
-    placement: Arc<Mutex<Placement>>,
+    bridge: Arc<Mutex<BridgeCoordinator>>,
     placement_revision: u64,
     layout_edit: LayoutEditSession,
     edit_config: VrOverlayConfig,
@@ -228,7 +229,7 @@ struct Preview {
 }
 
 impl Preview {
-    fn new(live: bool, placement: Arc<Mutex<Placement>>) -> Self {
+    fn new(live: bool, bridge: Arc<Mutex<BridgeCoordinator>>) -> Self {
         let view = mock::load_fixture_view();
         let controls = mock::default_controls(live, &view);
         let mut dashboard = DashboardState::new();
@@ -263,7 +264,7 @@ impl Preview {
             pressed: None,
             hold_progress: None,
             cursor: None,
-            placement,
+            bridge,
             placement_revision: 0,
             layout_edit: LayoutEditSession::default(),
             edit_config,
@@ -308,7 +309,8 @@ impl Preview {
     }
 
     fn info(&self) -> Info {
-        let p = self.placement.lock().expect("vr placement lock");
+        let bridge = self.bridge.lock().expect("vr bridge lock");
+        let p = bridge.placement();
         let (width, height) = self.surface_dimensions();
         let edit_mode = self.layout_edit.is_active()
             || self.layout_edit.phase == EditPhase::WaitingForDashboardClose;
@@ -415,9 +417,10 @@ impl Preview {
         self.router.cancel();
         self.pointer.event(LaserEvent::Leave, None);
         self.dashboard.clear_pointer();
-        self.placement
+        self.bridge
             .lock()
-            .expect("vr placement lock")
+            .expect("vr bridge lock")
+            .placement_mut()
             .cancel_drag();
         self.layout_edit.cancel_grab();
         self.reader_drag = None;
@@ -501,11 +504,11 @@ impl Preview {
                     .enter(&self.edit_config, false, Some(mock::head_pose()));
                 self.layout_edit.selected = Some(EditTarget::Headset);
             }
-            self.layout_edit.error = if scene == Scene::Error {
+            self.layout_edit.set_error(if scene == Scene::Error {
                 Some("Synthetic layout save failed".into())
             } else {
                 None
-            };
+            });
             if scene == Scene::Empty {
                 self.layout_edit.selected = None;
             } else if self.layout_edit.selected.is_none() {
@@ -562,7 +565,7 @@ impl Preview {
                 }
                 let session = self.session;
                 let generation = self.generation + 1;
-                *self = Self::new(false, Arc::new(Mutex::new(Placement::default())));
+                *self = Self::new(false, Arc::new(Mutex::new(BridgeCoordinator::default())));
                 self.session = session;
                 self.generation = generation;
             }
@@ -623,9 +626,10 @@ impl Preview {
             }
             Operation::OriginChanged => {
                 self.cancel();
-                self.placement
+                self.bridge
                     .lock()
-                    .expect("vr placement lock")
+                    .expect("vr bridge lock")
+                    .placement_mut()
                     .reset_tracking();
                 self.layout_edit.cancel_grab();
                 self.reader_world_anchored = false;
@@ -795,7 +799,11 @@ impl Preview {
             },
             generation: u64::from(self.generation),
             revision: if self.panel == 2 {
-                self.placement.lock().expect("vr placement lock").revision
+                self.bridge
+                    .lock()
+                    .expect("vr bridge lock")
+                    .placement()
+                    .revision()
             } else {
                 u64::from(self.revision)
             },
@@ -832,9 +840,10 @@ impl Preview {
     fn input(&mut self, input: Input) -> Result<Vec<Effect>, String> {
         let continuing_drag = (self.panel == 2
             && self
-                .placement
+                .bridge
                 .lock()
-                .expect("vr placement lock")
+                .expect("vr bridge lock")
+                .placement()
                 .dragging()
                 .is_some())
             || (self.panel == 4 && self.reader_drag.is_some())
@@ -932,7 +941,8 @@ impl Preview {
                 ))
             )
             && {
-                let placement = self.placement.lock().expect("vr placement lock");
+                let bridge = self.bridge.lock().expect("vr bridge lock");
+                let placement = bridge.placement();
                 placement.display_mode() == Mode::World && !placement.busy()
             };
         let stepped = ui_driver::step_router(
@@ -980,7 +990,8 @@ impl Preview {
         controller: Pose,
     ) {
         {
-            let mut p = self.placement.lock().expect("vr placement lock");
+            let mut bridge = self.bridge.lock().expect("vr bridge lock");
+            let p = bridge.placement_mut();
             if self.panel == 2 && !edit_routing && p.dragging().is_some() {
                 p.drag(1, controller, None, 0.0, 0.0);
             }
@@ -1165,10 +1176,11 @@ impl Preview {
                 _ => self.pressed = None,
             },
             2 => {
-                let mut p = self.placement.lock().expect("vr placement lock");
+                let mut bridge = self.bridge.lock().expect("vr bridge lock");
+                let p = bridge.placement_mut();
                 let panel_pose = Some(p.absolute_pose().unwrap_or_else(mock::wrist_pose));
                 if let Some(request) =
-                    ui_driver::route_dialogue_event(&mut p, event, Some(controller), panel_pose)
+                    ui_driver::route_dialogue_event(p, event, Some(controller), panel_pose)
                 {
                     effects.push(Effect::Placement(request));
                 }
@@ -1390,9 +1402,10 @@ impl Preview {
             return None;
         }
         self.dirty = true;
-        self.placement
+        self.bridge
             .lock()
-            .expect("vr placement lock")
+            .expect("vr bridge lock")
+            .placement_mut()
             .set_mode(
                 mode,
                 (mode == Mode::World).then(|| dialogue::in_front(mock::head_pose())),
@@ -1495,12 +1508,16 @@ impl Preview {
                 self.last_action = format!("Mock: {action:?}");
             }
             Effect::Placement(request) => {
-                self.placement.lock().expect("vr placement lock").resolve(
-                    request.id,
-                    !self.fail_save,
-                    self.fail_save
-                        .then(|| "Synthetic save failed; previous anchor restored".into()),
-                );
+                self.bridge
+                    .lock()
+                    .expect("vr bridge lock")
+                    .placement_mut()
+                    .resolve(
+                        request.id,
+                        !self.fail_save,
+                        self.fail_save
+                            .then(|| "Synthetic save failed; previous anchor restored".into()),
+                    );
                 self.last_action = format!(
                     "Mock anchor: {:?}{}",
                     request.mode,
@@ -1584,7 +1601,8 @@ impl Preview {
                 self.dirty = true;
             }
         }
-        let mut placement = self.placement.lock().expect("vr placement lock");
+        let mut bridge = self.bridge.lock().expect("vr bridge lock");
+        let placement = bridge.placement_mut();
         placement.sync_mode(Mode::from_config(&self.view.wrist.anchor_mode));
         placement.sync_follow_view(self.view.wrist.follow_view);
         Ok(())
@@ -1687,8 +1705,12 @@ impl Preview {
             self.layout_changed();
         }
         if !self.live {
-            let placement = self.placement.lock().expect("vr placement lock");
-            mock::sync_mock_dashboard_from_controls(&mut self.view, &self.controls, &placement);
+            let bridge = self.bridge.lock().expect("vr bridge lock");
+            mock::sync_mock_dashboard_from_controls(
+                &mut self.view,
+                &self.controls,
+                bridge.placement(),
+            );
         }
         self.dashboard.update_view(&self.view);
         self.dashboard.ui.edit_active = self.layout_edit.is_active();
@@ -1696,13 +1718,14 @@ impl Preview {
             self.layout_edit.phase == EditPhase::WaitingForDashboardClose;
         self.dashboard.ui.edit_dirty = self.layout_edit.is_dirty();
         self.dashboard.ui.edit_saving = self.layout_edit.is_saving();
-        self.dashboard.ui.edit_error = self.layout_edit.error.clone();
-        let mut placement = self.placement.lock().expect("vr placement lock");
+        self.dashboard.ui.edit_error = self.layout_edit.error_cloned();
+        let mut bridge = self.bridge.lock().expect("vr bridge lock");
+        let placement = bridge.placement_mut();
         if self.tracking {
             placement.update_head(mock::head_pose());
             placement.initialize_world(dialogue::in_front(mock::head_pose()));
         }
-        self.dirty |= placement.revision != self.placement_revision;
+        self.dirty |= placement.revision() != self.placement_revision;
     }
 
     fn surface_view(&self) -> Option<SurfaceView> {
@@ -1728,7 +1751,7 @@ impl Preview {
                 },
             );
         }
-        let placement = self.placement.lock().expect("vr placement lock");
+        let bridge = self.bridge.lock().expect("vr bridge lock");
         mock::build_fixture_panel_view(mock::FixtureViewContext {
             panel: self.panel,
             scene: self.scene,
@@ -1736,7 +1759,7 @@ impl Preview {
             controls: &self.controls,
             view: &self.view,
             dashboard_ui: &self.dashboard.ui,
-            placement: &placement,
+            placement: bridge.placement(),
             layout_edit: &self.layout_edit,
             edit_config: &self.edit_config,
             reader: &self.reader,
@@ -1752,7 +1775,12 @@ impl Preview {
         if !self.dirty {
             return Ok(());
         }
-        let placement_revision = self.placement.lock().expect("vr placement lock").revision;
+        let placement_revision = self
+            .bridge
+            .lock()
+            .expect("vr bridge lock")
+            .placement()
+            .revision();
         let mut view = self.surface_view().ok_or("Unknown preview panel")?;
         if self
             .surface
@@ -1848,7 +1876,7 @@ pub fn mode() -> Option<bool> {
 
 pub fn setup(app: &tauri::AppHandle, live: bool) -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var_os("VRCS_VR_SURFACE_SMOKE").is_some() {
-        let mut preview = Preview::new(false, Arc::new(Mutex::new(Placement::default())));
+        let mut preview = Preview::new(false, Arc::new(Mutex::new(BridgeCoordinator::default())));
         let mut views = Vec::new();
         for panel in [0, 2, 3, 5, 8, 10, 12, 13] {
             if panel == 13 {
@@ -1963,12 +1991,12 @@ pub fn setup(app: &tauri::AppHandle, live: bool) -> Result<(), Box<dyn std::erro
     }
     app.add_capability(include_str!("../../../vr-preview.capability.json"))?;
     let manager = app.state::<super::Manager>();
-    let placement = if live {
-        manager.placement.clone()
+    let bridge = if live {
+        manager.bridge.clone()
     } else {
-        Arc::new(Mutex::new(Placement::default()))
+        Arc::new(Mutex::new(BridgeCoordinator::default()))
     };
-    app.manage(PreviewState(Mutex::new(Preview::new(live, placement))));
+    app.manage(PreviewState(Mutex::new(Preview::new(live, bridge))));
     tauri::WebviewWindowBuilder::new(
         app,
         "vr-preview",
@@ -2022,11 +2050,11 @@ pub fn vr_preview_update(
     }
     let expected_players = if p.live {
         let (controls, players, revision) = {
-            let hub = manager.controls.lock().map_err(|e| e.to_string())?;
+            let bridge = manager.bridge.lock().map_err(|e| e.to_string())?;
             (
-                hub.snapshot(),
-                hub.player_display().clone(),
-                hub.player_display_revision(),
+                bridge.snapshot(),
+                bridge.player_display().clone(),
+                bridge.player_display_revision(),
             )
         };
         let expected = (controls.owner_epoch, revision);
@@ -2058,14 +2086,14 @@ pub fn vr_preview_update(
         match effect {
             Effect::PlayerDisplay(action) => super::control_dispatch::dispatch_player_display(
                 window.app_handle(),
-                &manager.controls,
+                &manager.bridge,
                 ControlSource::DevPreview,
                 expected_players,
                 action,
             ),
             Effect::Control(action) => super::control_dispatch::dispatch_control(
                 window.app_handle(),
-                &manager.controls,
+                &manager.bridge,
                 ControlSource::DevPreview,
                 action,
             ),
@@ -2073,17 +2101,14 @@ pub fn vr_preview_update(
                 .emit_to("main", "vr-dashboard-action", action)
                 .map_err(|e| e.to_string())?,
             Effect::Placement(request) => {
-                let hub = manager.controls.lock().map_err(|e| e.to_string())?;
-                let epoch = if hub.active() {
-                    hub.snapshot().owner_epoch
-                } else {
-                    0
+                let epoch = {
+                    let bridge = manager.bridge.lock().map_err(|e| e.to_string())?;
+                    bridge.active_owner_epoch()
                 };
-                drop(hub);
                 super::ui_runtime::dispatch_placement(
                     window.app_handle(),
                     epoch,
-                    &manager.placement,
+                    &manager.bridge,
                     request,
                 );
             }

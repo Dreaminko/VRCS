@@ -215,7 +215,7 @@ pub(super) fn build_fixture_panel_view(ctx: FixtureViewContext<'_>) -> Option<Su
                 mode: ctx.placement.display_mode(),
                 follow_view: ctx.placement.follow_view(),
                 busy: ctx.placement.busy(),
-                error: ctx.placement.error.clone(),
+                error: ctx.placement.error_cloned(),
                 font_size: 28,
                 opacity: 0.94,
                 edit_mode: ctx

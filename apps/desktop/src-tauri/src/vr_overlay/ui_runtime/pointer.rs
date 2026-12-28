@@ -267,7 +267,8 @@ impl UiRuntime {
         let players_open = !ctx.edit_active && self.menu.ui.page != wrist_menu::Page::Home;
         let (menu_view, menu_panel_view) =
             self.build_menu_views(backend, ctx, tick, active_menu_cfg, players_open);
-        let placement = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.placement);
+        let bridge = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge);
+        let placement = bridge.placement();
         let [
             menu_key,
             menu_panel_key,
@@ -278,7 +279,7 @@ impl UiRuntime {
         ] = self.build_surface_keys(
             &surfaces,
             ctx.edit_active,
-            placement.revision,
+            placement.revision(),
             tick.reader_revision,
             menu_layout.as_deref(),
             menu_panel_layout.as_deref(),
@@ -296,7 +297,7 @@ impl UiRuntime {
         let keys = self.collect_active_keys(
             backend,
             ctx,
-            &placement,
+            placement,
             menu_input_ready,
             dialogue_input_ready,
             players_open,
@@ -327,7 +328,7 @@ impl UiRuntime {
             menu_input_ready,
             dialogue_input_ready,
             players_open,
-            &placement,
+            placement,
             self.dialogue.revision,
             vis,
             menu_key,
@@ -516,7 +517,7 @@ impl UiRuntime {
             }
             if dialogue_input_ready
                 && backend.visible(OverlayKind::Wrist)
-                && self.dialogue.revision == Some(placement.revision)
+                && self.dialogue.revision == Some(placement.revision())
                 && (has_dialogue_layout || placement.dragging().is_some())
             {
                 keys.push(dialogue_key);
@@ -573,7 +574,7 @@ impl UiRuntime {
                 menu_input_ready && backend.visible(OverlayKind::WristMenu),
                 dialogue_input_ready
                     && backend.visible(OverlayKind::Wrist)
-                    && dialogue_revision == Some(placement.revision),
+                    && dialogue_revision == Some(placement.revision()),
                 backend.visible(OverlayKind::OcrWrist),
                 menu_input_ready && players_open && backend.visible(OverlayKind::WristMenuPanel),
             ];

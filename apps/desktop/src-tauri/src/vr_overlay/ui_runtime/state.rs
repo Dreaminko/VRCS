@@ -3,10 +3,10 @@ use std::time::Instant;
 use vrcs_core::VrOverlayConfig;
 
 use super::super::backend::OverlayKind;
+use super::super::bridge::BridgeCoordinator;
 use super::super::control_protocol::ControlSnapshot;
 use super::super::interaction::{Key, Router};
-use super::super::layout_edit::LayoutEditSession;
-use super::super::placement::{Mode, Placement};
+use super::super::placement::Mode;
 use super::super::player_display;
 use super::super::pose::{DeviceId, PointerId, SpaceId};
 use super::super::surface::SurfaceRenderer;
@@ -215,8 +215,7 @@ impl Default for PointerState {
 }
 
 pub struct LayoutEditState {
-    pub placement: Arc<Mutex<Placement>>,
-    pub layout_edit: Arc<Mutex<LayoutEditSession>>,
+    pub bridge: Arc<Mutex<BridgeCoordinator>>,
     pub headset_hover: Option<u8>,
     pub headset_pressed: Option<u8>,
     pub toolbar_hover: Option<u8>,
@@ -224,13 +223,9 @@ pub struct LayoutEditState {
 }
 
 impl LayoutEditState {
-    pub(super) fn new(
-        placement: Arc<Mutex<Placement>>,
-        layout_edit: Arc<Mutex<LayoutEditSession>>,
-    ) -> Self {
+    pub(super) fn new(bridge: Arc<Mutex<BridgeCoordinator>>) -> Self {
         Self {
-            placement,
-            layout_edit,
+            bridge,
             headset_hover: None,
             headset_pressed: None,
             toolbar_hover: None,

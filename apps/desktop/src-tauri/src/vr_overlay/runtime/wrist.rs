@@ -46,8 +46,9 @@ pub(super) fn update_wrist(
 
 #[cfg(any(windows, linux_vr))]
 pub(super) fn update_edit_toolbar(app: &AppHandle, state: &mut WorkerState, backend: &mut Backend) {
-    let (pose, view) = {
-        let edit = lock_unpoisoned(&state.surfaces.layout_edit);
+    let (pose, view, dark) = {
+        let bridge = lock_unpoisoned(&state.bridge);
+        let edit = bridge.layout_edit();
         let view = if edit.toolbar_pose.is_some() {
             if let Some(dv) = state.dashboard.view.as_ref() {
                 edit.toolbar_view(&dv.labels)
@@ -58,7 +59,7 @@ pub(super) fn update_edit_toolbar(app: &AppHandle, state: &mut WorkerState, back
         } else {
             None
         };
-        (edit.toolbar_pose, view)
+        (edit.toolbar_pose, view, bridge.dark())
     };
     let origin = backend.ocr_tracking().ok().map(|t| t.2);
     let (Some(pose), Some(toolbar), Some(origin)) = (pose, view, origin) else {
@@ -69,7 +70,6 @@ pub(super) fn update_edit_toolbar(app: &AppHandle, state: &mut WorkerState, back
             .stop(app, Some(backend), OverlayKind::EditToolbar);
         return;
     };
-    let dark = lock_unpoisoned(&state.controls).dark();
     let result = (|| -> Result<(), String> {
         backend.ensure_edit_toolbar(pose, origin)?;
         let ready = state.surfaces.edit_toolbar.present(
@@ -117,7 +117,8 @@ struct WristPlacementSnapshot {
 
 #[cfg(any(windows, linux_vr))]
 fn wrist_edit_snapshot(state: &WorkerState) -> WristEditSnapshot {
-    let edit = lock_unpoisoned(&state.surfaces.layout_edit);
+    let bridge = lock_unpoisoned(&state.bridge);
+    let edit = bridge.layout_edit();
     let edit_active = edit.is_active();
     let edit_overlay = if edit_active {
         if let Some(view) = state.dashboard.view.as_ref() {
@@ -134,7 +135,7 @@ fn wrist_edit_snapshot(state: &WorkerState) -> WristEditSnapshot {
     };
     WristEditSnapshot {
         edit_active,
-        edit_revision: edit.revision,
+        edit_revision: edit.revision(),
         edit_visible: edit.component_visible(crate::vr_overlay::layout_edit::EditTarget::Wrist),
         wrist_cfg: edit
             .draft
@@ -262,7 +263,7 @@ fn present_wrist_dialogue(
 ) -> Result<Option<bool>, String> {
     let (notice, notice_error) = active_caption_notice(state, now);
     let wrist_revision = state.presentation.wrist.revision();
-    let controls_version = lock_unpoisoned(&state.controls).ui_version();
+    let controls_version = lock_unpoisoned(&state.bridge).ui_version();
     if let Some(has_frame) = state
         .surfaces
         .dialogue_cache
@@ -385,7 +386,7 @@ fn build_dialogue_surface_view(
     notice: Option<String>,
     notice_error: bool,
 ) -> SurfaceView {
-    let controls = lock_unpoisoned(&state.controls).snapshot();
+    let controls = lock_unpoisoned(&state.bridge).snapshot();
     let messages = match frame.content {
         PresentationContent::Wrist(messages) => messages,
         _ => Vec::new(),
@@ -462,7 +463,8 @@ fn render_wrist(
         state.surfaces.ui.reset_dialogue_visibility();
     }
     let placement = {
-        let placement = lock_unpoisoned(&state.surfaces.ui.layout.placement);
+        let bridge = lock_unpoisoned(&state.bridge);
+        let placement = bridge.placement();
         WristPlacementSnapshot {
             mode: if snap.edit_active {
                 Mode::Wrist
@@ -473,8 +475,8 @@ fn render_wrist(
             relative: placement.head_relative_pose(),
             follow_view: placement.follow_view(),
             busy: placement.busy(),
-            error: placement.error.clone(),
-            revision: placement.revision,
+            error: placement.error_cloned(),
+            revision: placement.revision(),
         }
     };
     if !ensure_wrist_overlay(

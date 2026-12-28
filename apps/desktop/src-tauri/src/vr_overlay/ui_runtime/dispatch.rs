@@ -1,4 +1,3 @@
-use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use vrcs_core::VrOverlayConfig;
@@ -7,7 +6,7 @@ use super::pointer::InteractionTargets;
 use super::visibility::{TickContext, VisibilitySnapshot};
 use super::{UiRuntime, dispatch_placement};
 use crate::vr_overlay::backend::Backend;
-use crate::vr_overlay::control_protocol::{ControlHub, ControlSource};
+use crate::vr_overlay::control_protocol::ControlSource;
 use crate::vr_overlay::dialogue;
 use crate::vr_overlay::interaction::{Event, Kind, Surface};
 use crate::vr_overlay::layout_edit::{
@@ -32,7 +31,6 @@ impl UiRuntime {
         events: Vec<Event>,
         elapsed: Duration,
     ) {
-        let (view, _, _, _) = ctx.snapshot.as_ref();
         let menu_anchor = vis
             .menu_device
             .and_then(|d| backend.controller_pose(d).map(|p| p.pose));
@@ -41,8 +39,10 @@ impl UiRuntime {
             .and_then(|d| backend.controller_pose(d).map(|p| p.pose));
         let mut commit_req = None;
         {
-            let layout_edit = self.layout.layout_edit.clone();
-            let mut edit = crate::vr_overlay::sync::lock_unpoisoned(&layout_edit);
+            let bridge_lock = self.layout.bridge.clone();
+            let mut bridge = crate::vr_overlay::sync::lock_unpoisoned(&bridge_lock);
+            let owner_epoch = bridge.active_owner_epoch();
+            let edit = bridge.layout_edit_mut();
             if let Some(grab_dev) = ctx.edit_grabbing_device {
                 if let Some(ctrl) = backend.controller_pose(DeviceId(grab_dev)) {
                     let input = inputs.iter().find(|i| i.device.0 == grab_dev);
@@ -71,23 +71,27 @@ impl UiRuntime {
             }
             for event in events {
                 self.handle_layout_edit_event(
-                    &mut edit,
+                    edit,
                     backend,
                     inputs,
                     ctx.head,
                     menu_anchor,
                     wrist_anchor,
-                    view.owner_epoch,
+                    owner_epoch,
                     event,
                     &mut commit_req,
                 );
             }
         }
         if let Some(req) = commit_req {
+            let req_epoch = req.owner_epoch;
             let req_id = req.id;
             if let Err(error) = app.emit_to("main", EDIT_TOOLBAR_COMMIT_EVENT, req) {
-                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.layout_edit)
-                    .resolve_commit(req_id, Some(error.to_string()));
+                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge).resolve_layout_edit(
+                    req_epoch,
+                    req_id,
+                    Some(error.to_string()),
+                );
             }
         }
     }
@@ -179,11 +183,13 @@ impl UiRuntime {
         elapsed: Duration,
         laser_events: &mut Vec<LaserEvent>,
     ) -> Option<wrist_menu::Command> {
-        let (view, _, _, _) = ctx.snapshot.as_ref();
         let mut save = None;
+        let save_epoch;
         let mut action = None;
         {
-            let mut placement = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.placement);
+            let mut bridge = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge);
+            save_epoch = bridge.active_owner_epoch();
+            let placement = bridge.placement_mut();
             if let Some(device) = placement.dragging() {
                 if let Some(controller) = backend.controller_pose(DeviceId(device)) {
                     let input = inputs.iter().find(|i| i.device.0 == device);
@@ -236,10 +242,7 @@ impl UiRuntime {
                             .absolute_pose()
                             .or_else(|| backend.wrist_pose(&config.wrist));
                         if let Some(req) = ui_driver::route_dialogue_event(
-                            &mut placement,
-                            event,
-                            controller,
-                            panel_pose,
+                            placement, event, controller, panel_pose,
                         ) {
                             save = Some(req);
                         }
@@ -256,7 +259,7 @@ impl UiRuntime {
             }
         }
         if let Some(request) = save {
-            dispatch_placement(app, view.owner_epoch, &self.layout.placement, request);
+            dispatch_placement(app, save_epoch, &self.layout.bridge, request);
         }
         action
     }
@@ -267,7 +270,6 @@ impl UiRuntime {
         app: &AppHandle,
         backend: &mut Backend,
         config: &VrOverlayConfig,
-        controls: &Mutex<ControlHub>,
         ctx: &TickContext,
         owner_epoch: u32,
         players_revision: u32,
@@ -281,7 +283,7 @@ impl UiRuntime {
             wrist_menu::Command::Control(action) => {
                 crate::vr_overlay::control_dispatch::dispatch_control(
                     app,
-                    controls,
+                    &self.layout.bridge,
                     ControlSource::WristMenu,
                     action,
                 );
@@ -290,7 +292,7 @@ impl UiRuntime {
             wrist_menu::Command::Display(action) => {
                 crate::vr_overlay::control_dispatch::dispatch_player_display(
                     app,
-                    controls,
+                    &self.layout.bridge,
                     ControlSource::WristMenu,
                     (owner_epoch, players_revision),
                     action,
@@ -305,11 +307,9 @@ impl UiRuntime {
             }
             wrist_menu::Command::LayoutEdit => {
                 self.menu.ui.page = wrist_menu::Page::Home;
-                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.layout_edit).enter(
-                    config,
-                    ctx.dashboard,
-                    ctx.head,
-                );
+                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge)
+                    .layout_edit_mut()
+                    .enter(config, ctx.dashboard, ctx.head);
                 true
             }
             wrist_menu::Command::EditResize => false,

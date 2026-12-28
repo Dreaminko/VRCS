@@ -163,7 +163,7 @@ fn mock_personnel_failure_keeps_confirmed_values_and_does_not_block_quick_contro
 
 #[test]
 fn live_personnel_sync_invalidates_old_hits_and_owner_or_tracking_reset_closes_settings() {
-    let mut p = Preview::new(true, Arc::new(Mutex::new(Placement::default())));
+    let mut p = Preview::new(true, Arc::new(Mutex::new(BridgeCoordinator::default())));
     let players = sample_player_display(Scene::Long);
     p.sync_control_views(p.controls.clone(), players);
     p.menu_ui.apply(
@@ -199,7 +199,7 @@ fn live_personnel_sync_invalidates_old_hits_and_owner_or_tracking_reset_closes_s
 
 #[test]
 fn live_personnel_release_emits_a_request_without_mutating_the_snapshot() {
-    let mut p = Preview::new(true, Arc::new(Mutex::new(Placement::default())));
+    let mut p = Preview::new(true, Arc::new(Mutex::new(BridgeCoordinator::default())));
     p.sync_control_views(p.controls.clone(), sample_player_display(Scene::Normal));
     p.menu_ui.apply(
         &wrist_menu::Command::Page(wrist_menu::Page::Players),
@@ -237,7 +237,7 @@ fn live_personnel_release_emits_a_request_without_mutating_the_snapshot() {
 }
 
 fn mock() -> Preview {
-    Preview::new(false, Arc::new(Mutex::new(Placement::default())))
+    Preview::new(false, Arc::new(Mutex::new(BridgeCoordinator::default())))
 }
 fn input(p: &Preview, point: [f32; 2], buttons: u8) -> Input {
     Input {
@@ -437,7 +437,8 @@ fn menu_hold_recenters_world_dialogue_once_without_toggling_it() {
     p.controls.items[0].requested = true;
     let original = transform::matrix(0., 90., 0., [3., 1., 2.]);
     {
-        let mut placement = p.placement.lock().unwrap();
+        let mut bridge = p.bridge.lock().unwrap();
+        let placement = bridge.placement_mut();
         placement.sync_mode(Mode::World);
         placement.initialize_world(original);
     }
@@ -461,9 +462,9 @@ fn menu_hold_recenters_world_dialogue_once_without_toggling_it() {
     apply(&mut p, Operation::Pointer { input: down });
     assert_eq!(p.info().pose, Some(dialogue::in_front(head_pose())));
     assert_eq!(p.info().mode, Mode::World);
-    let revision = p.placement.lock().unwrap().revision;
+    let revision = p.bridge.lock().unwrap().placement().revision();
     apply(&mut p, Operation::Pointer { input: down });
-    assert_eq!(p.placement.lock().unwrap().revision, revision);
+    assert_eq!(p.bridge.lock().unwrap().placement().revision(), revision);
     assert_eq!(p.surface_key(), key);
 
     let up = input(&p, point, 0);
@@ -473,14 +474,18 @@ fn menu_hold_recenters_world_dialogue_once_without_toggling_it() {
     assert!(
         serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap()["hold_progress"].is_null()
     );
-    assert_eq!(p.placement.lock().unwrap().revision, revision);
+    assert_eq!(p.bridge.lock().unwrap().placement().revision(), revision);
 }
 
 #[test]
 fn menu_hold_clears_when_cancelled_and_requires_world_dialogue() {
     let mut p = mock();
     p.controls.items[0].requested = true;
-    p.placement.lock().unwrap().sync_mode(Mode::World);
+    p.bridge
+        .lock()
+        .unwrap()
+        .placement_mut()
+        .sync_mode(Mode::World);
     p.refresh();
     p.render().unwrap();
     let original = p.info().pose;
@@ -499,7 +504,7 @@ fn menu_hold_clears_when_cancelled_and_requires_world_dialogue() {
         apply(&mut p, Operation::Tracking { available: true });
     }
     for (mode, enabled) in [(Mode::Wrist, true), (Mode::World, false)] {
-        p.placement.lock().unwrap().sync_mode(mode);
+        p.bridge.lock().unwrap().placement_mut().sync_mode(mode);
         p.controls.items[0].requested = enabled;
         p.dirty = true;
         p.render().unwrap();
@@ -558,7 +563,7 @@ fn dashboard_activates_current_gpu_command_only_after_a_matching_release() {
 
 #[test]
 fn live_placement_receipt_redraws_without_a_control_or_dashboard_change() {
-    let mut p = Preview::new(true, Arc::new(Mutex::new(Placement::default())));
+    let mut p = Preview::new(true, Arc::new(Mutex::new(BridgeCoordinator::default())));
     p.panel = 2;
     let Some(Effect::Placement(request)) = p.place(Mode::World) else {
         panic!("expected placement request");
@@ -566,9 +571,10 @@ fn live_placement_receipt_redraws_without_a_control_or_dashboard_change() {
     p.refresh();
     p.render().unwrap();
     let view = serde_json::to_value(&p.surface).unwrap();
-    p.placement
+    p.bridge
         .lock()
         .unwrap()
+        .placement_mut()
         .resolve(request.id, false, Some("Save failed".into()));
     p.refresh();
     p.render().unwrap();
@@ -585,7 +591,7 @@ fn dialogue_drag_survives_streaming_but_cancel_and_save_failure_restore_anchor()
     apply(&mut p, Operation::Pointer { input: idle });
     let down = input(&p, point, 2);
     apply(&mut p, Operation::Pointer { input: down });
-    assert_eq!(p.placement.lock().unwrap().dragging(), Some(1));
+    assert_eq!(p.bridge.lock().unwrap().placement().dragging(), Some(1));
     apply(
         &mut p,
         Operation::Text {
@@ -593,7 +599,7 @@ fn dialogue_drag_survives_streaming_but_cancel_and_save_failure_restore_anchor()
             translation: "更新".into(),
         },
     );
-    assert_eq!(p.placement.lock().unwrap().dragging(), Some(1));
+    assert_eq!(p.bridge.lock().unwrap().placement().dragging(), Some(1));
     let mut moved = input(&p, [0.8, 0.7], 2);
     moved.depth = 1.5;
     apply(&mut p, Operation::Pointer { input: moved });
@@ -601,15 +607,15 @@ fn dialogue_drag_survives_streaming_but_cancel_and_save_failure_restore_anchor()
     apply(&mut p, Operation::SaveFailure { enabled: true });
     moved.buttons = 0;
     apply(&mut p, Operation::Pointer { input: moved });
-    assert_eq!(p.placement.lock().unwrap().mode(), Mode::Wrist);
-    assert!(p.placement.lock().unwrap().error.is_some());
+    assert_eq!(p.bridge.lock().unwrap().placement().mode(), Mode::Wrist);
+    assert!(p.bridge.lock().unwrap().placement().error().is_some());
     let idle = input(&p, point, 0);
     apply(&mut p, Operation::Pointer { input: idle });
     let down = input(&p, point, 2);
     apply(&mut p, Operation::Pointer { input: down });
     apply(&mut p, Operation::Tracking { available: false });
-    assert!(p.placement.lock().unwrap().dragging().is_none());
-    assert_eq!(p.placement.lock().unwrap().mode(), Mode::Wrist);
+    assert!(p.bridge.lock().unwrap().placement().dragging().is_none());
+    assert_eq!(p.bridge.lock().unwrap().placement().mode(), Mode::Wrist);
 }
 
 #[test]
@@ -617,7 +623,7 @@ fn dialogue_follow_button_saves_and_rolls_back_through_the_placement_flow() {
     let mut p = mock();
     apply(&mut p, Operation::Select { panel: 2 });
     assert!(!p.layout.as_ref().unwrap().regions.iter().any(|r| r.id == 3));
-    assert!(!p.placement.lock().unwrap().follow_view());
+    assert!(!p.bridge.lock().unwrap().placement().follow_view());
     apply(&mut p, Operation::Place { mode: Mode::World });
     let pose = p.info().pose;
     for (fail, expected) in [(false, true), (true, true), (false, false)] {
@@ -627,11 +633,12 @@ fn dialogue_follow_button_saves_and_rolls_back_through_the_placement_flow() {
             let sample = input(&p, point, buttons);
             apply(&mut p, Operation::Pointer { input: sample });
         }
-        let placement = p.placement.lock().unwrap();
+        let bridge = p.bridge.lock().unwrap();
+        let placement = bridge.placement();
         assert_eq!(placement.follow_view(), expected);
-        assert_eq!(placement.error.is_some(), fail);
+        assert_eq!(placement.error().is_some(), fail);
         assert!(!placement.busy());
-        drop(placement);
+        drop(bridge);
         assert_eq!(p.info().pose, pose);
         let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
         assert_eq!(view["follow_view"], expected);
@@ -640,12 +647,16 @@ fn dialogue_follow_button_saves_and_rolls_back_through_the_placement_flow() {
 
 #[test]
 fn live_dialogue_follow_button_dispatches_and_resolves_a_placement_request() {
-    let mut p = Preview::new(true, Arc::new(Mutex::new(Placement::default())));
+    let mut p = Preview::new(true, Arc::new(Mutex::new(BridgeCoordinator::default())));
     apply(&mut p, Operation::Select { panel: 2 });
     let Some(Effect::Placement(anchor)) = p.place(Mode::World) else {
         panic!("expected world placement request");
     };
-    p.placement.lock().unwrap().resolve(anchor.id, true, None);
+    p.bridge
+        .lock()
+        .unwrap()
+        .placement_mut()
+        .resolve(anchor.id, true, None);
     p.refresh();
     p.render().unwrap();
     let pose = p.info().pose;
@@ -659,13 +670,24 @@ fn live_dialogue_follow_button_dispatches_and_resolves_a_placement_request() {
     };
     assert_eq!(request.mode, Mode::World);
     assert!(request.follow_view);
-    assert!(p.placement.lock().unwrap().busy());
-    p.placement.lock().unwrap().resolve(request.id, true, None);
+    assert!(p.bridge.lock().unwrap().placement().busy());
+    p.bridge
+        .lock()
+        .unwrap()
+        .placement_mut()
+        .resolve(request.id, true, None);
     p.refresh();
     p.render().unwrap();
     assert!(!p.info().busy);
-    assert!(p.placement.lock().unwrap().follow_view());
-    assert!(p.placement.lock().unwrap().head_relative_pose().is_some());
+    assert!(p.bridge.lock().unwrap().placement().follow_view());
+    assert!(
+        p.bridge
+            .lock()
+            .unwrap()
+            .placement()
+            .head_relative_pose()
+            .is_some()
+    );
     assert_eq!(p.info().pose, pose);
     let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
     assert_eq!(view["follow_view"], true);
@@ -673,7 +695,7 @@ fn live_dialogue_follow_button_dispatches_and_resolves_a_placement_request() {
 
 #[test]
 fn live_preview_loads_saved_follow_preference_and_can_disable_it() {
-    let mut p = Preview::new(true, Arc::new(Mutex::new(Placement::default())));
+    let mut p = Preview::new(true, Arc::new(Mutex::new(BridgeCoordinator::default())));
     apply(&mut p, Operation::Select { panel: 2 });
     let mut view = p.view.clone();
     view.wrist.anchor_mode = "world".into();
@@ -682,8 +704,15 @@ fn live_preview_loads_saved_follow_preference_and_can_disable_it() {
     p.refresh();
     p.render().unwrap();
     assert_eq!(p.info().mode, Mode::World);
-    assert!(p.placement.lock().unwrap().follow_view());
-    assert!(p.placement.lock().unwrap().head_relative_pose().is_some());
+    assert!(p.bridge.lock().unwrap().placement().follow_view());
+    assert!(
+        p.bridge
+            .lock()
+            .unwrap()
+            .placement()
+            .head_relative_pose()
+            .is_some()
+    );
     let pose = p.info().pose;
     let surface = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
     assert_eq!(surface["follow_view"], true);
@@ -700,20 +729,24 @@ fn live_preview_loads_saved_follow_preference_and_can_disable_it() {
     let mut view = p.view.clone();
     view.wrist.follow_view = false;
     p.sync_dashboard_view(view).unwrap();
-    assert!(p.placement.lock().unwrap().busy());
-    p.placement.lock().unwrap().resolve(request.id, true, None);
+    assert!(p.bridge.lock().unwrap().placement().busy());
+    p.bridge
+        .lock()
+        .unwrap()
+        .placement_mut()
+        .resolve(request.id, true, None);
     p.refresh();
     p.render().unwrap();
     assert!(!p.info().busy);
     assert_eq!(p.info().pose, pose);
-    assert!(!p.placement.lock().unwrap().follow_view());
+    assert!(!p.bridge.lock().unwrap().placement().follow_view());
     let surface = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
     assert_eq!(surface["follow_view"], false);
 }
 
 #[test]
 fn live_preview_rejects_reset_and_failure_injection() {
-    let mut p = Preview::new(true, Arc::new(Mutex::new(Placement::default())));
+    let mut p = Preview::new(true, Arc::new(Mutex::new(BridgeCoordinator::default())));
     assert!(p.update(Operation::Reset).is_err());
     assert!(p.update(Operation::SaveFailure { enabled: true }).is_err());
 }
@@ -900,7 +933,7 @@ fn layout_edit_mode_and_toolbar_sync_with_dashboard_and_overlays() {
     p.refresh();
     p.render().unwrap();
     assert!(!p.layout_edit.is_saving());
-    assert!(p.layout_edit.error.is_some());
+    assert!(p.layout_edit.error().is_some());
     assert!(!p.info().closed);
 
     apply(&mut p, Operation::SaveFailure { enabled: false });
@@ -1044,7 +1077,7 @@ fn wrist_menu_opacity_and_live_config_sync() {
             .is_err()
     );
 
-    let mut live = Preview::new(true, Arc::new(Mutex::new(Placement::default())));
+    let mut live = Preview::new(true, Arc::new(Mutex::new(BridgeCoordinator::default())));
     assert!(
         live.update(Operation::MenuItems {
             items: vec![WristMenuItemId::Capture],
