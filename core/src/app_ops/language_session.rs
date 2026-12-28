@@ -1,18 +1,8 @@
 use std::sync::atomic::Ordering;
 
-use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult, capture};
+use crate::app_ops::{AppOpError, AppOpResult, capture};
 use crate::language_session::ActiveLanguageSession;
 use crate::runtime::CaptureContext;
-
-fn map_capture_error(error: capture::CaptureError) -> AppOpError {
-    let kind = match error.kind {
-        capture::CaptureErrorKind::Conflict => AppOpErrorKind::Conflict,
-        capture::CaptureErrorKind::UnprocessableEntity => AppOpErrorKind::UnprocessableEntity,
-        capture::CaptureErrorKind::ServiceUnavailable => AppOpErrorKind::ServiceUnavailable,
-        capture::CaptureErrorKind::Internal => AppOpErrorKind::Internal,
-    };
-    AppOpError::new(kind, error.code, error.detail)
-}
 
 /// Switches the active runtime language session without modifying persisted `config.json`.
 /// Pure post-translation changes apply with zero capture interruption; ASR/live-translation
@@ -46,9 +36,7 @@ pub(crate) async fn switch_active_language_session(
 
     if needs_reload {
         if plan.audio_changed() {
-            capture::validate_capture_config_domain(state, &effective_after)
-                .await
-                .map_err(map_capture_error)?;
+            capture::validate_capture_config(state, &effective_after).await?;
         }
         capture::stop_pipelines(state, plan).await;
     }
@@ -60,22 +48,21 @@ pub(crate) async fn switch_active_language_session(
         .expect("language session lock") = next.clone();
 
     if needs_reload
-        && let Err(error) = capture::start_pipelines_domain(state, &effective_after, plan).await
+        && let Err(error) = capture::start_pipelines(state, &effective_after, plan).await
     {
         *state
             .config
             .language_session
             .write()
             .expect("language session lock") = previous.clone();
-        if let Err(rollback_error) =
-            capture::start_pipelines_domain(state, &effective_before, plan).await
+        if let Err(rollback_error) = capture::start_pipelines(state, &effective_before, plan).await
         {
             tracing::error!(
                 detail = %rollback_error.detail,
                 "Failed to roll back capture pipelines after language session switch error"
             );
         }
-        return Err(map_capture_error(error));
+        return Err(error);
     }
 
     if effective_before.osc.translation_strategy != effective_after.osc.translation_strategy {

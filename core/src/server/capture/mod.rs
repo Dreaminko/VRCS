@@ -3,41 +3,31 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
-use crate::app_ops::capture::{self as ops, CaptureError, CaptureErrorKind, CaptureStartOutcome};
+use crate::app_ops::capture::{self as ops, CaptureStartOutcome};
 use crate::audio;
 use crate::config::AppConfig;
 use crate::error::AppError;
 
-use super::{ApiResult, CaptureContext, api_domain_error, api_error};
+use super::{ApiResult, CaptureContext, api_domain_error, api_error, map_app_op_error};
 
 pub(crate) use ops::{CaptureReloadPlan, stop_pipelines, uses_asr_profile};
 
-fn capture_api_error(error: CaptureError) -> (StatusCode, Json<Value>) {
-    let status = match error.kind {
-        CaptureErrorKind::Conflict => StatusCode::CONFLICT,
-        CaptureErrorKind::UnprocessableEntity => StatusCode::UNPROCESSABLE_ENTITY,
-        CaptureErrorKind::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
-        CaptureErrorKind::Internal => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    api_error(status, error.code, error.detail)
-}
-
 pub(crate) fn platform_error(code: &'static str) -> (StatusCode, Json<Value>) {
-    capture_api_error(ops::platform_capture_error(code))
+    map_app_op_error(ops::platform_error(code))
 }
 
 #[cfg(test)]
 fn validate_platform_capture(config: &AppConfig) -> ApiResult<()> {
-    ops::lifecycle::validate_platform_capture_domain(config).map_err(capture_api_error)
+    ops::lifecycle::validate_platform_capture(config).map_err(map_app_op_error)
 }
 
 pub(crate) async fn validate_capture_config(
     state: &CaptureContext,
     config: &AppConfig,
 ) -> ApiResult<()> {
-    ops::validate_capture_config_domain(state, config)
+    ops::validate_capture_config(state, config)
         .await
-        .map_err(capture_api_error)
+        .map_err(map_app_op_error)
 }
 
 pub(crate) async fn start_pipelines(
@@ -45,9 +35,9 @@ pub(crate) async fn start_pipelines(
     config: &AppConfig,
     plan: CaptureReloadPlan,
 ) -> ApiResult<()> {
-    ops::start_pipelines_domain(state, config, plan)
+    ops::start_pipelines(state, config, plan)
         .await
-        .map_err(capture_api_error)
+        .map_err(map_app_op_error)
 }
 
 pub(super) async fn audio_devices() -> ApiResult<Json<Value>> {
@@ -72,7 +62,7 @@ pub(super) async fn microphone_test_start(
 ) -> ApiResult<Json<Value>> {
     let device = ops::start_microphone_test(&state)
         .await
-        .map_err(capture_api_error)?;
+        .map_err(map_app_op_error)?;
     Ok(Json(json!({ "running": true, "device": device })))
 }
 
@@ -86,7 +76,7 @@ pub(super) async fn network_capture_start(
 ) -> ApiResult<Json<Value>> {
     ops::start_network_capture(&state)
         .await
-        .map_err(capture_api_error)?;
+        .map_err(map_app_op_error)?;
     Ok(Json(json!({
         "running": true,
         "network_capture_requested": true,
@@ -112,7 +102,7 @@ pub(super) async fn capture_start(
         microphone_device,
     } = ops::start_capture(&state, input)
         .await
-        .map_err(capture_api_error)?;
+        .map_err(map_app_op_error)?;
     Ok(Json(json!({
         "running": true,
         "device": device,
@@ -127,10 +117,12 @@ pub(super) async fn capture_stop(State(state): State<CaptureContext>) -> Json<Va
 
 #[cfg(test)]
 mod tests {
-    use super::CaptureReloadPlan;
-    use crate::app_ops::capture::lifecycle::{
-        CaptureError, isolate_audio_failure, validate_capture_sources,
-    };
+    use axum::http::StatusCode;
+    use serde_json::json;
+
+    use super::{CaptureReloadPlan, map_app_op_error};
+    use crate::app_ops::AppOpError;
+    use crate::app_ops::capture::lifecycle::{isolate_audio_failure, validate_capture_sources};
     use crate::app_ops::capture::plan::effective_asr_config;
     use crate::config::{AppConfig, GlossarySource};
     use crate::providers::{
@@ -138,9 +130,58 @@ mod tests {
     };
 
     #[test]
+    fn map_app_op_error_preserves_capture_http_statuses_and_json_contract() {
+        let cases = [
+            (
+                AppOpError::conflict(
+                    "capture.already_running",
+                    "Transcription is already running",
+                ),
+                StatusCode::CONFLICT,
+                "capture.already_running",
+                "Transcription is already running",
+            ),
+            (
+                AppOpError::unprocessable(
+                    "capture.no_audio_sources",
+                    "At least one capture source must be enabled",
+                ),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "capture.no_audio_sources",
+                "At least one capture source must be enabled",
+            ),
+            (
+                AppOpError::unavailable("audio.fixture_failed", "Audio device unavailable"),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "audio.fixture_failed",
+                "Audio device unavailable",
+            ),
+            (
+                AppOpError::internal("credentials.read_failed", "task panicked"),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "credentials.read_failed",
+                "task panicked",
+            ),
+        ];
+
+        for (error, expected_status, expected_code, expected_detail) in cases {
+            let (status, axum::Json(body)) = map_app_op_error(error);
+            assert_eq!(status, expected_status);
+            assert_eq!(
+                body,
+                json!({
+                    "code": expected_code,
+                    "params": {},
+                    "detail": expected_detail,
+                })
+            );
+        }
+    }
+
+    #[test]
     fn audio_start_failures_preserve_text_and_record_each_error_without_hiding_success() {
         let failure =
-            || CaptureError::unavailable("audio.fixture_failed", "Audio device unavailable");
+            || AppOpError::unavailable("audio.fixture_failed", "Audio device unavailable");
         let mut errors = Vec::new();
         let speaker =
             isolate_audio_failure::<u8>(Err(failure()), true, |_, error| errors.push(error));

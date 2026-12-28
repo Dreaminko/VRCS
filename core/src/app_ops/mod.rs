@@ -50,6 +50,10 @@ impl AppOpError {
         Self::new(AppOpErrorKind::Conflict, code, detail)
     }
 
+    pub(crate) fn unavailable(code: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self::new(AppOpErrorKind::ServiceUnavailable, code, detail)
+    }
+
     pub(crate) fn internal(code: impl Into<String>, detail: impl Into<String>) -> Self {
         Self::new(AppOpErrorKind::Internal, code, detail)
     }

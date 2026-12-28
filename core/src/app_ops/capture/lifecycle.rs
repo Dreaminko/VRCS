@@ -8,71 +8,25 @@ use crate::models::AudioDevice;
 use crate::pipeline::PipelineDependencies;
 use crate::player_audio::{AudioEvent, session::NetworkConsumers};
 
+use super::super::{AppOpError, AppOpResult};
 use super::plan::{CaptureReloadPlan, active_asr_profile, effective_asr_config, has_audio_sources};
 use crate::runtime::CaptureContext;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CaptureErrorKind {
-    Conflict,
-    UnprocessableEntity,
-    ServiceUnavailable,
-    Internal,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CaptureError {
-    pub(crate) kind: CaptureErrorKind,
-    pub(crate) code: &'static str,
-    pub(crate) detail: String,
-}
-
-impl CaptureError {
-    pub(crate) fn new(
-        kind: CaptureErrorKind,
-        code: &'static str,
-        detail: impl Into<String>,
-    ) -> Self {
-        Self {
-            kind,
-            code,
-            detail: detail.into(),
-        }
-    }
-
-    pub(crate) fn conflict(code: &'static str, detail: impl Into<String>) -> Self {
-        Self::new(CaptureErrorKind::Conflict, code, detail)
-    }
-
-    pub(crate) fn unprocessable(code: &'static str, detail: impl Into<String>) -> Self {
-        Self::new(CaptureErrorKind::UnprocessableEntity, code, detail)
-    }
-
-    pub(crate) fn unavailable(code: &'static str, detail: impl Into<String>) -> Self {
-        Self::new(CaptureErrorKind::ServiceUnavailable, code, detail)
-    }
-
-    pub(crate) fn internal(code: &'static str, detail: impl Into<String>) -> Self {
-        Self::new(CaptureErrorKind::Internal, code, detail)
-    }
-}
-
-pub(crate) type CaptureResult<T> = Result<T, CaptureError>;
 
 pub(crate) struct CaptureStartOutcome {
     pub(crate) device: Option<AudioDevice>,
     pub(crate) microphone_device: Option<AudioDevice>,
 }
 
-pub(crate) fn platform_capture_error(code: &'static str) -> CaptureError {
+pub(crate) fn platform_capture_error(code: &'static str) -> AppOpError {
     let detail = if code == crate::platform_capabilities::NETWORK_HELPER_MISSING {
         "Install the system VRCS package (/usr/bin/vrcs-desktop) with polkit before starting network capture"
     } else {
         "The requested backend is not implemented for this platform"
     };
-    CaptureError::unavailable(code, detail)
+    AppOpError::unavailable(code, detail)
 }
 
-pub(crate) fn validate_platform_capture_domain(config: &AppConfig) -> CaptureResult<()> {
+pub(crate) fn validate_platform_capture(config: &AppConfig) -> AppOpResult<()> {
     let consumers = NetworkConsumers::from_config(config);
     if consumers.voice || consumers.chatbox {
         crate::platform_capabilities::require_network_capture().map_err(platform_capture_error)?;
@@ -91,19 +45,19 @@ pub(crate) fn validate_platform_capture_domain(config: &AppConfig) -> CaptureRes
 }
 
 // Return whether audio resources must be validated and loaded.
-pub(crate) fn validate_capture_sources(config: &AppConfig) -> CaptureResult<bool> {
+pub(crate) fn validate_capture_sources(config: &AppConfig) -> AppOpResult<bool> {
     if !has_audio_sources(config) {
         return if config.vrchat_chatbox.enabled {
             Ok(false)
         } else {
-            Err(CaptureError::unprocessable(
+            Err(AppOpError::unprocessable(
                 "capture.no_audio_sources",
                 "At least one capture source must be enabled",
             ))
         };
     }
     if config.audio.sample_rate != 16_000 {
-        return Err(CaptureError::unprocessable(
+        return Err(AppOpError::unprocessable(
             "capture.invalid_sample_rate",
             "The Rust ASR pipeline requires a 16000 Hz sample rate",
         ));
@@ -111,17 +65,17 @@ pub(crate) fn validate_capture_sources(config: &AppConfig) -> CaptureResult<bool
     Ok(true)
 }
 
-pub(crate) async fn validate_capture_config_domain(
+pub(crate) async fn validate_capture_config(
     state: &CaptureContext,
     config: &AppConfig,
-) -> CaptureResult<()> {
-    validate_platform_capture_domain(config)?;
+) -> AppOpResult<()> {
+    validate_platform_capture(config)?;
     if !validate_capture_sources(config)? {
         return Ok(());
     }
     if crate::providers::is_live_translation(&config.asr.backend) {
         if config.translation.mode != "automatic" {
-            return Err(CaptureError::conflict(
+            return Err(AppOpError::conflict(
                 "asr.live_translation_config",
                 "Live translation requires automatic translation",
             ));
@@ -140,13 +94,13 @@ pub(crate) async fn validate_capture_config_domain(
                 continue;
             }
             let target = targets.first().ok_or_else(|| {
-                CaptureError::conflict("asr.live_translation_config", "Select a translation target")
+                AppOpError::conflict("asr.live_translation_config", "Select a translation target")
             })?;
             crate::providers::validate_live_translation_language(
                 &config.asr.backend,
                 &target.target_language,
             )
-            .map_err(|error| CaptureError::conflict("asr.live_translation_config", error))?;
+            .map_err(|error| AppOpError::conflict("asr.live_translation_config", error))?;
         }
     }
     if config.asr.backend == QWEN_MANAGED_BACKEND {
@@ -155,11 +109,11 @@ pub(crate) async fn validate_capture_config_domain(
         let installed = tokio::task::spawn_blocking(move || manager.describe_qwen(&package))
             .await
             .map_err(|error| {
-                CaptureError::internal("asr.qwen_model.inspect_task_failed", error.to_string())
+                AppOpError::internal("asr.qwen_model.inspect_task_failed", error.to_string())
             })?
-            .map_err(|error| CaptureError::unprocessable("asr.qwen_model.inspect_failed", error))?;
+            .map_err(|error| AppOpError::unprocessable("asr.qwen_model.inspect_failed", error))?;
         if installed.status != "installed" {
-            return Err(CaptureError::conflict(
+            return Err(AppOpError::conflict(
                 "asr.qwen_model.not_installed",
                 "The selected Qwen ASR package is not installed",
             ));
@@ -168,7 +122,7 @@ pub(crate) async fn validate_capture_config_domain(
         let asr = config.asr.clone();
         crate::credentials::blocking(move || crate::asr::validate_cloud_connection(&asr))
             .await
-            .map_err(|error| CaptureError::conflict("asr.cloud_profile_invalid", error))?;
+            .map_err(|error| AppOpError::conflict("asr.cloud_profile_invalid", error))?;
     }
     Ok(())
 }
@@ -206,7 +160,7 @@ async fn start_speaker_pipeline(
     state: &CaptureContext,
     config: &AppConfig,
     voice: Option<mpsc::Receiver<AudioEvent>>,
-) -> CaptureResult<Option<AudioDevice>> {
+) -> AppOpResult<Option<AudioDevice>> {
     let output = &config.audio.output;
     if output.mode == "disabled" {
         return Ok(None);
@@ -231,7 +185,7 @@ async fn start_speaker_pipeline(
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         {
             let events = voice.ok_or_else(|| {
-                CaptureError::unavailable(
+                AppOpError::unavailable(
                     "capture.network_subscription_missing",
                     "The player audio subscription is unavailable",
                 )
@@ -251,7 +205,7 @@ async fn start_speaker_pipeline(
                 )
                 .await
                 .map(Some)
-                .map_err(|error| CaptureError::unavailable(error.code(), error.to_string()));
+                .map_err(|error| AppOpError::unavailable(error.code(), error.to_string()));
         }
     }
     state
@@ -269,13 +223,13 @@ async fn start_speaker_pipeline(
         )
         .await
         .map(Some)
-        .map_err(|error| CaptureError::unavailable(error.code(), error.to_string()))
+        .map_err(|error| AppOpError::unavailable(error.code(), error.to_string()))
 }
 
 async fn start_microphone_pipeline(
     state: &CaptureContext,
     config: &AppConfig,
-) -> CaptureResult<Option<AudioDevice>> {
+) -> AppOpResult<Option<AudioDevice>> {
     if config.audio.microphone.mode == "disabled"
         || state.integrations.vrchat_mute_sync.status().muted == Some(true)
     {
@@ -304,14 +258,14 @@ async fn start_microphone_pipeline(
         )
         .await
         .map(Some)
-        .map_err(|error| CaptureError::unavailable(error.code(), error.to_string()))
+        .map_err(|error| AppOpError::unavailable(error.code(), error.to_string()))
 }
 
 async fn start_planned_pipelines(
     state: &CaptureContext,
     config: &AppConfig,
     mut plan: CaptureReloadPlan,
-) -> CaptureResult<(Option<AudioDevice>, Option<AudioDevice>)> {
+) -> AppOpResult<(Option<AudioDevice>, Option<AudioDevice>)> {
     if let Err(error) = state
         .content
         .translation_service
@@ -326,9 +280,9 @@ async fn start_planned_pipelines(
         {
             tracing::warn!(%stop_error, "could not clean up PLaMo after capture start failed");
         }
-        return Err(CaptureError::unavailable(error.code, error.detail));
+        return Err(AppOpError::unavailable(error.code, error.detail));
     }
-    let voice = reconcile_network_domain(state, config).await?;
+    let voice = reconcile_network(state, config).await?;
     if voice.is_some() && !plan.speaker {
         // A failed worker can produce a new subscription during a text-only reload.
         state.capture.speaker_pipeline.stop().await;
@@ -351,7 +305,7 @@ async fn start_planned_pipelines(
         None
     };
     let preparation_failure = || {
-        CaptureError::unavailable(
+        AppOpError::unavailable(
             "asr.cloud_connect_failed",
             preparation_error.as_ref().unwrap().clone(),
         )
@@ -426,23 +380,23 @@ async fn start_planned_pipelines(
 }
 
 pub(crate) fn isolate_audio_failure<T>(
-    result: CaptureResult<Option<T>>,
+    result: AppOpResult<Option<T>>,
     text_active: bool,
     record_error: impl FnOnce(&str, String),
-) -> CaptureResult<Option<T>> {
+) -> AppOpResult<Option<T>> {
     match result {
         Ok(device) => Ok(device),
         Err(error) => {
-            record_error(error.code, error.detail.clone());
+            record_error(error.code.as_str(), error.detail.clone());
             if text_active { Ok(None) } else { Err(error) }
         }
     }
 }
 
-pub(crate) async fn reconcile_network_domain(
+pub(crate) async fn reconcile_network(
     state: &CaptureContext,
     config: &AppConfig,
-) -> CaptureResult<Option<mpsc::Receiver<AudioEvent>>> {
+) -> AppOpResult<Option<mpsc::Receiver<AudioEvent>>> {
     let keep_alive = state
         .capture
         .network_capture_requested
@@ -452,15 +406,15 @@ pub(crate) async fn reconcile_network_domain(
     } else {
         NetworkConsumers::default()
     };
-    reconcile_network_with_domain(state, config, keep_alive, consumers).await
+    reconcile_network_with(state, config, keep_alive, consumers).await
 }
 
-pub(crate) async fn reconcile_network_with_domain(
+pub(crate) async fn reconcile_network_with(
     state: &CaptureContext,
     config: &AppConfig,
     keep_alive: bool,
     consumers: NetworkConsumers,
-) -> CaptureResult<Option<mpsc::Receiver<AudioEvent>>> {
+) -> AppOpResult<Option<mpsc::Receiver<AudioEvent>>> {
     if keep_alive || consumers.any() {
         crate::platform_capabilities::require_network_capture().map_err(platform_capture_error)?;
     }
@@ -476,7 +430,7 @@ pub(crate) async fn reconcile_network_with_domain(
             state.capture.room_context.network_publisher(),
         )
         .await
-        .map_err(|detail| CaptureError::unavailable("capture.network_start_failed", detail))?;
+        .map_err(|detail| AppOpError::unavailable("capture.network_start_failed", detail))?;
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     // Capture is authorized above; each supported platform owns its consumer worker.
     if let Some(receiver) = subscriptions.chatbox {
@@ -528,11 +482,11 @@ pub(crate) async fn stop_pipelines(state: &CaptureContext, plan: CaptureReloadPl
     }
 }
 
-pub(crate) async fn start_pipelines_domain(
+pub(crate) async fn start_pipelines(
     state: &CaptureContext,
     config: &AppConfig,
     plan: CaptureReloadPlan,
-) -> CaptureResult<()> {
+) -> AppOpResult<()> {
     if !state.capture.capture_requested.load(Ordering::SeqCst) {
         return Ok(());
     }
@@ -541,14 +495,14 @@ pub(crate) async fn start_pipelines_domain(
         .map(|_| ())
 }
 
-pub(crate) async fn start_microphone_test(state: &CaptureContext) -> CaptureResult<AudioDevice> {
+pub(crate) async fn start_microphone_test(state: &CaptureContext) -> AppOpResult<AudioDevice> {
     crate::platform_capabilities::require_audio().map_err(platform_capture_error)?;
     let _control = state.capture.capture_control.lock().await;
     if state.capture.capture_requested.load(Ordering::SeqCst)
         || state.capture.speaker_pipeline.running()
         || state.capture.microphone_pipeline.running()
     {
-        return Err(CaptureError::conflict(
+        return Err(AppOpError::conflict(
             "audio.microphone_test_capture_running",
             "Stop transcription before testing the microphone",
         ));
@@ -556,7 +510,7 @@ pub(crate) async fn start_microphone_test(state: &CaptureContext) -> CaptureResu
     let config =
         crate::config::apply_feature_gates(&state.config.config.read().expect("config lock"));
     if config.audio.microphone.mode == "disabled" {
-        return Err(CaptureError::unprocessable(
+        return Err(AppOpError::unprocessable(
             "audio.microphone_test_disabled",
             "Select a microphone before starting the test",
         ));
@@ -574,7 +528,7 @@ pub(crate) async fn start_microphone_test(state: &CaptureContext) -> CaptureResu
             state.capture.live_tx.clone(),
         )
         .await
-        .map_err(|error| CaptureError::unavailable(error.code(), error.to_string()))
+        .map_err(|error| AppOpError::unavailable(error.code(), error.to_string()))
 }
 
 pub(crate) async fn stop_microphone_test(state: &CaptureContext) {
@@ -582,7 +536,7 @@ pub(crate) async fn stop_microphone_test(state: &CaptureContext) {
     state.capture.microphone_monitor.stop().await;
 }
 
-pub(crate) async fn start_network_capture(state: &CaptureContext) -> CaptureResult<()> {
+pub(crate) async fn start_network_capture(state: &CaptureContext) -> AppOpResult<()> {
     let _control = state.capture.capture_control.lock().await;
     let global = state.config.config.read().expect("config lock").clone();
     let config = state
@@ -592,7 +546,7 @@ pub(crate) async fn start_network_capture(state: &CaptureContext) -> CaptureResu
         .expect("language session lock")
         .apply_to(&global);
     if !config.audio.output.player_audio.enabled {
-        return Err(CaptureError::unprocessable(
+        return Err(AppOpError::unprocessable(
             "capture.network_disabled",
             "Enable network capture in settings before starting",
         ));
@@ -608,7 +562,7 @@ pub(crate) async fn start_network_capture(state: &CaptureContext) -> CaptureResu
         .capture
         .network_capture_requested
         .swap(true, Ordering::SeqCst);
-    let voice = match reconcile_network_with_domain(state, &config, true, consumers).await {
+    let voice = match reconcile_network_with(state, &config, true, consumers).await {
         Ok(voice) => voice,
         Err(error) => {
             state.capture.set_network_capture_requested(was_requested);
@@ -687,14 +641,13 @@ pub(crate) async fn stop_network_capture(state: &CaptureContext) -> bool {
 pub(crate) async fn start_capture(
     state: &CaptureContext,
     input: crate::language_session::CaptureStartInput,
-) -> CaptureResult<CaptureStartOutcome> {
+) -> AppOpResult<CaptureStartOutcome> {
     let _control = state.capture.capture_control.lock().await;
     let global = state.config.config.read().expect("config lock").clone();
-    let session = crate::language_session::select_session(input, &global).map_err(|detail| {
-        CaptureError::unprocessable("capture.language_session_invalid", detail)
-    })?;
+    let session = crate::language_session::select_session(input, &global)
+        .map_err(|detail| AppOpError::unprocessable("capture.language_session_invalid", detail))?;
     let config = session.apply_to(&global);
-    validate_platform_capture_domain(&global)?;
+    validate_platform_capture(&global)?;
     if has_audio_sources(&config)
         && config.asr.backend != QWEN_MANAGED_BACKEND
         && let Some(profile) = active_asr_profile(&config.asr).cloned()
@@ -703,20 +656,20 @@ pub(crate) async fn start_capture(
             crate::credentials::read_credential_for_use(&profile.id, &profile.provider)
         })
         .await
-        .map_err(|error| CaptureError::internal("credentials.read_failed", error.to_string()))?
+        .map_err(|error| AppOpError::internal("credentials.read_failed", error.to_string()))?
         .map_err(|error| {
-            CaptureError::unavailable(
+            AppOpError::unavailable(
                 crate::credentials::error_reason_code(&error).unwrap_or("credentials.read_failed"),
                 error,
             )
         })?;
     }
-    validate_capture_config_domain(state, &config).await?;
+    validate_capture_config(state, &config).await?;
     if state.capture.capture_requested.load(Ordering::SeqCst)
         || state.capture.speaker_pipeline.running()
         || state.capture.microphone_pipeline.running()
     {
-        return Err(CaptureError::conflict(
+        return Err(AppOpError::conflict(
             "capture.already_running",
             "Transcription is already running",
         ));
@@ -843,7 +796,7 @@ pub(crate) async fn resume_microphone(state: &CaptureContext) -> Result<(), Stri
     if config.audio.microphone.mode == "disabled" {
         return Ok(());
     }
-    validate_platform_capture_domain(&config).map_err(|error| error.detail)?;
+    validate_platform_capture(&config).map_err(|error| error.detail)?;
     let microphone_id = (config.audio.microphone.mode == "device")
         .then_some(config.audio.microphone.device_id)
         .flatten();
