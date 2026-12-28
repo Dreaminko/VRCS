@@ -48,15 +48,13 @@ impl LearningService {
         })
     }
 
-    pub(crate) fn with_local_llama(
-        local_llama: std::sync::Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
-    ) -> Result<Self, String> {
-        let http = crate::http_client_builder()
-            .build()
-            .map_err(|error| format!("Failed to create learning HTTP client: {error}"))?;
-        Ok(Self {
-            llm: LlmClient::with_local_llama(http, local_llama),
-        })
+    pub(crate) fn with_llm_client(llm: LlmClient) -> Self {
+        Self { llm }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn llm(&self) -> &LlmClient {
+        &self.llm
     }
 
     fn request_deadline(&self, profile: &ApiProfile, model: &str) -> Instant {

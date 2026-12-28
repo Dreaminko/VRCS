@@ -148,17 +148,18 @@ impl RuntimeAssembly {
             )
             .with_gpu_catalog(Arc::clone(&gpu_catalog)),
         );
-        let translation_service = Arc::new(
-            translation::TranslationService::with_local_translation(
+        let llm = crate::llm::LlmClient::with_local_llama(
+            crate::http_client(),
+            Arc::clone(&local_llama_runtime),
+        );
+        let translation_service =
+            Arc::new(translation::TranslationService::with_local_translation(
                 Arc::clone(&glossary),
                 Arc::clone(&plamo_runtime),
                 Arc::clone(&local_translation_models),
-            )?
-            .with_local_llama(Arc::clone(&local_llama_runtime)),
-        );
-        let learning_service = Arc::new(learning::LearningService::with_local_llama(Arc::clone(
-            &local_llama_runtime,
-        ))?);
+                llm.clone(),
+            )?);
+        let learning_service = Arc::new(learning::LearningService::with_llm_client(llm.clone()));
 
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         crate::llm::models_dev::initialize(
@@ -271,11 +272,9 @@ impl RuntimeAssembly {
             local_translation_models,
             plamo_runtime,
             local_llama_models,
-            text_ai: crate::llm::TextAiService::with_local_llama(
-                crate::http_client(),
-                Arc::clone(&local_llama_runtime),
-            ),
+            text_ai: crate::llm::TextAiService::with_llm_client(llm.clone()),
             local_llama_runtime,
+            llm,
             room_context: room_context.reader(),
             chatbox_preferences: RwLock::new(crate::chatbox::ChatboxPreferences::default()),
         };

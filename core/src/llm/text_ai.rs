@@ -5,7 +5,6 @@
 //! `LlmClient` reuse (preserving model metadata caches), request timeouts,
 //! structured error classification, and single-pass JSON self-repair.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -16,7 +15,6 @@ use crate::providers::{
     CAPABILITY_TEXT_GENERATION, LOCAL_LLAMA_PROVIDER, find_profile, resolve_profile_capability,
 };
 
-use super::local_runtime::LocalLlamaRuntime;
 use super::structured::extract_json_object;
 use super::{LlmClient, LlmError, LlmProgress, LlmRequest};
 
@@ -294,13 +292,13 @@ impl TextAiService {
         }
     }
 
-    pub(crate) fn with_local_llama(
-        http: reqwest::Client,
-        local_llama: Arc<LocalLlamaRuntime>,
-    ) -> Self {
-        Self {
-            llm: LlmClient::with_local_llama(http, local_llama),
-        }
+    pub(crate) fn with_llm_client(llm: LlmClient) -> Self {
+        Self { llm }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn llm(&self) -> &LlmClient {
+        &self.llm
     }
 
     pub(crate) fn request_timeout(&self, profile: &ApiProfile, model: &str) -> Duration {

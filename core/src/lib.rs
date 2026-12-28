@@ -192,12 +192,12 @@ impl CoreHandle {
     }
 
     pub fn vr_ocr_service(&self) -> ocr::VrOcrService {
-        ocr::VrOcrService::new(
+        ocr::VrOcrService::with_llm_client(
             self.state.config.config.clone(),
             self.state.content.translation_service.clone(),
             self.state.config.local_ocr.clone(),
+            self.state.content.llm.clone(),
         )
-        .with_local_llama(Arc::clone(&self.state.content.local_llama_runtime))
         .with_config_changed(self.state.config.config_changed.subscribe())
     }
 
@@ -215,14 +215,16 @@ impl CoreHandle {
     }
 
     pub fn vision_service(&self) -> vision::VisionService {
-        vision::VisionService::new(vision::VisionDeps {
-            config: Arc::clone(&self.state.config.config),
-            question_microphone: Arc::clone(&self.state.config.question_microphone),
-            qwen_runtime: Arc::clone(&self.state.capture.qwen_runtime),
-            model_manager: Arc::clone(&self.state.capture.model_manager),
-            local_llama_runtime: Arc::clone(&self.state.content.local_llama_runtime),
-            shutdown: self.state.integrations.shutdown.clone(),
-        })
+        vision::VisionService::new(
+            vision::VisionDeps {
+                config: Arc::clone(&self.state.config.config),
+                question_microphone: Arc::clone(&self.state.config.question_microphone),
+                qwen_runtime: Arc::clone(&self.state.capture.qwen_runtime),
+                model_manager: Arc::clone(&self.state.capture.model_manager),
+                shutdown: self.state.integrations.shutdown.clone(),
+            },
+            self.state.content.llm.clone(),
+        )
     }
 
     pub fn vad_backend(&self) -> &'static str {
