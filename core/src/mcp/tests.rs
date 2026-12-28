@@ -988,12 +988,13 @@ async fn dynamic_allow_read_toggle_updates_discovery_and_stops_sse_resource_upda
         out
     }
 
-    // 1. Disable allow_read dynamically and notify config_changed
-    {
+    // 1. Disable allow_read dynamically and publish committed config change
+    let updated = {
         let mut cfg = handle.state.config.config.write().unwrap();
         cfg.mcp.permissions.allow_read = false;
-    }
-    let _ = handle.state.config.config_changed.send(1);
+        cfg.clone()
+    };
+    handle.state.config.publish_committed(updated, None);
 
     let msgs = read_sse_messages(&mut stream, &mut sse_buf, Duration::from_millis(300)).await;
     let methods: Vec<&str> = msgs
@@ -1037,12 +1038,13 @@ async fn dynamic_allow_read_toggle_updates_discovery_and_stops_sse_resource_upda
             .is_some_and(|m| m.contains("mcp.permission_denied"))
     );
 
-    // 2. Re-enable allow_read dynamically and notify config_changed
-    {
+    // 2. Re-enable allow_read dynamically and publish committed config change
+    let updated = {
         let mut cfg = handle.state.config.config.write().unwrap();
         cfg.mcp.permissions.allow_read = true;
-    }
-    let _ = handle.state.config.config_changed.send(2);
+        cfg.clone()
+    };
+    handle.state.config.publish_committed(updated, None);
 
     let msgs_on = read_sse_messages(&mut stream, &mut sse_buf, Duration::from_millis(300)).await;
     let methods_on: Vec<&str> = msgs_on

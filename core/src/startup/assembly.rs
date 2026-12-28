@@ -208,8 +208,6 @@ impl RuntimeAssembly {
             shutdown_rx.clone(),
             oscquery_discovery,
         );
-        let (vr_overlay_config_tx, _) =
-            watch::channel((effective.vr_overlay.clone(), effective.ocr.clone()));
 
         let smart_turn_runtime = smart_turn::SmartTurnRuntime::new(
             plan.vad_model_path
@@ -279,7 +277,6 @@ impl RuntimeAssembly {
             chatbox_preferences: RwLock::new(crate::chatbox::ChatboxPreferences::default()),
         };
         let integration_runtime = IntegrationRuntime {
-            vr_overlay_config_tx,
             osc,
             osc_inbound_server: AsyncMutex::new(None),
             osc_inbound_status: Arc::new(RwLock::new(

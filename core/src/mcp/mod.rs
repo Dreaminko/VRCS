@@ -401,7 +401,7 @@ async fn run_notifier(
 ) {
     let mut room_rx = app.content.room_context.subscribe();
     let mut events_rx = app.integrations.domain_events.subscribe();
-    let mut config_rx = app.config.config_changed.subscribe();
+    let mut config_rx = app.config.subscribe_committed();
     let mut features_rx = app.config.features_tx.subscribe();
     let mut capture_rx = app.capture.subscribe_capture_requested();
 

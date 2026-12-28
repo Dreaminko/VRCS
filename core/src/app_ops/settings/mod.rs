@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use serde_json::Value;
 
@@ -84,7 +83,7 @@ pub(crate) async fn apply_settings_update(
 ) -> AppOpResult<SettingsCommitResult> {
     crate::credentials::finish_mutation(async move {
         let _config_control = state.config.config_control.lock().await;
-        let current_revision = state.config.config_revision.load(Ordering::SeqCst);
+        let current_revision = state.config.committed_revision();
         let current_revision_token = revision_token_for(&state.config, current_revision);
         if expected_revision
             .as_deref()
@@ -118,7 +117,7 @@ pub(crate) async fn apply_validated_candidate_update(
     crate::credentials::finish_mutation(async move {
         let state = &state;
         let _config_control = state.config.config_control.lock().await;
-        let current_revision = state.config.config_revision.load(Ordering::SeqCst);
+        let current_revision = state.config.committed_revision();
         let current_revision_token = revision_token_for(&state.config, current_revision);
         if expected_revision
             .as_deref()
@@ -145,7 +144,7 @@ pub(crate) async fn dry_run_candidate_update(
     expected_revision: Option<String>,
 ) -> AppOpResult<u64> {
     let _config_control = state.config.config_control.lock().await;
-    let current_revision = state.config.config_revision.load(Ordering::SeqCst);
+    let current_revision = state.config.committed_revision();
     let current_revision_token = revision_token_for(&state.config, current_revision);
     if expected_revision
         .as_deref()

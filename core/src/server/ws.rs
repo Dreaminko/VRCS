@@ -114,7 +114,7 @@ pub(super) async fn handle_socket(state: Arc<AppState>, socket: WebSocket) {
     let mut live_receiver = state.capture.live_tx.subscribe();
     let mut catalog_receiver = state.content.conversation_catalog_tx.subscribe();
     let mut mute_receiver = state.integrations.vrchat_mute_sync.subscribe();
-    let mut config_receiver = state.config.config_changed.subscribe();
+    let mut config_receiver = state.config.subscribe_committed();
     let mut shutdown = state.integrations.shutdown.clone();
     let (mut sender, mut incoming) = socket.split();
     let (outbound_tx, mut outbound_rx) = mpsc::channel::<Message>(WS_OUTBOUND_CAPACITY);
@@ -272,10 +272,7 @@ pub(super) async fn handle_socket(state: Arc<AppState>, socket: WebSocket) {
                 if changed.is_err() {
                     break;
                 }
-                let revision = state
-                    .config
-                    .config_revision
-                    .load(std::sync::atomic::Ordering::SeqCst);
+                let revision = config_receiver.borrow_and_update().revision;
                 let payload = serde_json::to_string(&SettingsUpdatedFrame {
                     r#type: "settings_updated",
                     revision: super::revision_token_for(&state.config, revision),

@@ -25,9 +25,7 @@ use bindings::{
     profile_side_effects, profile_usages, uses_translation_profile,
 };
 use catalog::{profile_list_response, profile_value, provider_value, service_models};
-use lifecycle::{
-    api_detail, bump_config_revision, commit_profile_config, reload_after_credential_change,
-};
+use lifecycle::{api_detail, commit_profile_config, reload_after_credential_change};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -463,7 +461,6 @@ pub(super) async fn credential_write(
             .await
             .map_err(credential_error)?;
         reload_after_credential_change(&state, &config, &profile, previous).await?;
-        bump_config_revision(&state);
         Ok(Json(
             profile_value(&profile, &config)
                 .await
@@ -508,7 +505,6 @@ pub(super) async fn credential_delete(
             .await
             .map_err(credential_error)?;
         reload_after_credential_change(&state, &config, &profile, previous).await?;
-        bump_config_revision(&state);
         Ok(Json(
             profile_value(&profile, &config)
                 .await

@@ -287,9 +287,13 @@ impl SettingsChangePlan {
 
         // The durable and fallible runtime changes are complete. Updates below are
         // best-effort projections of the committed configuration and are not rolled back.
+        let changed_profile_id = self
+            .credential
+            .as_ref()
+            .map(|(profile, _)| profile.id.as_str());
         let revision = state
             .config
-            .publish_committed_config(self.candidate.clone());
+            .publish_committed(self.candidate.clone(), changed_profile_id);
         self.post_commit
             .apply(state, &self.candidate, &self.effective_candidate)
             .await;

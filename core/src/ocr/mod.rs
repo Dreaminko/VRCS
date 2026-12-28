@@ -80,7 +80,8 @@ pub struct VrOcrService {
     local: Arc<LocalOcrRuntime>,
     llm: crate::llm::LlmClient,
     cache: Arc<std::sync::Mutex<cache::TranslationCache>>,
-    pub(super) config_changed: Option<tokio::sync::watch::Receiver<u64>>,
+    pub(super) config_changed:
+        Option<tokio::sync::watch::Receiver<crate::runtime::CommittedConfigSnapshot>>,
 }
 
 impl VrOcrService {
@@ -152,7 +153,7 @@ impl VrOcrService {
 
     pub(crate) fn with_config_changed(
         mut self,
-        config_changed: tokio::sync::watch::Receiver<u64>,
+        config_changed: tokio::sync::watch::Receiver<crate::runtime::CommittedConfigSnapshot>,
     ) -> Self {
         self.config_changed = Some(config_changed);
         self

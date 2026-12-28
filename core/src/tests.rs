@@ -3416,8 +3416,9 @@ async fn get_settings_and_mcp_snapshot_do_not_wait_on_config_control_and_hide_un
     }
     drop(control_guard);
 
-    // Revision bump via bump_committed_revision must atomically advance the committed snapshot.
-    let bumped = handle.state.config.bump_committed_revision();
+    // Revision bump via publish_committed must atomically advance the committed snapshot.
+    let current = handle.state.config.config.read().unwrap().clone();
+    let bumped = handle.state.config.publish_committed(current, None);
     let expected_bumped_token = format!("{}:{bumped}", handle.state.config.config_epoch);
     let after_bump = client
         .get(format!("{base_url}/api/settings"))
@@ -3570,6 +3571,94 @@ async fn get_settings_never_observes_rolled_back_candidate_during_settings_chang
     let stale_body: serde_json::Value = stale_response.json().await.unwrap();
     assert_eq!(stale_body["code"], "settings.stale");
 
+    handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn failed_settings_change_plan_apply_leaves_committed_watch_and_slices_unchanged() {
+    let directory = tempfile::tempdir().unwrap();
+    let config_path = directory.path().join("config.json");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let handle = start(CoreOptions {
+        config_path,
+        host: Some("127.0.0.1".into()),
+        port: Some(port),
+        session_token: Some("rollback-watch-token".into()),
+        vad_model_path: Some(directory.path().join("missing-silero.onnx")),
+        asr_model_dir: None,
+    })
+    .await
+    .unwrap();
+
+    let committed_rx = handle.state.config.subscribe_committed();
+    let features_rx = handle.subscribe_features();
+    let vision_rx = handle.subscribe_vision_config();
+    let vr_overlay_rx = handle.subscribe_vr_overlay_config();
+
+    let initial_revision = handle.state.config.committed_revision();
+    let initial_snapshot = handle.state.config.committed_snapshot();
+    let initial_features = features_rx.borrow().clone();
+    let initial_vision = vision_rx.borrow().clone();
+    let initial_vr_overlay = vr_overlay_rx.borrow().clone();
+
+    let client = crate::http_client();
+    let base_url = format!("http://{}", handle.address());
+    let initial_response = client
+        .get(format!("{base_url}/api/settings"))
+        .bearer_auth("rollback-watch-token")
+        .send()
+        .await
+        .unwrap();
+    let initial_revision_header = initial_response.headers()["x-vrcs-config-revision"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let mut failing_candidate: serde_json::Value = initial_response.json().await.unwrap();
+
+    // Occupy a local TCP port so external_api.apply fails after staging in-memory config.
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let occupied_port = occupied.local_addr().unwrap().port();
+
+    failing_candidate["features"]["external_api"] = serde_json::json!(true);
+    failing_candidate["features"]["vr_overlay"] = serde_json::json!(!initial_features.vr_overlay);
+    failing_candidate["features"]["visual_question_answering"] =
+        serde_json::json!(!initial_features.visual_question_answering);
+    failing_candidate["vision"]["enabled"] = serde_json::json!(!initial_vision.enabled);
+    failing_candidate["vr_overlay"]["enabled"] = serde_json::json!(!initial_vr_overlay.0.enabled);
+    failing_candidate["external_api"]["enabled"] = serde_json::json!(true);
+    failing_candidate["external_api"]["host"] = serde_json::json!("127.0.0.1");
+    failing_candidate["external_api"]["port"] = serde_json::json!(occupied_port);
+
+    let response = client
+        .put(format!("{base_url}/api/settings"))
+        .bearer_auth("rollback-watch-token")
+        .header("x-vrcs-config-revision", &initial_revision_header)
+        .json(&failing_candidate)
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        !response.status().is_success(),
+        "expected occupied port to trigger SettingsChangePlan::apply rollback"
+    );
+
+    assert_eq!(handle.state.config.committed_revision(), initial_revision);
+    let after_snapshot = handle.state.config.committed_snapshot();
+    assert_eq!(after_snapshot.revision, initial_revision);
+    assert_eq!(after_snapshot.config, initial_snapshot.config);
+    assert!(!committed_rx.has_changed().unwrap());
+    assert!(!features_rx.has_changed().unwrap());
+    assert!(!vision_rx.has_changed().unwrap());
+    assert!(!vr_overlay_rx.has_changed().unwrap());
+    assert_eq!(*features_rx.borrow(), initial_features);
+    assert_eq!(*vision_rx.borrow(), initial_vision);
+    assert_eq!(*vr_overlay_rx.borrow(), initial_vr_overlay);
+
+    drop(occupied);
     handle.shutdown().await.unwrap();
 }
 
