@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { liveTranslationServiceName } from "../../providers/recognition-services";
 import { supportsContext, supportsLlmModels, supportsTranslation } from "../../providers/api-profile-purpose";
 import type { ApiProfileView } from "../../providers/types";
+import { SegmentedToggleGroup } from "../../shared/ui/SegmentedToggleGroup";
 import type {
   Settings,
   TranslationSettings,
@@ -81,7 +82,7 @@ export function TranslationSettingsSection({ draft, apiProfiles, applySettings, 
             <span><strong>{t("settings.translation.mode")}</strong></span>
           </div>
           <div className="field">
-            <div className="theme-toggle-group translation-mode-options" role="group" aria-label={t("settings.translation.mode")}>
+            <SegmentedToggleGroup className="translation-mode-options" aria-label={t("settings.translation.mode")}>
               {(["disabled", "manual", "automatic"] as const).map((mode) => (
                 <button
                   key={mode}
@@ -94,7 +95,7 @@ export function TranslationSettingsSection({ draft, apiProfiles, applySettings, 
                   {t(`settings.translation.modes.${mode}`)}
                 </button>
               ))}
-            </div>
+            </SegmentedToggleGroup>
             {modeHintKey && (
               <div className="translation-mode-hint">
                 <small>{t(modeHintKey)}</small>

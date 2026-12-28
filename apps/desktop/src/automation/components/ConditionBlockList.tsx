@@ -30,6 +30,7 @@ import type { LanguagePreset } from "../../shared/protocol/settings";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
 import { NumericStepperInput } from "../../shared/ui/FormControls";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
+import { SegmentedToggleGroup } from "../../shared/ui/SegmentedToggleGroup";
 import { UniTextIcon } from "../../shared/ui/UniTextIcon";
 import {
   coerceConditionValue,
@@ -250,7 +251,7 @@ export function ConditionBlockList({
                 </span>
 
                 {meta.kind === "bool" ? (
-                  <div className="theme-toggle-group automation-segmented-compact" role="group">
+                  <SegmentedToggleGroup className="automation-segmented-compact">
                     <button
                       type="button"
                       className={cond.operator === "is_true" ? "active" : ""}
@@ -269,7 +270,7 @@ export function ConditionBlockList({
                     >
                       {t("automation.operators.is_false")}
                     </button>
-                  </div>
+                  </SegmentedToggleGroup>
                 ) : (
                   <div className="automation-dropdown-inline automation-dropdown-operator">
                     <DropdownField

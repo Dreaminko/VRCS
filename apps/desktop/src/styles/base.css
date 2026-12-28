@@ -66,6 +66,7 @@
   --scrim-subtle: rgba(0, 0, 0, 0.12);
   --focus-ring: rgba(116, 214, 255, 0.18);
   --focus-outline: rgba(116, 214, 255, 0.58);
+  --scrollbar-thumb-rest: rgba(116, 214, 255, 0.22);
   --scrollbar-thumb: rgba(116, 214, 255, 0.48);
   --scrollbar-thumb-hover: rgba(116, 214, 255, 0.72);
   --scrollbar-thumb-active: rgba(116, 214, 255, 0.92);
@@ -192,6 +193,7 @@
   --scrim-subtle: rgba(0, 0, 0, 0.36);
   --focus-ring: rgba(63, 185, 236, 0.28);
   --focus-outline: rgba(63, 185, 236, 0.62);
+  --scrollbar-thumb-rest: rgba(63, 185, 236, 0.20);
   --scrollbar-thumb: rgba(63, 185, 236, 0.42);
   --scrollbar-thumb-hover: rgba(63, 185, 236, 0.64);
   --scrollbar-thumb-active: rgba(63, 185, 236, 0.82);
@@ -240,7 +242,6 @@
 
 * {
   box-sizing: border-box;
-  --scrollbar-visibility: 0%;
 }
 
 *::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -261,12 +262,11 @@
 *::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 999px;
-  background-color: color-mix(in srgb, var(--scrollbar-thumb) var(--scrollbar-visibility, 0%), transparent);
+  background-color: var(--scrollbar-thumb-rest);
   background-clip: padding-box;
 }
-*::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--scrollbar-thumb-hover) var(--scrollbar-visibility, 0%), transparent);
-}
+*:hover::-webkit-scrollbar-thumb { background-color: var(--scrollbar-thumb); }
+*::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-thumb-hover); }
 *::-webkit-scrollbar-thumb:active { background-color: var(--scrollbar-thumb-active); }
 *::-webkit-scrollbar-corner { background: transparent; }
 

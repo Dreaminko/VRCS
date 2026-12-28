@@ -1,6 +1,7 @@
 import { KeyRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ApiProfileView } from "../../providers/types";
+import { SegmentedToggleGroup } from "../../shared/ui/SegmentedToggleGroup";
 import type {
   ApplySettings,
   RecognitionActions,
@@ -45,13 +46,13 @@ export function ApiSettingsSection({
     role="tabpanel" aria-labelledby="settings-tab-api">
     <div className="section-heading">
       <div><KeyRound size={18} /><h2>{t("settings.modelAssignments.title")}</h2></div>
-      <div className="theme-toggle-group api-settings-tabs" role="group" aria-label={t("settings.modelAssignments.title")}>
+      <SegmentedToggleGroup className="api-settings-tabs" aria-label={t("settings.modelAssignments.title")}>
         {(["models", "local", "profiles"] as const).map((value) => <button key={value} type="button"
           aria-pressed={activeTab === value} className={activeTab === value ? "active" : ""}
           onClick={() => onTabChange(value)}>
           {t(value === "local" ? "settings.recognition.localModels" : `settings.modelAssignments.${value}`)}
         </button>)}
-      </div>
+      </SegmentedToggleGroup>
     </div>
     {activeTab === "models" && <ModelAssignmentsSection settings={settings} profiles={profiles}
       applySettings={applySettings} />}

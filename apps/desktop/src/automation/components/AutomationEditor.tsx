@@ -59,6 +59,7 @@ import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownFiel
 import { NumericStepperInput, PreferenceToggle } from "../../shared/ui/FormControls";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
+import { SegmentedToggleGroup } from "../../shared/ui/SegmentedToggleGroup";
 import { UniTextIcon } from "../../shared/ui/UniTextIcon";
 import {
   autoArrangeFlows,
@@ -1749,7 +1750,7 @@ export function AutomationEditor({
               </div>
               <div className="automation-sim-field">
                 <span>{t("automation.fields.muted")}</span>
-                <div className="theme-toggle-group automation-segmented-compact" role="group">
+                <SegmentedToggleGroup className="automation-segmented-compact">
                   <button
                     type="button"
                     className={!simMuted ? "active" : ""}
@@ -1764,7 +1765,7 @@ export function AutomationEditor({
                   >
                     {t("automation.values.true")}
                   </button>
-                </div>
+                </SegmentedToggleGroup>
               </div>
             </div>
 
@@ -2055,7 +2056,7 @@ export function AutomationEditor({
                     <div className="automation-flow-hat-conditions">
                       {triggerConds.length > 1 && (
                         <div className="automation-hat-combinator">
-                          <div className="theme-toggle-group automation-segmented-compact" role="group">
+                          <SegmentedToggleGroup className="automation-segmented-compact">
                             <button
                               type="button"
                               className={triggerCombinator === "all" ? "active" : ""}
@@ -2086,7 +2087,7 @@ export function AutomationEditor({
                             >
                               {t("automation.conditions.any")}
                             </button>
-                          </div>
+                          </SegmentedToggleGroup>
                         </div>
                       )}
                       <ConditionBlockList
@@ -2293,7 +2294,7 @@ export function AutomationEditor({
                 </button>
               </div>
 
-              <div className="theme-toggle-group automation-library-tabs" role="tablist">
+              <SegmentedToggleGroup className="automation-library-tabs" role="tablist">
                 <button
                   type="button"
                   role="tab"
@@ -2312,7 +2313,7 @@ export function AutomationEditor({
                 >
                   {t("automation.library.tabs.conditions")}
                 </button>
-              </div>
+              </SegmentedToggleGroup>
 
               <div className="automation-library-scroll-viewport">
                 <div
@@ -3065,7 +3066,7 @@ function BlockCard({
         {block.type === "set_osc_enabled" && (
           <div className="automation-pill-sentence">
             <span>{t("automation.blocks.set_osc_enabled.prefix")}</span>
-            <div className="theme-toggle-group automation-segmented-compact" role="group">
+            <SegmentedToggleGroup className="automation-segmented-compact">
               <button
                 type="button"
                 className={block.enabled ? "active" : ""}
@@ -3088,7 +3089,7 @@ function BlockCard({
               >
                 {t("automation.values.disable")}
               </button>
-            </div>
+            </SegmentedToggleGroup>
           </div>
         )}
 
@@ -3112,7 +3113,7 @@ function BlockCard({
         {block.type === "set_capture_running" && (
           <div className="automation-pill-sentence">
             <span>{t("automation.blocks.set_capture_running.prefix")}</span>
-            <div className="theme-toggle-group automation-segmented-compact" role="group">
+            <SegmentedToggleGroup className="automation-segmented-compact">
               <button
                 type="button"
                 className={block.running ? "active" : ""}
@@ -3135,7 +3136,7 @@ function BlockCard({
               >
                 {t("automation.blocks.set_capture_running.stop")}
               </button>
-            </div>
+            </SegmentedToggleGroup>
           </div>
         )}
 
@@ -3160,7 +3161,7 @@ function BlockCard({
         {block.type === "set_unitext" && (
           <div className="automation-pill-sentence">
             <span>{t("automation.blocks.set_unitext.prefix")}</span>
-            <div className="theme-toggle-group automation-segmented-compact" role="group">
+            <SegmentedToggleGroup className="automation-segmented-compact">
               {(["enable", "disable", "clear"] as const).map((action) => (
                 <button
                   key={action}
@@ -3175,7 +3176,7 @@ function BlockCard({
                   {t(`automation.blocks.set_unitext.actions.${action}`)}
                 </button>
               ))}
-            </div>
+            </SegmentedToggleGroup>
           </div>
         )}
 
@@ -3198,7 +3199,7 @@ function BlockCard({
                   }
                 />
               </div>
-              <div className="theme-toggle-group automation-segmented-compact" role="group">
+              <SegmentedToggleGroup className="automation-segmented-compact">
                 <button
                   type="button"
                   className={block.enabled ? "active" : ""}
@@ -3221,7 +3222,7 @@ function BlockCard({
                 >
                   {t("automation.values.disable")}
                 </button>
-              </div>
+              </SegmentedToggleGroup>
             </div>
             {glossarySources.length === 0 && (
               <p className="automation-inline-note">
@@ -3265,7 +3266,7 @@ function BlockCard({
                 />
               </div>
               {block.value_type === "bool" ? (
-                <div className="theme-toggle-group automation-segmented-compact" role="group">
+                <SegmentedToggleGroup className="automation-segmented-compact">
                   <button
                     type="button"
                     className={block.value === "true" ? "active" : ""}
@@ -3288,7 +3289,7 @@ function BlockCard({
                   >
                     {t("automation.values.false")}
                   </button>
-                </div>
+                </SegmentedToggleGroup>
               ) : (
                 <input
                   type="text"
@@ -3325,7 +3326,7 @@ function BlockCard({
                 }
               />
             </div>
-            <div className="theme-toggle-group automation-segmented-compact" role="group">
+            <SegmentedToggleGroup className="automation-segmented-compact">
               <button
                 type="button"
                 className={block.visible ? "active" : ""}
@@ -3348,7 +3349,7 @@ function BlockCard({
               >
                 {t("automation.values.hide")}
               </button>
-            </div>
+            </SegmentedToggleGroup>
           </div>
         )}
 
