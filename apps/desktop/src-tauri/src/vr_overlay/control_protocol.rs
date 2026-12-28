@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
+
+use super::request_tracker::{KeyedRequestTracker, RevisionTracker};
 
 #[cfg(any(windows, linux_vr))]
 pub const REQUEST_EVENT: &str = "vr-overlay-control-request";
@@ -139,21 +139,13 @@ pub struct ControlHub {
     active: bool,
     snapshot: ControlSnapshot,
     version: u64,
-    #[cfg(any(windows, linux_vr, test))]
-    sequence: u32,
-    pending: [Option<ControlRequest>; CONTROL_COUNT],
-    failures: [Option<String>; CONTROL_COUNT],
-    automation_pending: BTreeMap<String, ControlRequest>,
-    automation_failures: BTreeMap<String, String>,
+    quick_controls: KeyedRequestTracker<usize, ControlRequest>,
+    automations: KeyedRequestTracker<String, ControlRequest>,
     overlay_effective: Option<[bool; 2]>,
     player_audio: super::player_audio_ui::View,
-    player_audio_revision: u32,
+    player_audio_revision: RevisionTracker,
     player_display: super::player_display::View,
-    player_display_revision: u32,
-    #[cfg(any(windows, linux_vr, test))]
-    player_display_sequence: u32,
-    player_display_pending: BTreeMap<u32, super::player_display::Request>,
-    player_display_failure: Option<String>,
+    player_display_requests: KeyedRequestTracker<u32, super::player_display::Request>,
 }
 
 impl ControlHub {
@@ -169,7 +161,7 @@ impl ControlHub {
 
     #[cfg(any(windows, linux_vr, test))]
     pub fn player_display_revision(&self) -> u32 {
-        self.player_display_revision
+        self.player_display_requests.revision()
     }
 
     pub fn update_player_display(
@@ -180,15 +172,14 @@ impl ControlHub {
     ) -> bool {
         if !self.active
             || epoch != self.snapshot.owner_epoch
-            || revision <= self.player_display_revision
+            || !self.player_display_requests.advance_revision(revision)
         {
             return false;
         }
-        view.busy = !self.player_display_pending.is_empty();
+        view.busy = self.player_display_requests.has_pending();
         if view.error.is_none() {
-            view.error = self.player_display_failure.clone();
+            view.error = self.player_display_requests.last_error().cloned();
         }
-        self.player_display_revision = revision;
         self.player_display = view;
         self.version = self.version.wrapping_add(1);
         true
@@ -201,26 +192,26 @@ impl ControlHub {
         expected: (u32, u32),
         action: super::player_display::Action,
     ) -> Option<super::player_display::Request> {
+        let revision = self.player_display_requests.revision();
         if !self.active
-            || expected != (self.snapshot.owner_epoch, self.player_display_revision)
+            || expected != (self.snapshot.owner_epoch, revision)
             || !self.player_display.available
             || !action.allowed(&self.player_display)
         {
             return None;
         }
-        self.player_display_sequence = self.player_display_sequence.checked_add(1)?;
-        let request = super::player_display::Request {
-            owner_epoch: self.snapshot.owner_epoch,
-            request_id: self.player_display_sequence,
-            base_revision: self.player_display_revision,
-            source,
-            action,
-        };
+        let owner_epoch = self.snapshot.owner_epoch;
+        let request = self.player_display_requests.begin_by_id(|request_id| {
+            super::player_display::Request {
+                owner_epoch,
+                request_id,
+                base_revision: revision,
+                source,
+                action,
+            }
+        })?;
         self.player_display.busy = true;
         self.player_display.error = None;
-        self.player_display_failure = None;
-        self.player_display_pending
-            .insert(request.request_id, request.clone());
         self.version = self.version.wrapping_add(1);
         Some(request)
     }
@@ -230,12 +221,14 @@ impl ControlHub {
         request: &super::player_display::Request,
         error: Option<String>,
     ) -> bool {
-        if !self.active || self.player_display_pending.get(&request.request_id) != Some(request) {
+        if !self.active
+            || !self
+                .player_display_requests
+                .resolve(&request.request_id, request, error.clone())
+        {
             return false;
         }
-        self.player_display_pending.remove(&request.request_id);
-        self.player_display.busy = !self.player_display_pending.is_empty();
-        self.player_display_failure = error.clone();
+        self.player_display.busy = self.player_display_requests.has_pending();
         self.player_display.error = error;
         self.version = self.version.wrapping_add(1);
         true
@@ -243,13 +236,7 @@ impl ControlHub {
 
     fn reset_player_display(&mut self) {
         self.player_display = Default::default();
-        self.player_display_revision = 0;
-        #[cfg(any(windows, linux_vr, test))]
-        {
-            self.player_display_sequence = 0;
-        }
-        self.player_display_pending.clear();
-        self.player_display_failure = None;
+        self.player_display_requests.reset();
         self.version = self.version.wrapping_add(1);
     }
 
@@ -266,11 +253,10 @@ impl ControlHub {
     ) -> bool {
         if !self.active
             || epoch != self.snapshot.owner_epoch
-            || revision <= self.player_audio_revision
+            || !self.player_audio_revision.advance(revision)
         {
             return false;
         }
-        self.player_audio_revision = revision;
         self.player_audio = view;
         true
     }
@@ -331,16 +317,10 @@ impl ControlHub {
             .ok_or("Control epoch exhausted")?;
         view.revision = 1;
         self.snapshot = view;
-        self.pending = Default::default();
-        self.failures = Default::default();
-        self.automation_pending.clear();
-        self.automation_failures.clear();
-        #[cfg(any(windows, linux_vr, test))]
-        {
-            self.sequence = 0;
-        }
+        self.quick_controls.reset();
+        self.automations.reset();
         self.player_audio = Default::default();
-        self.player_audio_revision = 0;
+        self.player_audio_revision.reset();
         self.reset_player_display();
         self.active = true;
         self.version = self.version.wrapping_add(1);
@@ -350,9 +330,10 @@ impl ControlHub {
     pub fn revoke(&mut self) {
         self.active = false;
         self.player_audio = Default::default();
+        self.player_audio_revision.reset();
         self.reset_player_display();
-        self.pending = Default::default();
-        self.automation_pending.clear();
+        self.quick_controls.cancel_pending();
+        self.automations.cancel_pending();
         for item in &mut self.snapshot.items {
             item.available = false;
             item.busy = false;
@@ -375,23 +356,23 @@ impl ControlHub {
         view.owner_epoch = epoch;
         view.revision = self.snapshot.revision;
         for (index, item) in view.items.iter_mut().enumerate() {
-            item.busy |= self.pending[index].is_some();
+            item.busy |= self.quick_controls.is_pending(&index);
             if item.hidden || item.requested != self.snapshot.items[index].requested {
-                self.failures[index] = None;
+                self.quick_controls.clear_error(&index);
             }
             if item.reason.is_none() {
-                item.reason = self.failures[index].clone();
+                item.reason = self.quick_controls.error(&index).cloned();
             }
         }
-        self.automation_failures.retain(|id, _| {
+        self.automations.retain_errors(|id, _| {
             view.automations
                 .iter()
                 .any(|item| item.id == *id && !item.hidden)
         });
         for item in &mut view.automations {
-            item.busy |= self.automation_pending.contains_key(&item.id);
+            item.busy |= self.automations.is_pending(&item.id);
             if item.reason.is_none() {
-                item.reason = self.automation_failures.get(&item.id).cloned();
+                item.reason = self.automations.error(&item.id).cloned();
             }
         }
         if self.snapshot != view {
@@ -412,59 +393,61 @@ impl ControlHub {
         action: ControlAction,
     ) -> Option<ControlRequest> {
         if let Some(index) = action.index() {
-            let item = &mut self.snapshot.items[index];
+            let item = &self.snapshot.items[index];
             if !self.active || item.hidden || !item.available || item.busy {
                 return None;
             }
-            self.sequence = self.sequence.checked_add(1)?;
-            let request = ControlRequest {
-                owner_epoch: self.snapshot.owner_epoch,
-                request_id: self.sequence,
-                base_revision: self.snapshot.revision,
-                source,
-                action,
-            };
+            let owner_epoch = self.snapshot.owner_epoch;
+            let base_revision = self.snapshot.revision;
+            let request =
+                self.quick_controls
+                    .begin_with_key(index, |request_id| ControlRequest {
+                        owner_epoch,
+                        request_id,
+                        base_revision,
+                        source,
+                        action,
+                    })?;
+            let item = &mut self.snapshot.items[index];
             item.busy = true;
             item.reason = None;
-            self.failures[index] = None;
-            self.pending[index] = Some(request.clone());
             self.version = self.version.wrapping_add(1);
             return Some(request);
         }
-        let auto_id = action.automation_id()?;
-        let item = self
+        let auto_id = action.automation_id()?.to_owned();
+        let position = self
             .snapshot
             .automations
-            .iter_mut()
-            .find(|item| item.id == auto_id)?;
+            .iter()
+            .position(|item| item.id == auto_id)?;
+        let item = &self.snapshot.automations[position];
         if !self.active || item.hidden || !item.available || item.busy {
             return None;
         }
-        self.sequence = self.sequence.checked_add(1)?;
-        let request = ControlRequest {
-            owner_epoch: self.snapshot.owner_epoch,
-            request_id: self.sequence,
-            base_revision: self.snapshot.revision,
-            source,
-            action,
-        };
+        let owner_epoch = self.snapshot.owner_epoch;
+        let base_revision = self.snapshot.revision;
+        let request = self
+            .automations
+            .begin_with_key(auto_id, |request_id| ControlRequest {
+                owner_epoch,
+                request_id,
+                base_revision,
+                source,
+                action,
+            })?;
+        let item = &mut self.snapshot.automations[position];
         item.busy = true;
         item.reason = None;
-        self.automation_failures.remove(&item.id);
-        self.automation_pending
-            .insert(item.id.clone(), request.clone());
         self.version = self.version.wrapping_add(1);
         Some(request)
     }
 
     pub fn finish(&mut self, request: &ControlRequest, error: Option<String>) -> bool {
         if let Some(index) = request.action.index() {
-            if !self.active || self.pending[index].as_ref() != Some(request) {
+            if !self.active || !self.quick_controls.resolve(&index, request, error.clone()) {
                 return false;
             }
-            self.pending[index] = None;
             self.snapshot.items[index].busy = false;
-            self.failures[index] = error.clone();
             self.snapshot.items[index].reason = error;
             self.version = self.version.wrapping_add(1);
             return true;
@@ -472,14 +455,9 @@ impl ControlHub {
         let Some(auto_id) = request.action.automation_id() else {
             return false;
         };
-        if !self.active || self.automation_pending.get(auto_id) != Some(request) {
+        let auto_key = auto_id.to_owned();
+        if !self.active || !self.automations.resolve(&auto_key, request, error.clone()) {
             return false;
-        }
-        self.automation_pending.remove(auto_id);
-        if let Some(err) = error.clone() {
-            self.automation_failures.insert(auto_id.to_owned(), err);
-        } else {
-            self.automation_failures.remove(auto_id);
         }
         if let Some(item) = self
             .snapshot
@@ -533,7 +511,7 @@ mod tests {
             "The action observed at {observed:?} must not receive the newer revision"
         );
         assert_eq!(hub.player_display(), &updated);
-        assert!(hub.player_display_pending.is_empty());
+        assert!(!hub.player_display_requests.has_pending());
         let request = hub
             .begin_player_display(ControlSource::WristMenu, (epoch, 2), action)
             .unwrap();
@@ -564,7 +542,7 @@ mod tests {
             "The action observed at {observed:?} must not receive the new owner's epoch"
         );
         assert_eq!(hub.player_display(), &view);
-        assert!(hub.player_display_pending.is_empty());
+        assert!(!hub.player_display_requests.has_pending());
         let request = hub
             .begin_player_display(ControlSource::DevPreview, (epoch, 1), action)
             .unwrap();

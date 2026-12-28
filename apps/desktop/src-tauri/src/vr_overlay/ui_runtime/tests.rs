@@ -5,19 +5,16 @@ use vrcs_core::VrOverlayConfig;
 use super::pointer::{nearest_pointer, scroll_delta};
 use super::state::Pointer;
 use super::{DialogueRetentionKey, UiRuntime};
+use crate::vr_overlay::bridge::BridgeCoordinator;
 use crate::vr_overlay::interaction::{Key, Surface};
-use crate::vr_overlay::layout_edit::LayoutEditSession;
-use crate::vr_overlay::placement::{Mode, Placement};
+use crate::vr_overlay::placement::Mode;
 use crate::vr_overlay::pose::SpaceId;
 use crate::vr_overlay::surface_protocol::{self, SurfaceId, SurfaceLayout};
 use crate::vr_overlay::wrist_menu;
 
 #[test]
 fn dialogue_input_survives_content_updates_but_not_policy_or_visibility_changes() {
-    let mut ui = UiRuntime::new(
-        Arc::new(Mutex::new(Placement::default())),
-        Arc::new(Mutex::new(LayoutEditSession::default())),
-    );
+    let mut ui = UiRuntime::new(Arc::new(Mutex::new(BridgeCoordinator::default())));
     let now = Instant::now();
     let key = DialogueRetentionKey {
         content: 1,
@@ -219,20 +216,19 @@ fn reader_scroll_is_time_based_and_caps_stalled_ticks() {
 #[test]
 fn suspended_input_keeps_submitted_placement_until_its_receipt() {
     for success in [false, true] {
-        let placement = Arc::new(Mutex::new(Placement::default()));
-        let mut runtime = UiRuntime::new(
-            placement.clone(),
-            Arc::new(Mutex::new(LayoutEditSession::default())),
-        );
+        let bridge = Arc::new(Mutex::new(BridgeCoordinator::default()));
+        let mut runtime = UiRuntime::new(bridge.clone());
         let pose = crate::vr_overlay::transform::matrix(0., 20., 0., [1., 1., -2.]);
-        let request = placement
+        let request = bridge
             .lock()
             .unwrap()
+            .placement_mut()
             .set_mode(Mode::World, Some(pose))
             .unwrap();
         runtime.suspend_input();
         runtime.suspend_input();
-        let mut p = placement.lock().unwrap();
+        let mut guard = bridge.lock().unwrap();
+        let p = guard.placement_mut();
         assert!(p.busy());
         assert_eq!(p.absolute_pose(), Some(pose));
         assert!(p.resolve(
@@ -242,17 +238,14 @@ fn suspended_input_keeps_submitted_placement_until_its_receipt() {
         ));
         assert!(!p.busy());
         assert_eq!(p.mode(), if success { Mode::World } else { Mode::Wrist });
-        assert_eq!(p.error.is_some(), !success);
+        assert_eq!(p.error().is_some(), !success);
     }
 }
 
 #[test]
 fn context_changes_reset_only_the_affected_surface() {
-    let placement = Arc::new(Mutex::new(Placement::default()));
-    let mut runtime = UiRuntime::new(
-        placement.clone(),
-        Arc::new(Mutex::new(LayoutEditSession::default())),
-    );
+    let bridge = Arc::new(Mutex::new(BridgeCoordinator::default()));
+    let mut runtime = UiRuntime::new(bridge.clone());
     let mut config = VrOverlayConfig {
         enabled: true,
         ..Default::default()
@@ -283,7 +276,11 @@ fn context_changes_reset_only_the_affected_surface() {
         .fade
         .advance(true, true, now + Duration::from_millis(160));
     let pose = crate::vr_overlay::transform::matrix(0., 20., 0., [1., 1., -2.]);
-    let _ = placement.lock().unwrap().set_mode(Mode::World, Some(pose));
+    let _ = bridge
+        .lock()
+        .unwrap()
+        .placement_mut()
+        .set_mode(Mode::World, Some(pose));
 
     // Toggling wrist subtitles resets only dialogue state and keeps the wrist menu intact.
     config.wrist.enabled = false;
@@ -299,7 +296,7 @@ fn context_changes_reset_only_the_affected_surface() {
     );
     assert!(runtime.dialogue.generation > dialogue_gen);
     assert!(!runtime.dialogue.fade.active());
-    assert!(!placement.lock().unwrap().busy());
+    assert!(!bridge.lock().unwrap().placement().busy());
 
     // Changing wrist menu hand resets only menu state and keeps dialogue intact.
     let menu_gen = runtime.menu.generation;

@@ -20,10 +20,10 @@ use tokio::sync::{broadcast, watch};
 use vrcs_core::{PresentationEvent, VrOcrConfig, VrOverlayConfig};
 
 use super::backend::BackendKind;
-use super::control_protocol::ControlHub;
+use super::bridge::BridgeCoordinator;
 use super::dashboard::DashboardViewModel;
 use super::ocr_status::OcrStatus;
-use super::placement::{Mode, Placement};
+use super::placement::Mode;
 use super::sync::lock_unpoisoned;
 
 pub const STATUS_EVENT: &str = "vr-overlay-status-changed";
@@ -176,10 +176,7 @@ pub(super) struct PendingControl {
 
 pub struct Manager {
     app: AppHandle,
-    pub(super) controls: Arc<Mutex<ControlHub>>,
-    pub(super) placement: Arc<Mutex<Placement>>,
-    #[cfg(any(windows, linux_vr))]
-    pub(super) layout_edit: Arc<Mutex<super::layout_edit::LayoutEditSession>>,
+    pub(super) bridge: Arc<Mutex<BridgeCoordinator>>,
     status: Arc<Mutex<VrOverlayStatus>>,
     event_sender: Mutex<Option<SyncSender<PresentationEvent>>>,
     pending_control: Arc<Mutex<PendingControl>>,
@@ -204,18 +201,12 @@ impl Manager {
             .map(|(overlay, _)| overlay.clone())
     }
     pub fn revoke_controls(&self) {
-        lock_unpoisoned(&self.controls).revoke();
-        lock_unpoisoned(&self.placement).cancel();
-        #[cfg(any(windows, linux_vr))]
-        lock_unpoisoned(&self.layout_edit).cancel();
+        lock_unpoisoned(&self.bridge).revoke();
     }
     pub fn new(app: AppHandle) -> Self {
         Self {
             app,
-            controls: Arc::new(Mutex::new(ControlHub::default())),
-            placement: Arc::new(Mutex::new(Placement::default())),
-            #[cfg(any(windows, linux_vr))]
-            layout_edit: Arc::new(Mutex::new(super::layout_edit::LayoutEditSession::default())),
+            bridge: Arc::new(Mutex::new(BridgeCoordinator::default())),
             status: Arc::new(Mutex::new(VrOverlayStatus::initial())),
             event_sender: Mutex::new(None),
             pending_control: Arc::new(Mutex::new(PendingControl::default())),
@@ -285,10 +276,7 @@ impl Manager {
         let pending_control = self.pending_control.clone();
         let latest_config = self.latest_config.clone();
         let latest_dashboard = self.latest_dashboard.clone();
-        let controls = self.controls.clone();
-        let placement = self.placement.clone();
-        #[cfg(any(windows, linux_vr))]
-        let layout_edit = self.layout_edit.clone();
+        let bridge = self.bridge.clone();
         let wakeup = self.wakeup.clone();
         self.wakeup.store(false, Ordering::Release);
         let worker = std::thread::Builder::new()
@@ -301,10 +289,7 @@ impl Manager {
                     pending_control,
                     latest_config,
                     latest_dashboard,
-                    controls,
-                    placement,
-                    #[cfg(any(windows, linux_vr))]
-                    layout_edit,
+                    bridge,
                     stopping,
                     wakeup,
                     initial_config,

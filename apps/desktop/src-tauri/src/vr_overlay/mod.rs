@@ -1,4 +1,5 @@
 mod backend;
+mod bridge;
 mod caption_status;
 #[cfg(any(windows, linux_vr))]
 mod control_dispatch;
@@ -55,6 +56,7 @@ pub(crate) mod preview;
 mod process;
 #[cfg(any(windows, linux_vr))]
 pub(crate) mod renderer;
+mod request_tracker;
 mod runtime;
 #[cfg(any(windows, linux_vr))]
 pub(crate) mod surface;
@@ -104,21 +106,10 @@ pub fn vr_overlay_control_ready(
 ) -> Result<ControlSnapshot, String> {
     require_control_owner(&window)?;
     manager
-        .placement
+        .bridge
         .lock()
         .map_err(|e| e.to_string())?
-        .cancel();
-    #[cfg(any(windows, linux_vr))]
-    manager
-        .layout_edit
-        .lock()
-        .map_err(|e| e.to_string())?
-        .cancel();
-    manager
-        .controls
-        .lock()
-        .map_err(|e| e.to_string())?
-        .register(view)
+        .ready(view)
 }
 
 #[tauri::command]
@@ -129,10 +120,10 @@ pub fn vr_overlay_control_update(
 ) -> Result<ControlSnapshot, String> {
     require_control_owner(&window)?;
     manager
-        .controls
+        .bridge
         .lock()
         .map_err(|e| e.to_string())?
-        .update(view.owner_epoch, view)
+        .update_controls(view.owner_epoch, view)
 }
 
 #[tauri::command]
@@ -145,7 +136,7 @@ pub fn vr_overlay_player_audio_update(
 ) -> Result<bool, String> {
     require_control_owner(&window)?;
     Ok(manager
-        .controls
+        .bridge
         .lock()
         .map_err(|e| e.to_string())?
         .update_player_audio(epoch, revision, view))
@@ -161,7 +152,7 @@ pub fn vr_overlay_player_display_update(
 ) -> Result<bool, String> {
     require_control_owner(&window)?;
     Ok(manager
-        .controls
+        .bridge
         .lock()
         .map_err(|e| e.to_string())?
         .update_player_display(epoch, revision, view))
@@ -176,7 +167,7 @@ pub fn vr_overlay_player_display_result(
 ) -> Result<bool, String> {
     require_control_owner(&window)?;
     Ok(manager
-        .controls
+        .bridge
         .lock()
         .map_err(|e| e.to_string())?
         .finish_player_display(&request, error))
@@ -191,10 +182,10 @@ pub fn vr_overlay_control_result(
 ) -> Result<bool, String> {
     require_control_owner(&window)?;
     Ok(manager
-        .controls
+        .bridge
         .lock()
         .map_err(|e| e.to_string())?
-        .finish(&request, error))
+        .finish_control(&request, error))
 }
 
 #[tauri::command]
@@ -204,15 +195,11 @@ pub fn vr_overlay_control_release(
     manager: State<'_, Manager>,
 ) -> Result<(), String> {
     require_control_owner(&window)?;
-    let mut hub = manager.controls.lock().map_err(|e| e.to_string())?;
-    if hub.snapshot().owner_epoch == epoch {
-        hub.revoke();
-        manager
-            .placement
-            .lock()
-            .map_err(|e| e.to_string())?
-            .cancel();
-    }
+    let _ = manager
+        .bridge
+        .lock()
+        .map_err(|e| e.to_string())?
+        .release(epoch);
     Ok(())
 }
 
@@ -225,15 +212,11 @@ pub fn vr_overlay_placement_result(
     manager: State<'_, Manager>,
 ) -> Result<bool, String> {
     require_control_owner(&window)?;
-    let hub = manager.controls.lock().map_err(|e| e.to_string())?;
-    if !hub.active() || hub.snapshot().owner_epoch != epoch {
-        return Ok(false);
-    }
     Ok(manager
-        .placement
+        .bridge
         .lock()
         .map_err(|e| e.to_string())?
-        .resolve(id, error.is_none(), error))
+        .resolve_placement(epoch, id, error))
 }
 
 #[tauri::command]
@@ -245,23 +228,11 @@ pub fn vr_overlay_layout_edit_result(
     manager: State<'_, Manager>,
 ) -> Result<bool, String> {
     require_control_owner(&window)?;
-    let hub = manager.controls.lock().map_err(|e| e.to_string())?;
-    if !hub.active() || hub.snapshot().owner_epoch != epoch {
-        return Ok(false);
-    }
-    #[cfg(any(windows, linux_vr))]
-    {
-        Ok(manager
-            .layout_edit
-            .lock()
-            .map_err(|e| e.to_string())?
-            .resolve_commit(id, error))
-    }
-    #[cfg(not(any(windows, linux_vr)))]
-    {
-        let _ = (id, error);
-        Ok(false)
-    }
+    Ok(manager
+        .bridge
+        .lock()
+        .map_err(|e| e.to_string())?
+        .resolve_layout_edit(epoch, id, error))
 }
 
 #[tauri::command]
