@@ -3,9 +3,12 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Value, json};
 
-use crate::config::AnkiConfig;
+use crate::config::{
+    AnkiConfig, MAX_RUBY_FONT_SCALE, MIN_RUBY_FONT_SCALE, RubyAnkiExportMode,
+};
 use crate::learning::LearningCardType;
 use crate::models::CardRequest;
+use crate::ruby::{RubyAnnotation, RubyRun, RubyService};
 
 const FONT_STACK: &str = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Hiragino Sans', \
     'Yu Gothic UI', 'Apple SD Gothic Neo', 'Malgun Gothic', 'PingFang SC', 'Noto Sans CJK SC', sans-serif";
@@ -286,6 +289,26 @@ const VRCS_CARD_STYLE: &str = r#"
   line-height: 1.5;
   color: var(--vrcs-muted);
 }
+.vrcs-note ruby.vrcs-ruby {
+  ruby-align: center;
+  ruby-position: over;
+}
+.vrcs-note ruby.vrcs-ruby > rt {
+  font-size: var(--vrcs-ruby-scale, 0.55em);
+  line-height: 1.1;
+  font-weight: 500;
+  color: var(--vrcs-muted);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.vrcs-term:has(ruby.vrcs-ruby),
+.vrcs-definition-text:has(ruby.vrcs-ruby),
+.vrcs-gloss-list li:has(ruby.vrcs-ruby),
+.vrcs-bullet-list li:has(ruby.vrcs-ruby),
+.vrcs-note-group-title:has(ruby.vrcs-ruby),
+.vrcs-context-content:has(ruby.vrcs-ruby) {
+  line-height: 2.1;
+}
 "#;
 
 const VRCS_CHOICE_ONCLICK: &str = "(function(b){var r=b.closest('.vrcs-note-front');if(!r)return;var st=b.getAttribute('data-correct'),ws=[];try{ws=JSON.parse(b.getAttribute('data-words')||'[]')}catch(e){}var cs=r.querySelectorAll('.vrcs-choice');for(var i=0;i!==cs.length;i++){cs[i].classList.remove('is-picked-correct','is-picked-wrong','is-reveal-correct','is-picked-neutral');if(st==='0'){if(cs[i].getAttribute('data-correct')==='1'){cs[i].classList.add('is-reveal-correct')}}}b.classList.add(st==='1'?'is-picked-correct':st==='0'?'is-picked-wrong':'is-picked-neutral');var bs=r.querySelectorAll('.vrcs-blank');for(var j=0;j!==bs.length;j++){bs[j].textContent=ws[j]!=null?ws[j]:(ws[0]||'\\u00a0');bs[j].classList.remove('is-blank-correct','is-blank-wrong');if(st==='1'){bs[j].classList.add('is-blank-correct')}else if(st==='0'){bs[j].classList.add('is-blank-wrong')}}})(this)";
@@ -355,23 +378,97 @@ fn block_splitter_pattern() -> &'static Regex {
     &PATTERN
 }
 
-fn format_bullet_item(raw_text: &str) -> String {
-    let escaped = escape_html(raw_text);
-    for separator in ["：", " — ", ": "] {
-        if let Some((head, tail)) = escaped.split_once(separator)
-            && !head.trim().is_empty()
-        {
-            return format!("<strong>{}</strong>{}{}", head, separator, tail);
+struct NoteRubyContext<'a> {
+    mode: RubyAnkiExportMode,
+    font_scale: f32,
+    card_language: Option<&'a str>,
+    annotate: &'a dyn Fn(&str, Option<&str>, Option<&str>) -> RubyAnnotation,
+}
+
+fn runs_to_html(runs: &[RubyRun]) -> String {
+    let mut out = String::new();
+    for run in runs {
+        match run {
+            RubyRun::Plain { t } => out.push_str(&escape_html(t)),
+            RubyRun::Ruby { b, r } => {
+                out.push_str(r#"<ruby class="vrcs-ruby">"#);
+                out.push_str(&escape_html(b));
+                out.push_str(r#"<rt aria-hidden="true">"#);
+                out.push_str(&escape_html(r));
+                out.push_str("</rt></ruby>");
+            }
         }
     }
-    escaped
+    out
 }
 
+fn annotate_text_html(
+    value: &str,
+    multiline: bool,
+    explicit_language: Option<&str>,
+    language_hint: Option<&str>,
+    ruby: Option<&NoteRubyContext<'_>>,
+) -> String {
+    let Some(ctx) = ruby else {
+        return if multiline {
+            escaped_lines(value)
+        } else {
+            escape_html(value)
+        };
+    };
+    if !multiline {
+        let ann = (ctx.annotate)(value, explicit_language, language_hint);
+        return if ann.has_ruby {
+            runs_to_html(&ann.runs)
+        } else {
+            escape_html(value)
+        };
+    }
+    let normalized = value.replace("\r\n", "\n").replace('\r', "\n");
+    normalized
+        .split('\n')
+        .map(|line| {
+            let ann = (ctx.annotate)(line, explicit_language, language_hint);
+            if ann.has_ruby {
+                runs_to_html(&ann.runs)
+            } else {
+                escape_html(line)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("<br>")
+}
+
+fn format_bullet_item_with_ruby(
+    raw_text: &str,
+    ruby: Option<&NoteRubyContext<'_>>,
+) -> String {
+    let hint = ruby.and_then(|ctx| ctx.card_language);
+    for separator in ["：", " — ", ": "] {
+        if let Some((head, tail)) = raw_text.split_once(separator)
+            && !head.trim().is_empty()
+        {
+            return format!(
+                "<strong>{}</strong>{}{}",
+                annotate_text_html(head, false, None, hint, ruby),
+                separator,
+                annotate_text_html(tail, false, None, None, ruby),
+            );
+        }
+    }
+    annotate_text_html(raw_text, false, None, None, ruby)
+}
+
+#[cfg(test)]
 fn definition_html(value: &str) -> String {
-    definition_html_for(value, false)
+    definition_html_for(value, false, None)
 }
 
-fn definition_html_for(value: &str, highlight_answer_block: bool) -> String {
+fn definition_html_for(
+    value: &str,
+    highlight_answer_block: bool,
+    ruby: Option<&NoteRubyContext<'_>>,
+) -> String {
     let normalized = value.replace("\r\n", "\n").replace('\r', "\n");
     let normalized = normalized.trim();
     let mut rendered = String::new();
@@ -421,7 +518,10 @@ fn definition_html_for(value: &str, highlight_answer_block: bool) -> String {
         if is_numbered_list {
             rendered.push_str(r#"<ol class="vrcs-gloss-list">"#);
             for gloss in glosses.iter().flatten() {
-                rendered.push_str(&format!(r#"<li>{}</li>"#, escape_html(&gloss["text"])));
+                rendered.push_str(&format!(
+                    r#"<li>{}</li>"#,
+                    annotate_text_html(&gloss["text"], false, None, None, ruby)
+                ));
             }
             rendered.push_str("</ol>");
         } else if is_bullet_list {
@@ -429,13 +529,14 @@ fn definition_html_for(value: &str, highlight_answer_block: bool) -> String {
             for bullet in bullets.iter().flatten() {
                 rendered.push_str(&format!(
                     r#"<li>{}</li>"#,
-                    format_bullet_item(&bullet["text"])
+                    format_bullet_item_with_ruby(&bullet["text"], ruby)
                 ));
             }
             rendered.push_str("</ul>");
         } else if has_mixed_bullets {
             let mut in_ul = false;
             let mut first_group = true;
+            let hint = ruby.and_then(|ctx| ctx.card_language);
             for (index, line) in content_lines.iter().enumerate() {
                 if let Some(bullet) = &bullets[index] {
                     if !in_ul {
@@ -450,7 +551,7 @@ fn definition_html_for(value: &str, highlight_answer_block: bool) -> String {
                     }
                     rendered.push_str(&format!(
                         r#"<li>{}</li>"#,
-                        format_bullet_item(&bullet["text"])
+                        format_bullet_item_with_ruby(&bullet["text"], ruby)
                     ));
                 } else {
                     if in_ul {
@@ -465,7 +566,7 @@ fn definition_html_for(value: &str, highlight_answer_block: bool) -> String {
                     first_group = false;
                     rendered.push_str(&format!(
                         r#"<div class="{title_class}">{}</div>"#,
-                        escape_html(line)
+                        annotate_text_html(line, false, None, hint, ruby)
                     ));
                 }
             }
@@ -473,9 +574,14 @@ fn definition_html_for(value: &str, highlight_answer_block: bool) -> String {
                 rendered.push_str("</ul>");
             }
         } else if !content_lines.is_empty() {
+            let hint = if is_answer_block {
+                ruby.and_then(|ctx| ctx.card_language)
+            } else {
+                None
+            };
             let content = content_lines
                 .iter()
-                .map(|line| escape_html(line))
+                .map(|line| annotate_text_html(line, false, None, hint, ruby))
                 .collect::<Vec<_>>()
                 .join("<br>");
             rendered.push_str(&format!(
@@ -514,7 +620,7 @@ fn split_choice_words(raw_choice: &str, blank_count: usize) -> Vec<String> {
 
 fn render_front_notes_html(front_notes: &str, card: &CardRequest, blank_count: usize) -> String {
     if card.card_type != Some(LearningCardType::FillBlank) {
-        return definition_html(front_notes);
+        return definition_html_for(front_notes, false, None);
     }
     let normalized = front_notes.replace("\r\n", "\n").replace('\r', "\n");
     let mut rendered = String::new();
@@ -562,13 +668,50 @@ fn render_front_notes_html(front_notes: &str, card: &CardRequest, blank_count: u
             }
             rendered.push_str("</div></div>");
         } else {
-            rendered.push_str(&definition_html(raw_block));
+            rendered.push_str(&definition_html_for(raw_block, false, None));
         }
     }
     rendered
 }
 
 pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
+    build_note_with_ruby(card, config, None)
+}
+
+pub(super) fn build_note_with_ruby(
+    card: &CardRequest,
+    config: &AnkiConfig,
+    ruby: Option<&RubyService>,
+) -> Value {
+    let Some(svc) = ruby else {
+        return build_note_inner(card, config, None);
+    };
+    let ruby_cfg = svc.config();
+    if !ruby_cfg.enabled
+        || !ruby_cfg.languages.ja.enabled
+        || ruby_cfg.surfaces.anki_export == RubyAnkiExportMode::Off
+    {
+        return build_note_inner(card, config, None);
+    }
+    let annotate = |text: &str, explicit_lang: Option<&str>, lang_hint: Option<&str>| {
+        svc.annotate_blocking(text, explicit_lang, lang_hint)
+    };
+    let ctx = NoteRubyContext {
+        mode: ruby_cfg.surfaces.anki_export,
+        font_scale: ruby_cfg
+            .font_scale
+            .clamp(MIN_RUBY_FONT_SCALE, MAX_RUBY_FONT_SCALE),
+        card_language: card.language.as_deref(),
+        annotate: &annotate,
+    };
+    build_note_inner(card, config, Some(&ctx))
+}
+
+fn build_note_inner(
+    card: &CardRequest,
+    config: &AnkiConfig,
+    ruby: Option<&NoteRubyContext<'_>>,
+) -> Value {
     let definition_label = card
         .labels
         .as_ref()
@@ -597,21 +740,35 @@ pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
         "vrcs-term is-word"
     };
     let lang = lang_attr(card.language.as_deref());
+    let front_ruby = ruby.filter(|ctx| ctx.mode == RubyAnkiExportMode::FrontAndBack);
+    let back_ruby = ruby.filter(|ctx| ctx.mode != RubyAnkiExportMode::Off);
+    let note_style_extra = ruby
+        .map(|ctx| format!("--vrcs-ruby-scale:{:.2}em;", ctx.font_scale))
+        .unwrap_or_default();
     let blank_count = if card.card_type == Some(LearningCardType::FillBlank) {
         primary_term.matches("____").count()
     } else {
         0
     };
     let primary_term_html = if card.card_type == Some(LearningCardType::FillBlank) {
-        escaped_lines(primary_term).replace(
-            "____",
-            r#"<span class="vrcs-blank" aria-label="blank">&nbsp;</span>"#,
-        )
+        primary_term
+            .split("____")
+            .map(|piece| {
+                annotate_text_html(piece, true, None, card.language.as_deref(), front_ruby)
+            })
+            .collect::<Vec<_>>()
+            .join(r#"<span class="vrcs-blank" aria-label="blank">&nbsp;</span>"#)
     } else {
-        escaped_lines(primary_term)
+        annotate_text_html(
+            primary_term,
+            true,
+            None,
+            card.language.as_deref(),
+            front_ruby,
+        )
     };
     let mut front = format!(
-        r#"<div class="vrcs-note vrcs-note-front" style="font-family:{FONT_STACK};"><style class="vrcs-style">{VRCS_CARD_STYLE}</style><div class="{term_scale_class}"{lang}>{primary_term_html}</div>"#,
+        r#"<div class="vrcs-note vrcs-note-front" style="font-family:{FONT_STACK};{note_style_extra}"><style class="vrcs-style">{VRCS_CARD_STYLE}</style><div class="{term_scale_class}"{lang}>{primary_term_html}</div>"#,
     );
     if let Some(reading) = &card.reading {
         front.push_str(&format!(
@@ -643,15 +800,15 @@ pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
         "vrcs-definition-content vrcs-definition-plain"
     };
     let mut back = format!(
-        r#"<div class="vrcs-note vrcs-note-back" style="font-family:{FONT_STACK};"><style class="vrcs-style">{VRCS_CARD_STYLE}</style><section class="vrcs-definition">{definition_heading}<div class="{definition_wrapper_class}">{}</div></section>"#,
-        definition_html_for(&card.definition, is_fill_blank)
+        r#"<div class="vrcs-note vrcs-note-back" style="font-family:{FONT_STACK};{note_style_extra}"><style class="vrcs-style">{VRCS_CARD_STYLE}</style><section class="vrcs-definition">{definition_heading}<div class="{definition_wrapper_class}">{}</div></section>"#,
+        definition_html_for(&card.definition, is_fill_blank, back_ruby)
     );
     let trimmed_context = card.context.trim();
     if !trimmed_context.is_empty() && trimmed_context != primary_term.trim() {
         back.push_str(&format!(
             r#"<section class="vrcs-context">{}<div class="vrcs-context-content"{lang}>{}</div></section>"#,
             section_label(context_label),
-            escaped_lines(&card.context)
+            annotate_text_html(&card.context, true, None, card.language.as_deref(), back_ruby)
         ));
     }
     let metadata = [
@@ -876,5 +1033,133 @@ mod tests {
             )
         );
         assert!(front.contains(r#"data-correct="1" data-words="[&quot;\&quot;hello, world\&quot;&quot;,&quot;me&quot;]""#));
+    }
+
+    fn mock_ja_annotator(
+        text: &str,
+        explicit_lang: Option<&str>,
+        lang_hint: Option<&str>,
+    ) -> RubyAnnotation {
+        if !crate::ruby::resolve_is_japanese(text, explicit_lang, lang_hint) {
+            return RubyAnnotation::plain(text);
+        }
+        let mut runs = Vec::new();
+        let mut rest = text;
+        let replacements = [
+            ("学校", "がっこう"),
+            ("魚", "さかな"),
+            ("猫", "ねこ"),
+            ("食", "た"),
+        ];
+        while !rest.is_empty() {
+            if let Some((surface, reading)) = replacements
+                .iter()
+                .find(|(surface, _)| rest.starts_with(*surface))
+            {
+                runs.push(RubyRun::Ruby {
+                    b: (*surface).to_owned(),
+                    r: (*reading).to_owned(),
+                });
+                rest = &rest[surface.len()..];
+            } else {
+                let ch = rest.chars().next().unwrap();
+                let len = ch.len_utf8();
+                let plain = &rest[..len];
+                if let Some(RubyRun::Plain { t }) = runs.last_mut() {
+                    t.push_str(plain);
+                } else {
+                    runs.push(RubyRun::Plain {
+                        t: plain.to_owned(),
+                    });
+                }
+                rest = &rest[len..];
+            }
+        }
+        let has_ruby = runs.iter().any(|r| matches!(r, RubyRun::Ruby { .. }));
+        RubyAnnotation {
+            language: Some("ja".into()),
+            script: Some("hiragana".into()),
+            has_ruby,
+            runs,
+        }
+    }
+
+    #[test]
+    fn ruby_back_only_keeps_front_plain_and_annotates_japanese_back_without_spoiling_chinese() {
+        let card = CardRequest {
+            card_type: None,
+            term: "学校".into(),
+            definition: "【释义】\n1. 学校；学院\n2. 猫が魚を食べる".into(),
+            context: "学校へ行く".into(),
+            reading: None,
+            dictionary: None,
+            language: Some("ja".into()),
+            labels: None,
+            fill_blank: None,
+        };
+        let config = sample_anki_config();
+        let ctx = NoteRubyContext {
+            mode: RubyAnkiExportMode::BackOnly,
+            font_scale: 0.60,
+            card_language: card.language.as_deref(),
+            annotate: &mock_ja_annotator,
+        };
+        let note = build_note_inner(&card, &config, Some(&ctx));
+        let front = note["fields"]["Front"].as_str().unwrap();
+        let back = note["fields"]["Back"].as_str().unwrap();
+
+        assert!(!front.contains("<ruby"), "BackOnly must not put ruby on card front");
+        assert!(front.contains("--vrcs-ruby-scale:0.60em;"));
+        assert!(
+            back.contains("<li>学校；学院</li>"),
+            "Chinese gloss without kana must not receive Japanese furigana: {back}"
+        );
+        assert!(
+            back.contains(r#"<ruby class="vrcs-ruby">猫<rt aria-hidden="true">ねこ</rt></ruby>が<ruby class="vrcs-ruby">魚<rt aria-hidden="true">さかな</rt></ruby>を<ruby class="vrcs-ruby">食<rt aria-hidden="true">た</rt></ruby>べる"#),
+            "Japanese example gloss should receive furigana: {back}"
+        );
+        assert!(
+            back.contains(r#"<ruby class="vrcs-ruby">学校<rt aria-hidden="true">がっこう</rt></ruby>へ行く"#),
+            "Japanese context should receive furigana: {back}"
+        );
+    }
+
+    #[test]
+    fn ruby_front_and_back_preserves_fill_blank_masks_and_choice_buttons() {
+        let card = CardRequest {
+            card_type: Some(LearningCardType::FillBlank),
+            term: "猫が ____ を食べる。\n\n1. 魚\n2. 学校".into(),
+            definition: "【原句与译文】\n猫が魚を食べる。\n猫在吃鱼。\n\n【正确答案】\n#1. 魚".into(),
+            context: String::new(),
+            reading: None,
+            dictionary: None,
+            language: Some("ja".into()),
+            labels: None,
+            fill_blank: None,
+        };
+        let config = sample_anki_config();
+        let ctx = NoteRubyContext {
+            mode: RubyAnkiExportMode::FrontAndBack,
+            font_scale: 0.55,
+            card_language: card.language.as_deref(),
+            annotate: &mock_ja_annotator,
+        };
+        let note = build_note_inner(&card, &config, Some(&ctx));
+        let front = note["fields"]["Front"].as_str().unwrap();
+        let back = note["fields"]["Back"].as_str().unwrap();
+
+        assert_eq!(front.matches(r#"class="vrcs-blank""#).count(), 1);
+        assert!(!front.contains("____"));
+        assert!(front.contains(
+            r#"<ruby class="vrcs-ruby">猫<rt aria-hidden="true">ねこ</rt></ruby>が <span class="vrcs-blank" aria-label="blank">&nbsp;</span> を<ruby class="vrcs-ruby">食<rt aria-hidden="true">た</rt></ruby>べる。"#
+        ));
+        // Choice buttons and data-words must remain unannotated plain text so choices never leak readings.
+        assert!(front.contains(r#"data-words="[&quot;魚&quot;]""#));
+        assert!(front.contains(r#"<span class="vrcs-choice-text">魚</span>"#));
+        assert!(front.contains(r#"<span class="vrcs-choice-text">学校</span>"#));
+        assert!(back.contains("vrcs-answer-block"));
+        assert!(back.contains(
+            r#"#1. <ruby class="vrcs-ruby">魚<rt aria-hidden="true">さかな</rt></ruby>"#
+        ));
     }
 }

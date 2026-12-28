@@ -252,12 +252,18 @@ pub(super) async fn call(
                 anki_cfg.model = model;
             }
             let mut features = state.config.features_tx.subscribe();
-            let note_id =
-                anki_service::create_card(&state.integrations.http, &card, &anki_cfg, async move {
+            let ruby = Some(Arc::clone(&state.config.ruby_service));
+            let note_id = anki_service::create_card_with_ruby(
+                &state.integrations.http,
+                &card,
+                &anki_cfg,
+                ruby,
+                async move {
                     let _ = features.wait_for(|f| !f.anki).await;
-                })
-                .await
-                .map_err(|e| McpToolError::new(format!("anki.{}", e.code), e.message))?;
+                },
+            )
+            .await
+            .map_err(|e| McpToolError::new(format!("anki.{}", e.code), e.message))?;
             Ok(json!({ "note_id": note_id }))
         }
         _ => Err(McpToolError::new(

@@ -2,16 +2,35 @@
 //! The HTTP protocol and note rendering live in focused child modules while
 //! this module keeps the public API stable.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
 use crate::config::AnkiConfig;
 use crate::models::CardRequest;
+use crate::ruby::RubyService;
 
 mod client;
 mod note;
 
 use client::{discover, invoke};
-use note::build_note;
+use note::{build_note, build_note_with_ruby};
+
+async fn render_note(
+    card: &CardRequest,
+    config: &AnkiConfig,
+    ruby: Option<Arc<RubyService>>,
+) -> Result<Value, AnkiError> {
+    if let Some(ruby) = ruby {
+        let card = card.clone();
+        let config = config.clone();
+        tokio::task::spawn_blocking(move || build_note_with_ruby(&card, &config, Some(&ruby)))
+            .await
+            .map_err(|error| AnkiError::unavailable(format!("Anki note rendering failed: {error}")))
+    } else {
+        Ok(build_note(card, config))
+    }
+}
 
 #[derive(Debug)]
 pub struct AnkiError {
@@ -121,10 +140,21 @@ pub async fn status(client: &reqwest::Client, config: &AnkiConfig) -> Value {
     }
 }
 
+#[cfg(test)]
 pub async fn create_card(
     client: &reqwest::Client,
     card: &CardRequest,
     config: &AnkiConfig,
+    disabled: impl std::future::Future<Output = ()>,
+) -> Result<i64, AnkiError> {
+    create_card_with_ruby(client, card, config, None, disabled).await
+}
+
+pub async fn create_card_with_ruby(
+    client: &reqwest::Client,
+    card: &CardRequest,
+    config: &AnkiConfig,
+    ruby: Option<Arc<RubyService>>,
     disabled: impl std::future::Future<Output = ()>,
 ) -> Result<i64, AnkiError> {
     if !config.enabled {
@@ -139,7 +169,7 @@ pub async fn create_card(
                 discovery.message,
             ));
         }
-        let note = build_note(card, config);
+        let note = render_note(card, config, ruby).await?;
         let can_add = invoke(
             client,
             config,
@@ -187,11 +217,24 @@ pub async fn create_card(
 }
 
 /// Overwrites an exported note's fields with card content; returns `Ok(false)` if the note was deleted in Anki.
+#[cfg(test)]
 pub async fn update_card(
     client: &reqwest::Client,
     card: &CardRequest,
     config: &AnkiConfig,
     note_id: i64,
+    disabled: impl std::future::Future<Output = ()>,
+) -> Result<bool, AnkiError> {
+    update_card_with_ruby(client, card, config, note_id, None, disabled).await
+}
+
+/// Overwrites an exported note's fields with optional Ruby furigana rendering; returns `Ok(false)` if the note was deleted in Anki.
+pub async fn update_card_with_ruby(
+    client: &reqwest::Client,
+    card: &CardRequest,
+    config: &AnkiConfig,
+    note_id: i64,
+    ruby: Option<Arc<RubyService>>,
     disabled: impl std::future::Future<Output = ()>,
 ) -> Result<bool, AnkiError> {
     if !config.enabled {
@@ -244,7 +287,8 @@ pub async fn update_card(
                 ),
             ));
         }
-        Ok::<_, AnkiError>(Some(build_note(card, config)["fields"].clone()))
+        let rendered = render_note(card, config, ruby).await?;
+        Ok::<_, AnkiError>(Some(rendered["fields"].clone()))
     };
     let fields = tokio::select! {
         biased;
