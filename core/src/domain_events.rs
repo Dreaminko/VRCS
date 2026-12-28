@@ -1,8 +1,10 @@
+use std::sync::Arc;
+
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-use crate::models::{Subtitle, SubtitleTranslation, now_iso8601};
+use crate::models::{LiveTranslation, SpeakerIdentity, Subtitle, SubtitleTranslation, now_iso8601};
 
 pub const API_VERSION: &str = "1.0";
 pub const EVENT_TYPES: [&str; 12] = [
@@ -19,6 +21,98 @@ pub const EVENT_TYPES: [&str; 12] = [
     "translation.failed",
     "chatbox.sent",
 ];
+
+const EXTERNAL_CHANNEL_CAPACITY: usize = 256;
+const UI_STATUS_CHANNEL_CAPACITY: usize = 64;
+
+/// Single typed internal event stream for all subtitle, recognition, speaker,
+/// room-marker, live-translation, and translation lifecycle updates.
+#[derive(Debug, Clone)]
+pub enum SubtitleLifecycleEvent {
+    SpeakerUpdated {
+        speaker: SpeakerIdentity,
+    },
+    LiveTranslationUpdated {
+        source: String,
+        snapshot: LiveTranslation,
+    },
+    RecognitionPartial {
+        utterance_id: String,
+        source: String,
+        text: String,
+        language: Option<String>,
+        speaker: Option<SpeakerIdentity>,
+    },
+    RecognitionCancelled {
+        utterance_id: String,
+        source: String,
+        reason: String,
+    },
+    RecognitionReset {
+        source: String,
+    },
+    RecognitionFailed {
+        utterance_id: Option<String>,
+        source: String,
+        code: String,
+        detail: String,
+    },
+    Final {
+        utterance_id: Option<String>,
+        subtitle: Subtitle,
+        from_asr: bool,
+    },
+    RoomMarker {
+        subtitle: Subtitle,
+    },
+    TranslationStarted {
+        message_id: String,
+        source: String,
+        subtitle_id: i64,
+        target_language: String,
+        preferred: bool,
+    },
+    TranslationPartial {
+        message_id: String,
+        source: String,
+        subtitle_id: i64,
+        text: String,
+        target_language: String,
+        preferred: bool,
+    },
+    TranslationCompleted {
+        message_id: String,
+        source: String,
+        subtitle_id: i64,
+        translation: SubtitleTranslation,
+        preferred: bool,
+    },
+    TranslationsReplaced {
+        message_id: String,
+        source: String,
+        subtitle_id: i64,
+        translations: Vec<SubtitleTranslation>,
+    },
+    TranslationFailed {
+        message_id: String,
+        source: String,
+        subtitle_id: i64,
+        target_language: String,
+        preferred: bool,
+        code: String,
+        detail: String,
+    },
+}
+
+/// Typed UI-only status updates unrelated to subtitle lifecycle traffic.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UiStatusEvent {
+    GlossaryStatusUpdated { statuses: Value },
+    LanPairingPinUpdated { status: Value, reason: String },
+    LanActiveRequestsUpdated { active_requests: usize },
+    LanguageSessionUpdated { language_session: Value },
+    AutomationExecuted { event: Value },
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct DomainEvent {
@@ -53,7 +147,7 @@ impl DomainEvent {
 #[derive(Clone)]
 pub struct DomainEventHub {
     sender: broadcast::Sender<DomainEvent>,
-    ui_sender: broadcast::Sender<DomainEvent>,
+    ui_status: broadcast::Sender<Arc<UiStatusEvent>>,
 }
 
 impl Default for DomainEventHub {
@@ -64,193 +158,213 @@ impl Default for DomainEventHub {
 
 impl DomainEventHub {
     pub fn new() -> Self {
-        let (sender, _) = broadcast::channel(256);
-        let (ui_sender, _) = broadcast::channel(256);
-        Self { sender, ui_sender }
+        let (sender, _) = broadcast::channel(EXTERNAL_CHANNEL_CAPACITY);
+        let (ui_status, _) = broadcast::channel(UI_STATUS_CHANNEL_CAPACITY);
+        Self { sender, ui_status }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<DomainEvent> {
         self.sender.subscribe()
     }
 
-    pub fn subscribe_ui(&self) -> broadcast::Receiver<DomainEvent> {
-        self.ui_sender.subscribe()
+    pub fn subscribe_ui_status(&self) -> broadcast::Receiver<Arc<UiStatusEvent>> {
+        self.ui_status.subscribe()
     }
 
-    pub fn live_translation(&self, source: &str, snapshot: &crate::models::LiveTranslation) {
-        self.publish_ui_and_external(|| {
-            DomainEvent::new(
-                "translation.live_updated",
-                &snapshot.utterance_id,
+    /// Single external-facing adapter converting typed internal lifecycle events
+    /// into versioned v1.0 `DomainEvent` JSON only when external or MCP
+    /// subscribers are active.
+    pub fn publish_lifecycle(&self, event: &SubtitleLifecycleEvent) {
+        if self.sender.receiver_count() == 0 {
+            return;
+        }
+        match event {
+            SubtitleLifecycleEvent::SpeakerUpdated { speaker } => {
+                let _ = self.sender.send(DomainEvent::new(
+                    "asr.speaker_updated",
+                    &speaker.id,
+                    "speaker",
+                    json!({ "speaker": speaker }),
+                ));
+            }
+            SubtitleLifecycleEvent::LiveTranslationUpdated { source, snapshot } => {
+                let _ = self.sender.send(DomainEvent::new(
+                    "translation.live_updated",
+                    &snapshot.utterance_id,
+                    source,
+                    json!(snapshot),
+                ));
+            }
+            SubtitleLifecycleEvent::RecognitionPartial {
+                utterance_id,
                 source,
-                json!(snapshot),
-            )
-        });
-    }
-
-    pub fn asr_partial(&self, message_id: &str, source: &str, text: &str, language: Option<&str>) {
-        self.publish_ui_and_external(|| {
-            DomainEvent::new(
-                "asr.partial",
+                text,
+                language,
+                speaker,
+            } => {
+                let payload = match speaker {
+                    Some(speaker) => json!({
+                        "text": text,
+                        "language": language,
+                        "speaker": speaker,
+                    }),
+                    None => json!({
+                        "text": text,
+                        "language": language,
+                    }),
+                };
+                let _ = self.sender.send(DomainEvent::new(
+                    "asr.partial",
+                    utterance_id,
+                    source,
+                    payload,
+                ));
+            }
+            SubtitleLifecycleEvent::RecognitionCancelled {
+                utterance_id,
+                source,
+                reason,
+            } => {
+                let _ = self.sender.send(DomainEvent::new(
+                    "asr.cancelled",
+                    utterance_id,
+                    source,
+                    json!({ "reason": reason }),
+                ));
+            }
+            SubtitleLifecycleEvent::RecognitionReset { source } => {
+                let _ =
+                    self.sender
+                        .send(DomainEvent::new("asr.reset", "session", source, json!({})));
+            }
+            SubtitleLifecycleEvent::RecognitionFailed {
+                utterance_id,
+                source,
+                code,
+                detail,
+            } => {
+                let _ = self.sender.send(DomainEvent::new(
+                    "asr.failed",
+                    utterance_id.as_deref().unwrap_or("session"),
+                    source,
+                    json!({
+                        "utterance_id": utterance_id,
+                        "code": code,
+                        "detail": detail,
+                    }),
+                ));
+            }
+            SubtitleLifecycleEvent::Final {
+                utterance_id: Some(message_id),
+                subtitle,
+                from_asr: true,
+            } => {
+                let _ = self.sender.send(DomainEvent::new(
+                    "asr.final",
+                    message_id,
+                    &subtitle.source,
+                    json!({
+                        "subtitle_id": subtitle.id,
+                        "text": subtitle.text,
+                        "language": subtitle.language,
+                        "subtitle": subtitle,
+                    }),
+                ));
+            }
+            SubtitleLifecycleEvent::Final { .. } | SubtitleLifecycleEvent::RoomMarker { .. } => {}
+            SubtitleLifecycleEvent::TranslationStarted {
                 message_id,
                 source,
-                json!({ "text": text, "language": language }),
-            )
-        });
-    }
-
-    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
-    pub fn speaker_updated(&self, speaker: &crate::models::SpeakerIdentity) {
-        self.publish_ui_and_external(|| {
-            DomainEvent::new(
-                "asr.speaker_updated",
-                &speaker.id,
-                "speaker",
-                json!({ "speaker": speaker }),
-            )
-        });
-    }
-
-    pub fn asr_final(&self, message_id: &str, subtitle: &Subtitle) {
-        self.publish_ui_and_external(|| {
-            DomainEvent::new(
-                "asr.final",
-                message_id,
-                &subtitle.source,
-                json!({
-                    "subtitle_id": subtitle.id,
-                    "text": subtitle.text,
-                    "language": subtitle.language,
-                    "subtitle": subtitle,
-                }),
-            )
-        });
-    }
-
-    pub fn asr_player_partial(
-        &self,
-        message_id: &str,
-        source: &str,
-        text: &str,
-        language: Option<&str>,
-        speaker: &crate::models::SpeakerIdentity,
-    ) {
-        self.publish_ui_and_external(|| {
-            DomainEvent::new(
-                "asr.partial",
+                subtitle_id,
+                target_language,
+                ..
+            } => {
+                let _ = self.sender.send(DomainEvent::new(
+                    "translation.started",
+                    message_id,
+                    source,
+                    json!({
+                        "subtitle_id": subtitle_id,
+                        "target_language": target_language,
+                    }),
+                ));
+            }
+            SubtitleLifecycleEvent::TranslationPartial {
                 message_id,
                 source,
-                json!({ "text": text, "language": language, "speaker": speaker }),
-            )
-        });
-    }
-
-    pub fn asr_cancelled(&self, message_id: &str, source: &str, reason: &str) {
-        self.publish_ui_and_external(|| {
-            DomainEvent::new(
-                "asr.cancelled",
+                subtitle_id,
+                text,
+                target_language,
+                ..
+            } => {
+                let _ = self.sender.send(DomainEvent::new(
+                    "translation.partial",
+                    message_id,
+                    source,
+                    json!({
+                        "subtitle_id": subtitle_id,
+                        "text": text,
+                        "target_language": target_language,
+                    }),
+                ));
+            }
+            SubtitleLifecycleEvent::TranslationCompleted {
                 message_id,
                 source,
-                json!({ "reason": reason }),
-            )
-        });
-    }
-
-    pub fn asr_reset(&self, source: &str) {
-        self.publish_ui_and_external(|| {
-            DomainEvent::new("asr.reset", "session", source, json!({}))
-        });
-    }
-
-    pub fn asr_failed(&self, message_id: Option<&str>, source: &str, code: &str, detail: &str) {
-        self.publish_ui_and_external(|| {
-            DomainEvent::new(
-                "asr.failed",
-                message_id.unwrap_or("session"),
-                source,
-                json!({ "utterance_id": message_id, "code": code, "detail": detail }),
-            )
-        });
-    }
-
-    pub fn translation_started(
-        &self,
-        message_id: &str,
-        source: &str,
-        subtitle_id: i64,
-        target_language: &str,
-    ) {
-        self.publish_external(|| {
-            DomainEvent::new(
-                "translation.started",
+                subtitle_id,
+                translation,
+                ..
+            } => {
+                let _ = self.sender.send(DomainEvent::new(
+                    "translation.completed",
+                    message_id,
+                    source,
+                    json!({
+                        "subtitle_id": subtitle_id,
+                        "translation": translation,
+                    }),
+                ));
+            }
+            SubtitleLifecycleEvent::TranslationsReplaced {
                 message_id,
                 source,
-                json!({ "subtitle_id": subtitle_id, "target_language": target_language }),
-            )
-        });
-    }
-
-    pub fn translation_partial(
-        &self,
-        message_id: &str,
-        source: &str,
-        subtitle_id: i64,
-        text: &str,
-        target_language: &str,
-    ) {
-        self.publish_external(|| {
-            DomainEvent::new(
-                "translation.partial",
+                subtitle_id,
+                translations,
+            } => {
+                for translation in translations {
+                    let _ = self.sender.send(DomainEvent::new(
+                        "translation.completed",
+                        message_id,
+                        source,
+                        json!({
+                            "subtitle_id": subtitle_id,
+                            "translation": translation,
+                        }),
+                    ));
+                }
+            }
+            SubtitleLifecycleEvent::TranslationFailed {
                 message_id,
                 source,
-                json!({
-                    "subtitle_id": subtitle_id,
-                    "text": text,
-                    "target_language": target_language,
-                }),
-            )
-        });
-    }
-
-    pub fn translation_completed(
-        &self,
-        message_id: &str,
-        source: &str,
-        subtitle_id: i64,
-        translation: &SubtitleTranslation,
-    ) {
-        self.publish_external(|| {
-            DomainEvent::new(
-                "translation.completed",
-                message_id,
-                source,
-                json!({ "subtitle_id": subtitle_id, "translation": translation }),
-            )
-        });
-    }
-
-    pub fn translation_failed(
-        &self,
-        message_id: &str,
-        source: &str,
-        subtitle_id: i64,
-        target_language: &str,
-        code: &str,
-        detail: &str,
-    ) {
-        self.publish_external(|| {
-            DomainEvent::new(
-                "translation.failed",
-                message_id,
-                source,
-                json!({
-                    "subtitle_id": subtitle_id,
-                    "target_language": target_language,
-                    "code": code,
-                    "detail": detail,
-                }),
-            )
-        });
+                subtitle_id,
+                target_language,
+                code,
+                detail,
+                ..
+            } => {
+                let _ = self.sender.send(DomainEvent::new(
+                    "translation.failed",
+                    message_id,
+                    source,
+                    json!({
+                        "subtitle_id": subtitle_id,
+                        "target_language": target_language,
+                        "code": code,
+                        "detail": detail,
+                    }),
+                ));
+            }
+        }
     }
 
     pub fn chatbox_sent(&self, message_id: &str, message: &impl Serialize) {
@@ -265,53 +379,30 @@ impl DomainEventHub {
     }
 
     pub fn glossary_statuses_updated(&self, statuses: &[impl Serialize]) {
-        self.publish_ui(|| {
-            DomainEvent::new(
-                "glossary.status_updated",
-                "glossary",
-                "glossary",
-                json!({ "statuses": statuses }),
-            )
+        self.publish_ui_status(|| UiStatusEvent::GlossaryStatusUpdated {
+            statuses: json!(statuses),
         });
     }
 
     pub fn lan_pairing_pin_updated(&self, status: Value, reason: &str) {
-        self.publish_ui(|| {
-            DomainEvent::new(
-                "lan_server.pairing_pin_updated",
-                "lan_server",
-                "lan_server",
-                json!({ "status": status, "reason": reason }),
-            )
+        self.publish_ui_status(|| UiStatusEvent::LanPairingPinUpdated {
+            status,
+            reason: reason.into(),
         });
     }
 
     pub fn lan_active_requests_updated(&self, active_requests: usize) {
-        self.publish_ui(|| {
-            DomainEvent::new(
-                "lan_server.active_requests_updated",
-                "lan_server",
-                "lan_server",
-                json!({ "active_requests": active_requests }),
-            )
-        });
+        self.publish_ui_status(|| UiStatusEvent::LanActiveRequestsUpdated { active_requests });
     }
 
-    pub fn language_session_updated(&self, session: &impl serde::Serialize) {
-        self.publish_ui(|| {
-            DomainEvent::new(
-                "language_session.updated",
-                "language_session",
-                "automation",
-                json!(session),
-            )
+    pub fn language_session_updated(&self, session: &impl Serialize) {
+        self.publish_ui_status(|| UiStatusEvent::LanguageSessionUpdated {
+            language_session: json!(session),
         });
     }
 
     pub fn automation_executed(&self, payload: Value) {
-        self.publish_ui(|| {
-            DomainEvent::new("automation.executed", "automation", "automation", payload)
-        });
+        self.publish_ui_status(|| UiStatusEvent::AutomationExecuted { event: payload });
     }
 
     fn publish_external(&self, build: impl FnOnce() -> DomainEvent) {
@@ -320,28 +411,9 @@ impl DomainEventHub {
         }
     }
 
-    fn publish_ui(&self, build: impl FnOnce() -> DomainEvent) {
-        if self.ui_sender.receiver_count() > 0 {
-            let _ = self.ui_sender.send(build());
-        }
-    }
-
-    fn publish_ui_and_external(&self, build: impl FnOnce() -> DomainEvent) {
-        let external = self.sender.receiver_count() > 0;
-        let ui = self.ui_sender.receiver_count() > 0;
-        match (external, ui) {
-            (false, false) => {}
-            (true, false) => {
-                let _ = self.sender.send(build());
-            }
-            (false, true) => {
-                let _ = self.ui_sender.send(build());
-            }
-            (true, true) => {
-                let event = build();
-                let _ = self.ui_sender.send(event.clone());
-                let _ = self.sender.send(event);
-            }
+    fn publish_ui_status(&self, build: impl FnOnce() -> UiStatusEvent) {
+        if self.ui_status.receiver_count() > 0 {
+            let _ = self.ui_status.send(Arc::new(build()));
         }
     }
 }
@@ -359,5 +431,24 @@ mod tests {
         assert_ne!(first.event_id, second.event_id);
         assert!(first.timestamp.ends_with('Z'));
         assert_eq!(first.message_id, second.message_id);
+    }
+
+    #[test]
+    fn lifecycle_adapter_projects_only_when_external_subscribers_exist() {
+        let hub = DomainEventHub::new();
+        // No subscribers: publishing is a no-op and does not error.
+        hub.publish_lifecycle(&SubtitleLifecycleEvent::RecognitionReset {
+            source: "speaker".into(),
+        });
+
+        let mut external_rx = hub.subscribe();
+        hub.publish_lifecycle(&SubtitleLifecycleEvent::RecognitionReset {
+            source: "speaker".into(),
+        });
+        let event = external_rx.try_recv().unwrap();
+        assert_eq!(event.event_type, "asr.reset");
+        assert_eq!(event.message_id, "session");
+        assert_eq!(event.source, "speaker");
+        assert_eq!(event.payload, json!({}));
     }
 }

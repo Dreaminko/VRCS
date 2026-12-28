@@ -320,7 +320,7 @@ impl Placement {
         #[cfg(not(any(windows, linux_vr, test)))]
         let _ = (dragging, had_pending);
     }
-    #[cfg(any(windows, linux_vr))]
+    #[cfg(any(windows, linux_vr, test))]
     pub fn cancel_drag(&mut self) {
         if self.drag.take().is_some() {
             self.tracker.bump_revision();

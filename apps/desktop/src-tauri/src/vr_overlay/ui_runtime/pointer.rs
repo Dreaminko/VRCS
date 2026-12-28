@@ -13,6 +13,7 @@ use crate::vr_overlay::placement::Mode;
 use crate::vr_overlay::pose::{DeviceId, PointerId, PointerInput};
 use crate::vr_overlay::surface::SurfaceHub;
 use crate::vr_overlay::surface_protocol::{SurfaceId, SurfaceLayout, SurfaceView};
+use crate::vr_overlay::ui_driver;
 use crate::vr_overlay::wrist_menu;
 
 pub(super) struct InteractionTargets {
@@ -425,34 +426,23 @@ impl UiRuntime {
         players_open: bool,
     ) -> (Option<SurfaceView>, Option<SurfaceView>) {
         let (view, players, _, _) = ctx.snapshot.as_ref();
-        let menu_view = if self.menu.visible && (tick.business || ctx.edit_active) {
-            let mut menu_controls = view.clone();
-            if backend.kind() == BackendKind::OpenXr {
-                menu_controls
-                    .labels
-                    .insert("settings_available".into(), "1".into());
-            }
-            Some(SurfaceView::Menu {
-                controls: menu_controls,
+        let menu_view = (self.menu.visible && (tick.business || ctx.edit_active)).then(|| {
+            ui_driver::build_menu_view(
+                view,
+                players,
+                &active_menu_cfg.items,
                 players_open,
-                players_title: players.labels.get("title").cloned().unwrap_or_default(),
-                items: active_menu_cfg.items.clone(),
-                hold_progress: None,
-                edit_mode: if ctx.edit_active {
+                None,
+                backend.kind() == BackendKind::OpenXr,
+                if ctx.edit_active {
                     tick.menu_edit_overlay.clone()
                 } else {
                     None
                 },
-            })
-        } else {
-            None
-        };
-        let menu_panel_view =
-            (self.menu.visible && tick.business && players_open).then(|| SurfaceView::MenuPanel {
-                dark: view.dark,
-                players: players.clone(),
-                ui: self.menu.ui.clone(),
-            });
+            )
+        });
+        let menu_panel_view = (self.menu.visible && tick.business && players_open)
+            .then(|| ui_driver::build_menu_panel_view(view.dark, players, &self.menu.ui));
         (menu_view, menu_panel_view)
     }
 
@@ -645,20 +635,17 @@ impl UiRuntime {
         let samples =
             build_pointer_samples(&inputs, pointer, ctx.edit_active, active_slider, targets);
         let was_active = self.pointer.router.active();
-        let mut output = self
-            .pointer
-            .router
-            .step_mode(&samples, &targets.keys, ctx.edit_active);
         let now = Instant::now();
-        if targets.can_recenter
-            && let Some(event) = self.pointer.router.long_press(now)
-        {
-            output.events.push(event);
-        }
-        let hold_progress = targets
-            .can_recenter
-            .then(|| self.pointer.router.hold_progress(now))
-            .flatten();
+        let stepped = ui_driver::step_router(
+            &mut self.pointer.router,
+            &samples,
+            &targets.keys,
+            ctx.edit_active,
+            targets.can_recenter,
+            now,
+        );
+        let output = stepped.output;
+        let hold_progress = stepped.hold_progress;
         let ui_focus = was_active || self.pointer.router.active() || pointer.is_some();
         let mut laser_events = Vec::new();
         let hovered = output
@@ -737,41 +724,21 @@ fn build_pointer_samples(
             let hit = pointer
                 .filter(|p| p.device == input.device.0)
                 .and_then(|p| {
-                    let region = if edit_active {
-                        match p.key.surface {
-                            Surface::Menu => match targets.menu_layout.as_ref()?.hit(p.point) {
-                                Some(60) => 60,
-                                _ => 0,
-                            },
-                            Surface::Dialogue => {
-                                if targets.dialogue_layout.as_ref()?.hit(p.point) == Some(1) {
-                                    1
-                                } else {
-                                    0
-                                }
-                            }
-                            Surface::Headset => {
-                                if targets.headset_layout.as_ref()?.hit(p.point) == Some(1) {
-                                    1
-                                } else {
-                                    0
-                                }
-                            }
-                            Surface::EditToolbar => {
-                                targets.toolbar_layout.as_ref()?.hit(p.point).unwrap_or(0)
-                            }
-                            Surface::Reader | Surface::MenuPanel => return None,
-                        }
-                    } else {
-                        match p.key.surface {
-                            Surface::Menu => targets.menu_layout.as_ref()?.hit(p.point)?,
-                            Surface::MenuPanel => active_slider
-                                .or_else(|| targets.menu_panel_layout.as_ref()?.hit(p.point))?,
-                            Surface::Dialogue => targets.dialogue_layout.as_ref()?.hit(p.point)?,
-                            Surface::Reader => targets.reader_layout.as_ref()?.hit(p.point)?,
-                            Surface::Headset | Surface::EditToolbar => return None,
-                        }
-                    };
+                    let layout = match p.key.surface {
+                        Surface::Menu => targets.menu_layout.as_deref(),
+                        Surface::MenuPanel => targets.menu_panel_layout.as_deref(),
+                        Surface::Dialogue => targets.dialogue_layout.as_deref(),
+                        Surface::Reader => targets.reader_layout.as_deref(),
+                        Surface::Headset => targets.headset_layout.as_deref(),
+                        Surface::EditToolbar => targets.toolbar_layout.as_deref(),
+                    }?;
+                    let region = ui_driver::resolve_hit_region(
+                        p.key.surface,
+                        layout,
+                        p.point,
+                        edit_active,
+                        active_slider,
+                    )?;
                     Some(Hit {
                         key: p.key,
                         region,

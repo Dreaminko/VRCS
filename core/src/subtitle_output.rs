@@ -1,9 +1,14 @@
+use std::sync::Arc;
+
 use tokio::sync::broadcast;
 
 use crate::chatbox::ChatboxMessage;
 use crate::domain_events::DomainEventHub;
+pub use crate::domain_events::SubtitleLifecycleEvent;
 use crate::models::{Subtitle, SubtitleTranslation};
 use crate::osc::OscChatboxDispatcher;
+
+const LIFECYCLE_CHANNEL_CAPACITY: usize = 256;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -51,37 +56,129 @@ pub enum PresentationEvent {
     },
 }
 
-#[allow(clippy::enum_variant_names)]
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum TranslationEvent {
-    TranslationStarted {
-        subtitle_id: i64,
-        target_language: String,
-        preferred: bool,
-    },
-    TranslationPartial {
-        subtitle_id: i64,
-        text: String,
-        target_language: String,
-        preferred: bool,
-    },
-    TranslationCompleted {
-        subtitle_id: i64,
-        translation: SubtitleTranslation,
-        preferred: bool,
-    },
-    TranslationsReplaced {
-        subtitle_id: i64,
-        translations: Vec<SubtitleTranslation>,
-    },
-    TranslationFailed {
-        subtitle_id: i64,
-        target_language: String,
-        preferred: bool,
-        code: String,
-        detail: String,
-    },
+impl PresentationEvent {
+    pub fn from_lifecycle(event: &SubtitleLifecycleEvent) -> Option<Self> {
+        match event {
+            SubtitleLifecycleEvent::SpeakerUpdated { speaker } => Some(Self::SpeakerUpdated {
+                speaker: speaker.clone(),
+            }),
+            SubtitleLifecycleEvent::LiveTranslationUpdated { source, snapshot } => {
+                Some(Self::LiveTranslationUpdated {
+                    source: source.clone(),
+                    snapshot: snapshot.clone(),
+                })
+            }
+            SubtitleLifecycleEvent::RecognitionPartial {
+                utterance_id,
+                source,
+                text,
+                language,
+                speaker,
+            } => Some(Self::RecognitionPartial {
+                utterance_id: utterance_id.clone(),
+                source: source.clone(),
+                text: text.clone(),
+                language: language.clone(),
+                speaker: speaker.clone(),
+            }),
+            SubtitleLifecycleEvent::RecognitionCancelled {
+                utterance_id,
+                source,
+                ..
+            } => Some(Self::RecognitionCancelled {
+                utterance_id: utterance_id.clone(),
+                source: source.clone(),
+            }),
+            SubtitleLifecycleEvent::RecognitionReset { source } => Some(Self::RecognitionReset {
+                source: source.clone(),
+            }),
+            SubtitleLifecycleEvent::RecognitionFailed {
+                utterance_id,
+                source,
+                ..
+            } => match utterance_id {
+                Some(utterance_id) => Some(Self::RecognitionCancelled {
+                    utterance_id: utterance_id.clone(),
+                    source: source.clone(),
+                }),
+                None => Some(Self::RecognitionReset {
+                    source: source.clone(),
+                }),
+            },
+            SubtitleLifecycleEvent::Final {
+                utterance_id,
+                subtitle,
+                ..
+            } => Some(Self::Final {
+                utterance_id: utterance_id.clone(),
+                subtitle: subtitle.clone(),
+            }),
+            SubtitleLifecycleEvent::TranslationPartial {
+                subtitle_id,
+                text,
+                target_language,
+                preferred,
+                ..
+            } => Some(Self::TranslationPartial {
+                subtitle_id: *subtitle_id,
+                text: text.clone(),
+                target_language: target_language.clone(),
+                preferred: *preferred,
+            }),
+            SubtitleLifecycleEvent::TranslationCompleted {
+                subtitle_id,
+                translation,
+                preferred,
+                ..
+            } => Some(Self::TranslationCompleted {
+                subtitle_id: *subtitle_id,
+                translation: translation.clone(),
+                preferred: *preferred,
+            }),
+            SubtitleLifecycleEvent::TranslationsReplaced {
+                subtitle_id,
+                translations,
+                ..
+            } => Some(Self::TranslationsReplaced {
+                subtitle_id: *subtitle_id,
+                translations: translations.clone(),
+            }),
+            SubtitleLifecycleEvent::RoomMarker { .. }
+            | SubtitleLifecycleEvent::TranslationStarted { .. }
+            | SubtitleLifecycleEvent::TranslationFailed { .. } => None,
+        }
+    }
+}
+
+/// Lightweight projection receiver over the unified internal lifecycle bus for
+/// presentation consumers (`UniTextDispatcher` and Tauri VR overlay).
+#[derive(Debug)]
+pub struct PresentationEventReceiver {
+    inner: broadcast::Receiver<Arc<SubtitleLifecycleEvent>>,
+}
+
+impl PresentationEventReceiver {
+    pub fn new(inner: broadcast::Receiver<Arc<SubtitleLifecycleEvent>>) -> Self {
+        Self { inner }
+    }
+
+    pub async fn recv(&mut self) -> Result<PresentationEvent, broadcast::error::RecvError> {
+        loop {
+            let event = self.inner.recv().await?;
+            if let Some(presentation) = PresentationEvent::from_lifecycle(&event) {
+                return Ok(presentation);
+            }
+        }
+    }
+
+    pub fn try_recv(&mut self) -> Result<PresentationEvent, broadcast::error::TryRecvError> {
+        loop {
+            let event = self.inner.try_recv()?;
+            if let Some(presentation) = PresentationEvent::from_lifecycle(&event) {
+                return Ok(presentation);
+            }
+        }
+    }
 }
 
 pub struct TranslationFailure<'a> {
@@ -94,72 +191,58 @@ pub struct TranslationFailure<'a> {
     pub source: &'a str,
 }
 
-/// Owns the fan-out from subtitle lifecycle events to UI broadcasts and the
-/// optional VRChat OSC output. Recognition and translation workflows report
-/// domain outcomes here instead of depending on a concrete output protocol.
+/// Owns the single typed internal broadcast stream for subtitle, recognition,
+/// and translation lifecycle events, plus the optional VRChat OSC output and
+/// on-demand external domain event projection.
 #[derive(Clone)]
 pub struct SubtitleLifecyclePublisher {
-    subtitles: broadcast::Sender<Subtitle>,
-    translations: broadcast::Sender<TranslationEvent>,
-    presentation: broadcast::Sender<PresentationEvent>,
+    lifecycle: broadcast::Sender<Arc<SubtitleLifecycleEvent>>,
     osc: OscChatboxDispatcher,
     events: DomainEventHub,
 }
 
 impl SubtitleLifecyclePublisher {
     #[cfg(test)]
-    pub fn new(
-        subtitles: broadcast::Sender<Subtitle>,
-        translations: broadcast::Sender<TranslationEvent>,
-        osc: OscChatboxDispatcher,
-    ) -> Self {
-        Self::with_domain_events(subtitles, translations, osc, DomainEventHub::new())
+    pub fn new(osc: OscChatboxDispatcher) -> Self {
+        Self::with_domain_events(osc, DomainEventHub::new())
     }
 
-    pub fn with_domain_events(
-        subtitles: broadcast::Sender<Subtitle>,
-        translations: broadcast::Sender<TranslationEvent>,
-        osc: OscChatboxDispatcher,
-        events: DomainEventHub,
-    ) -> Self {
-        let (presentation, _) = broadcast::channel(256);
+    pub fn with_domain_events(osc: OscChatboxDispatcher, events: DomainEventHub) -> Self {
+        let (lifecycle, _) = broadcast::channel(LIFECYCLE_CHANNEL_CAPACITY);
         Self {
-            subtitles,
-            translations,
-            presentation,
+            lifecycle,
             osc,
             events,
         }
     }
 
-    pub fn subscribe_subtitles(&self) -> broadcast::Receiver<Subtitle> {
-        self.subtitles.subscribe()
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<SubtitleLifecycleEvent>> {
+        self.lifecycle.subscribe()
+    }
+
+    pub fn subscribe_presentation_events(&self) -> PresentationEventReceiver {
+        PresentationEventReceiver::new(self.lifecycle.subscribe())
+    }
+
+    fn publish(&self, event: SubtitleLifecycleEvent) {
+        self.events.publish_lifecycle(&event);
+        if self.lifecycle.receiver_count() > 0 {
+            let _ = self.lifecycle.send(Arc::new(event));
+        }
     }
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn speaker_updated(&self, speaker: &crate::models::SpeakerIdentity) {
-        self.events.speaker_updated(speaker);
-        let _ = self.presentation.send(PresentationEvent::SpeakerUpdated {
+        self.publish(SubtitleLifecycleEvent::SpeakerUpdated {
             speaker: speaker.clone(),
         });
     }
 
     pub fn live_translation(&self, source: &str, snapshot: crate::models::LiveTranslation) {
-        self.events.live_translation(source, &snapshot);
-        let _ = self
-            .presentation
-            .send(PresentationEvent::LiveTranslationUpdated {
-                source: source.into(),
-                snapshot,
-            });
-    }
-
-    pub fn subscribe_translations(&self) -> broadcast::Receiver<TranslationEvent> {
-        self.translations.subscribe()
-    }
-
-    pub fn subscribe_presentation_events(&self) -> broadcast::Receiver<PresentationEvent> {
-        self.presentation.subscribe()
+        self.publish(SubtitleLifecycleEvent::LiveTranslationUpdated {
+            source: source.into(),
+            snapshot,
+        });
     }
 
     pub fn subtitle_stored_with_message(
@@ -169,8 +252,11 @@ impl SubtitleLifecyclePublisher {
         translation_targets: Vec<String>,
         message_id: &str,
     ) {
-        self.events.asr_final(message_id, &subtitle);
-        self.publish_subtitle(subtitle.clone(), Some(message_id));
+        self.publish(SubtitleLifecycleEvent::Final {
+            utterance_id: Some(message_id.into()),
+            subtitle: subtitle.clone(),
+            from_asr: true,
+        });
         self.osc.publish_subtitle_with_targets(
             subtitle,
             wait_for_translation,
@@ -180,13 +266,17 @@ impl SubtitleLifecyclePublisher {
     }
 
     pub fn subtitle_recorded(&self, subtitle: Subtitle) {
-        self.publish_subtitle(subtitle, None);
+        self.publish(SubtitleLifecycleEvent::Final {
+            utterance_id: None,
+            subtitle,
+            from_asr: false,
+        });
     }
 
     /// Publish a conversation marker to desktop history without treating it as
     /// speech for VR, translation, or OSC output.
     pub fn room_marker_recorded(&self, subtitle: Subtitle) {
-        let _ = self.subtitles.send(subtitle);
+        self.publish(SubtitleLifecycleEvent::RoomMarker { subtitle });
     }
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
@@ -195,7 +285,11 @@ impl SubtitleLifecyclePublisher {
             subtitle.source.as_str(),
             "vrchat_chatbox" | "chatbox"
         ));
-        self.publish_subtitle(subtitle, Some(message_id));
+        self.publish(SubtitleLifecycleEvent::Final {
+            utterance_id: Some(message_id.into()),
+            subtitle,
+            from_asr: false,
+        });
     }
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
@@ -203,25 +297,14 @@ impl SubtitleLifecyclePublisher {
         self.osc.consume_recent_sent(text)
     }
 
-    fn publish_subtitle(&self, subtitle: Subtitle, utterance_id: Option<&str>) {
-        let _ = self.subtitles.send(subtitle.clone());
-        let _ = self.presentation.send(PresentationEvent::Final {
-            utterance_id: utterance_id.map(str::to_owned),
-            subtitle,
-        });
-    }
-
     pub fn asr_partial(&self, message_id: &str, source: &str, text: &str, language: Option<&str>) {
-        self.events.asr_partial(message_id, source, text, language);
-        let _ = self
-            .presentation
-            .send(PresentationEvent::RecognitionPartial {
-                utterance_id: message_id.into(),
-                source: source.into(),
-                text: text.into(),
-                language: language.map(str::to_owned),
-                speaker: None,
-            });
+        self.publish(SubtitleLifecycleEvent::RecognitionPartial {
+            utterance_id: message_id.into(),
+            source: source.into(),
+            text: text.into(),
+            language: language.map(str::to_owned),
+            speaker: None,
+        });
     }
 
     pub fn asr_player_partial(
@@ -232,48 +315,36 @@ impl SubtitleLifecyclePublisher {
         language: Option<&str>,
         speaker: &crate::models::SpeakerIdentity,
     ) {
-        self.events
-            .asr_player_partial(message_id, source, text, language, speaker);
-        let _ = self
-            .presentation
-            .send(PresentationEvent::RecognitionPartial {
-                utterance_id: message_id.into(),
-                source: source.into(),
-                text: text.into(),
-                language: language.map(str::to_owned),
-                speaker: Some(speaker.clone()),
-            });
+        self.publish(SubtitleLifecycleEvent::RecognitionPartial {
+            utterance_id: message_id.into(),
+            source: source.into(),
+            text: text.into(),
+            language: language.map(str::to_owned),
+            speaker: Some(speaker.clone()),
+        });
     }
 
     pub fn asr_cancelled(&self, message_id: &str, source: &str, reason: &str) {
-        self.events.asr_cancelled(message_id, source, reason);
-        let _ = self
-            .presentation
-            .send(PresentationEvent::RecognitionCancelled {
-                utterance_id: message_id.into(),
-                source: source.into(),
-            });
+        self.publish(SubtitleLifecycleEvent::RecognitionCancelled {
+            utterance_id: message_id.into(),
+            source: source.into(),
+            reason: reason.into(),
+        });
     }
 
     pub fn asr_reset(&self, source: &str) {
-        self.events.asr_reset(source);
-        let _ = self.presentation.send(PresentationEvent::RecognitionReset {
+        self.publish(SubtitleLifecycleEvent::RecognitionReset {
             source: source.into(),
         });
     }
 
     pub fn asr_failed(&self, message_id: Option<&str>, source: &str, code: &str, detail: &str) {
-        self.events.asr_failed(message_id, source, code, detail);
-        let event = match message_id {
-            Some(utterance_id) => PresentationEvent::RecognitionCancelled {
-                utterance_id: utterance_id.into(),
-                source: source.into(),
-            },
-            None => PresentationEvent::RecognitionReset {
-                source: source.into(),
-            },
-        };
-        let _ = self.presentation.send(event);
+        self.publish(SubtitleLifecycleEvent::RecognitionFailed {
+            utterance_id: message_id.map(str::to_owned),
+            source: source.into(),
+            code: code.into(),
+            detail: detail.into(),
+        });
     }
 
     pub fn translation_started_with_message(
@@ -284,15 +355,13 @@ impl SubtitleLifecyclePublisher {
         message_id: &str,
         source: &str,
     ) {
-        self.events
-            .translation_started(message_id, source, subtitle_id, target_language);
-        let _ = self
-            .translations
-            .send(TranslationEvent::TranslationStarted {
-                subtitle_id,
-                target_language: target_language.into(),
-                preferred,
-            });
+        self.publish(SubtitleLifecycleEvent::TranslationStarted {
+            message_id: message_id.into(),
+            source: source.into(),
+            subtitle_id,
+            target_language: target_language.into(),
+            preferred,
+        });
     }
 
     pub fn translation_partial_with_message(
@@ -304,24 +373,14 @@ impl SubtitleLifecyclePublisher {
         message_id: &str,
         source: &str,
     ) {
-        self.events
-            .translation_partial(message_id, source, subtitle_id, &text, &target_language);
-        let _ = self
-            .presentation
-            .send(PresentationEvent::TranslationPartial {
-                subtitle_id,
-                text: text.clone(),
-                target_language: target_language.clone(),
-                preferred,
-            });
-        let _ = self
-            .translations
-            .send(TranslationEvent::TranslationPartial {
-                subtitle_id,
-                text,
-                target_language,
-                preferred,
-            });
+        self.publish(SubtitleLifecycleEvent::TranslationPartial {
+            message_id: message_id.into(),
+            source: source.into(),
+            subtitle_id,
+            text,
+            target_language,
+            preferred,
+        });
     }
 
     pub fn translation_completed_with_message(
@@ -332,26 +391,17 @@ impl SubtitleLifecyclePublisher {
         message_id: &str,
         source: &str,
     ) {
-        self.events
-            .translation_completed(message_id, source, subtitle_id, &translation);
         if !matches!(source, "vrchat_chatbox" | "chatbox") {
             self.osc
                 .translation_completed(subtitle_id, translation.clone(), preferred);
         }
-        let _ = self
-            .presentation
-            .send(PresentationEvent::TranslationCompleted {
-                subtitle_id,
-                translation: translation.clone(),
-                preferred,
-            });
-        let _ = self
-            .translations
-            .send(TranslationEvent::TranslationCompleted {
-                subtitle_id,
-                translation,
-                preferred,
-            });
+        self.publish(SubtitleLifecycleEvent::TranslationCompleted {
+            message_id: message_id.into(),
+            source: source.into(),
+            subtitle_id,
+            translation,
+            preferred,
+        });
     }
 
     pub fn translations_replaced_with_message(
@@ -361,37 +411,21 @@ impl SubtitleLifecyclePublisher {
         message_id: &str,
         source: &str,
     ) {
-        for (index, translation) in translations.iter().enumerate() {
-            self.events
-                .translation_completed(message_id, source, subtitle_id, translation);
-            if !matches!(source, "vrchat_chatbox" | "chatbox") {
+        if !matches!(source, "vrchat_chatbox" | "chatbox") {
+            for (index, translation) in translations.iter().enumerate() {
                 self.osc
                     .translation_completed(subtitle_id, translation.clone(), index == 0);
             }
         }
-        let _ = self
-            .presentation
-            .send(PresentationEvent::TranslationsReplaced {
-                subtitle_id,
-                translations: translations.clone(),
-            });
-        let _ = self
-            .translations
-            .send(TranslationEvent::TranslationsReplaced {
-                subtitle_id,
-                translations,
-            });
+        self.publish(SubtitleLifecycleEvent::TranslationsReplaced {
+            message_id: message_id.into(),
+            source: source.into(),
+            subtitle_id,
+            translations,
+        });
     }
 
     pub fn translation_failed_with_message(&self, failure: TranslationFailure<'_>) {
-        self.events.translation_failed(
-            failure.message_id,
-            failure.source,
-            failure.subtitle_id,
-            failure.target_language,
-            &failure.code,
-            &failure.detail,
-        );
         if !matches!(failure.source, "vrchat_chatbox" | "chatbox") {
             self.osc.translation_failed(
                 failure.subtitle_id,
@@ -399,7 +433,9 @@ impl SubtitleLifecyclePublisher {
                 failure.preferred,
             );
         }
-        let _ = self.translations.send(TranslationEvent::TranslationFailed {
+        self.publish(SubtitleLifecycleEvent::TranslationFailed {
+            message_id: failure.message_id.into(),
+            source: failure.source.into(),
             subtitle_id: failure.subtitle_id,
             target_language: failure.target_language.into(),
             preferred: failure.preferred,
@@ -429,14 +465,12 @@ mod tests {
             preserve_original_text: true,
             ..Default::default()
         };
-        let (subtitles, _) = broadcast::channel(8);
-        let (translations, _) = broadcast::channel(8);
         let osc = OscChatboxDispatcher::new(config);
         // A wrongly forwarded remote result would release this local pending send.
         let mut local = subtitle(91);
         local.source = "microphone".into();
         osc.publish_subtitle_with_targets(local, true, vec!["ja".into()], "local-91".into());
-        let output = SubtitleLifecyclePublisher::new(subtitles, translations, osc);
+        let output = SubtitleLifecyclePublisher::new(osc);
         let mut events = output.subscribe_presentation_events();
         let mut remote = subtitle(91);
         remote.source = "vrchat_chatbox".into();
@@ -538,34 +572,28 @@ mod tests {
 
     #[tokio::test]
     async fn room_markers_reach_desktop_history_without_presentation_events() {
-        let (subtitles, _) = broadcast::channel(4);
-        let (translations, _) = broadcast::channel(4);
-        let output = SubtitleLifecyclePublisher::new(
-            subtitles,
-            translations,
-            OscChatboxDispatcher::new(OscConfig::default()),
-        );
-        let mut history = output.subscribe_subtitles();
+        let output =
+            SubtitleLifecyclePublisher::new(OscChatboxDispatcher::new(OscConfig::default()));
+        let mut history = output.subscribe();
         let mut presentation = output.subscribe_presentation_events();
         let mut marker = subtitle(9);
         marker.source = "world".into();
         marker.text = "Cozy Cafe".into();
         output.room_marker_recorded(marker);
         let published = history.recv().await.unwrap();
-        assert_eq!(published.source, "world");
-        assert_eq!(published.text, "Cozy Cafe");
+        assert!(matches!(
+            published.as_ref(),
+            SubtitleLifecycleEvent::RoomMarker { subtitle }
+                if subtitle.source == "world" && subtitle.text == "Cozy Cafe"
+        ));
         assert!(presentation.try_recv().is_err());
     }
 
     #[tokio::test]
     async fn recognition_and_automatic_translation_share_the_message_id() {
-        let (subtitles, _) = broadcast::channel(4);
-        let (translations, _) = broadcast::channel(4);
         let events = DomainEventHub::new();
         let mut receiver = events.subscribe();
         let output = SubtitleLifecyclePublisher::with_domain_events(
-            subtitles,
-            translations,
             OscChatboxDispatcher::new(OscConfig::default()),
             events,
         );
@@ -588,13 +616,9 @@ mod tests {
 
     #[tokio::test]
     async fn presentation_final_and_translation_updates_are_published() {
-        let (subtitles, _) = broadcast::channel(4);
-        let (translations, _) = broadcast::channel(4);
         let events = DomainEventHub::new();
         let mut domain_receiver = events.subscribe();
         let output = SubtitleLifecyclePublisher::with_domain_events(
-            subtitles,
-            translations,
             OscChatboxDispatcher::new(OscConfig::default()),
             events,
         );
@@ -669,13 +693,8 @@ mod tests {
 
     #[tokio::test]
     async fn non_preferred_translations_are_published_for_overlay_display() {
-        let (subtitles, _) = broadcast::channel(4);
-        let (translations, _) = broadcast::channel(4);
-        let output = SubtitleLifecyclePublisher::new(
-            subtitles,
-            translations,
-            OscChatboxDispatcher::new(OscConfig::default()),
-        );
+        let output =
+            SubtitleLifecyclePublisher::new(OscChatboxDispatcher::new(OscConfig::default()));
         let mut receiver = output.subscribe_presentation_events();
 
         output.translation_partial_with_message(
@@ -716,13 +735,8 @@ mod tests {
 
     #[tokio::test]
     async fn recognition_termination_is_published_for_overlay_cleanup() {
-        let (subtitles, _) = broadcast::channel(4);
-        let (translations, _) = broadcast::channel(4);
-        let output = SubtitleLifecyclePublisher::new(
-            subtitles,
-            translations,
-            OscChatboxDispatcher::new(OscConfig::default()),
-        );
+        let output =
+            SubtitleLifecyclePublisher::new(OscChatboxDispatcher::new(OscConfig::default()));
         let mut receiver = output.subscribe_presentation_events();
 
         output.asr_cancelled("utterance-7", "speaker", "filtered");
@@ -752,13 +766,8 @@ mod tests {
 
     #[tokio::test]
     async fn lagged_presentation_receivers_do_not_block_publishers() {
-        let (subtitles, _) = broadcast::channel(4);
-        let (translations, _) = broadcast::channel(4);
-        let output = SubtitleLifecyclePublisher::new(
-            subtitles,
-            translations,
-            OscChatboxDispatcher::new(OscConfig::default()),
-        );
+        let output =
+            SubtitleLifecyclePublisher::new(OscChatboxDispatcher::new(OscConfig::default()));
         let mut receiver = output.subscribe_presentation_events();
 
         for index in 0..300 {
@@ -772,16 +781,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn translations_replaced_broadcasts_presentation_and_translation_events() {
-        let (subtitles, _) = broadcast::channel(4);
-        let (translations, _) = broadcast::channel(4);
-        let output = SubtitleLifecyclePublisher::new(
-            subtitles,
-            translations,
-            OscChatboxDispatcher::new(OscConfig::default()),
-        );
+    async fn translations_replaced_broadcasts_presentation_and_lifecycle_events() {
+        let output =
+            SubtitleLifecyclePublisher::new(OscChatboxDispatcher::new(OscConfig::default()));
         let mut presentation_rx = output.subscribe_presentation_events();
-        let mut translation_rx = output.subscribe_translations();
+        let mut lifecycle_rx = output.subscribe();
 
         let replacement = SubtitleTranslation {
             source_group: None,
@@ -805,9 +809,9 @@ mod tests {
                 if translations == vec![replacement.clone()]
         ));
         assert!(matches!(
-            translation_rx.recv().await.unwrap(),
-            TranslationEvent::TranslationsReplaced { subtitle_id: 42, translations }
-                if translations == vec![replacement]
+            lifecycle_rx.recv().await.unwrap().as_ref(),
+            SubtitleLifecycleEvent::TranslationsReplaced { subtitle_id: 42, translations, .. }
+                if translations == &vec![replacement]
         ));
     }
 }
