@@ -3,13 +3,13 @@ use std::collections::HashMap;
 use crate::config::{TranslationPromptConfig, VrchatContextConfig};
 use crate::db::Database;
 use crate::models::SpeakerIdentity;
-use crate::room_context::{RoomContextAvailability, RoomContextSnapshot};
+use crate::room_context::{
+    MAX_PROMPT_PARTICIPANTS, RoomContextAvailability, RoomContextSnapshot, label_sort_key,
+};
 use crate::vrcx::VrcxIntegration;
 
 use super::TranslationContextEntry;
 use super::prompt::{RoomSpeakerRef, RoomTranslationContext};
-
-const MAX_PROMPT_PARTICIPANTS: usize = 16;
 
 pub(crate) fn room_translation_context(
     snapshot: &RoomContextSnapshot,
@@ -34,21 +34,7 @@ pub(crate) fn room_translation_context(
         });
 
     let mut speaker_labels = HashMap::new();
-    let mut participants = Vec::new();
-    for member in snapshot.members.iter().take(MAX_PROMPT_PARTICIPANTS) {
-        if let Some(uid) = &member.user_id {
-            speaker_labels.insert(uid.clone(), member.label.clone());
-        }
-        speaker_labels.insert(member.speaker_key.clone(), member.label.clone());
-        for track in &member.track_ids {
-            speaker_labels.insert(track.clone(), member.label.clone());
-        }
-        participants.push(RoomSpeakerRef {
-            label: member.label.clone(),
-            display_name: member.display_name.clone(),
-        });
-    }
-    if let Some(member) = snapshot.member_for_speaker(current_speaker) {
+    for member in &snapshot.members {
         if let Some(uid) = &member.user_id {
             speaker_labels.insert(uid.clone(), member.label.clone());
         }
@@ -57,6 +43,32 @@ pub(crate) fn room_translation_context(
             speaker_labels.insert(track.clone(), member.label.clone());
         }
     }
+    let mut participants: Vec<RoomSpeakerRef> = if !snapshot.prompt_roster.is_empty() {
+        snapshot
+            .members
+            .iter()
+            .filter(|member| snapshot.prompt_roster.contains(&member.speaker_key))
+            .map(|member| RoomSpeakerRef {
+                label: member.label.clone(),
+                display_name: member.display_name.clone(),
+            })
+            .collect()
+    } else {
+        snapshot
+            .members
+            .iter()
+            .take(MAX_PROMPT_PARTICIPANTS)
+            .map(|member| RoomSpeakerRef {
+                label: member.label.clone(),
+                display_name: member.display_name.clone(),
+            })
+            .collect()
+    };
+    participants.sort_by(|a, b| {
+        label_sort_key(&a.label)
+            .cmp(&label_sort_key(&b.label))
+            .then_with(|| a.display_name.cmp(&b.display_name))
+    });
 
     let context = RoomTranslationContext {
         world_name,
@@ -125,6 +137,7 @@ mod tests {
                 distance_cm: Some(120),
                 order: 0,
             }],
+            prompt_roster: Default::default(),
             validity: TaskValidity::new(),
         }
     }

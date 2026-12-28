@@ -1812,6 +1812,7 @@
         "previewPrompt": "本地预览",
         "promptPreviewTitle": "下一次 LLM 请求的系统指令",
         "contextPreview": "附带最近 {{count}} 条原文，共 {{chars}} 个字符",
+        "cacheOptimization": "提示词缓存优化",
         "contextEnabled": "附带最近原文",
         "contextSourcesTitle": "原文来源",
         "contextSources": {

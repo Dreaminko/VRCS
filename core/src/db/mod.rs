@@ -2,7 +2,7 @@
 //! Schema migrations, subtitle history, dictionary, and other repository
 //! implementations live in sibling submodules.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -99,6 +99,7 @@ pub struct Database {
     pending_subtitle_bytes: Cell<u64>,
     history_trimmed: Cell<bool>,
     exact_subtitle_bytes_cache: Arc<ExactSubtitleBytesCache>,
+    context_epochs: RefCell<translation_context::ContextEpochTracker>,
     last_total_changes: Cell<u64>,
     last_data_version: Cell<u64>,
     #[cfg(test)]
@@ -152,6 +153,7 @@ impl Database {
             pending_subtitle_bytes: Cell::new(0),
             history_trimmed: Cell::new(false),
             exact_subtitle_bytes_cache: Arc::new(ExactSubtitleBytesCache::default()),
+            context_epochs: RefCell::new(translation_context::ContextEpochTracker::default()),
             last_total_changes: Cell::new(0),
             last_data_version: Cell::new(0),
             #[cfg(test)]
@@ -184,6 +186,7 @@ impl Database {
             pending_subtitle_bytes: Cell::new(0),
             history_trimmed: Cell::new(false),
             exact_subtitle_bytes_cache: Arc::new(ExactSubtitleBytesCache::default()),
+            context_epochs: RefCell::new(translation_context::ContextEpochTracker::default()),
             last_total_changes: Cell::new(0),
             last_data_version: Cell::new(0),
             #[cfg(test)]

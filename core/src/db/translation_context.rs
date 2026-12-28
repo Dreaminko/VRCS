@@ -1,9 +1,149 @@
+use std::collections::HashMap;
+
 use rusqlite::params;
 
 use super::Database;
 use crate::config::TranslationPromptConfig;
 use crate::error::AppResult;
 use crate::models::TranslationContextEntry;
+
+const MAX_TRACKED_CONTEXT_SCOPES: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct EpochSettingsKey {
+    max_messages: u32,
+    max_chars: u32,
+    include_speaker: bool,
+    include_microphone: bool,
+    include_chatbox: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RowAnchorKey {
+    source_order: u8,
+    row_id: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ScopeEpochState {
+    settings: EpochSettingsKey,
+    anchor: RowAnchorKey,
+    generation: u64,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct ContextEpochTracker {
+    scopes: HashMap<String, ScopeEpochState>,
+    next_generation: u64,
+}
+
+impl ContextEpochTracker {
+    fn select(
+        &mut self,
+        scope_id: Option<&str>,
+        config: &TranslationPromptConfig,
+        mut rows: Vec<(RowAnchorKey, TranslationContextEntry)>,
+    ) -> Vec<TranslationContextEntry> {
+        let base_max = config.max_messages as usize;
+        if !config.cache_optimization_enabled || rows.is_empty() {
+            let start = rows.len().saturating_sub(base_max);
+            return rows.drain(start..).map(|(_, entry)| entry).collect();
+        }
+        let max_chars = config.max_chars as usize;
+        let settings = EpochSettingsKey {
+            max_messages: config.max_messages,
+            max_chars: config.max_chars,
+            include_speaker: config.include_speaker,
+            include_microphone: config.include_microphone,
+            include_chatbox: config.include_chatbox,
+        };
+        let scope_key = scope_id.unwrap_or("");
+
+        if rows.len() > base_max
+            && let Some(saved) = self.scopes.get_mut(scope_key)
+            && saved.settings == settings
+        {
+            let max_anchor_index = rows.len() - base_max;
+            if let Some(idx) = rows[..=max_anchor_index]
+                .iter()
+                .position(|(key, _)| *key == saved.anchor)
+                && fits_context_char_budget(&rows[idx..], max_chars)
+            {
+                self.next_generation = self.next_generation.wrapping_add(1);
+                saved.generation = self.next_generation;
+                return rows.drain(idx..).map(|(_, entry)| entry).collect();
+            }
+        }
+
+        let mut start = rows.len().saturating_sub(base_max);
+        while start < rows.len() && !fits_context_char_budget(&rows[start..], max_chars) {
+            start += 1;
+        }
+        if let Some(&(anchor, _)) = rows.get(start) {
+            if !self.scopes.contains_key(scope_key)
+                && self.scopes.len() >= MAX_TRACKED_CONTEXT_SCOPES
+                && let Some(evict_key) = self
+                    .scopes
+                    .iter()
+                    .min_by_key(|(_, state)| state.generation)
+                    .map(|(key, _)| key.clone())
+            {
+                self.scopes.remove(&evict_key);
+            }
+            self.next_generation = self.next_generation.wrapping_add(1);
+            self.scopes.insert(
+                scope_key.to_owned(),
+                ScopeEpochState {
+                    settings,
+                    anchor,
+                    generation: self.next_generation,
+                },
+            );
+        } else {
+            self.scopes.remove(scope_key);
+        }
+        rows.drain(start..).map(|(_, entry)| entry).collect()
+    }
+}
+
+fn epoch_query_limit(config: &TranslationPromptConfig) -> u32 {
+    if !config.cache_optimization_enabled {
+        return config.max_messages;
+    }
+    let base = config.max_messages as usize;
+    let stride = if base <= 2 {
+        2
+    } else {
+        (base / 2 + 2).clamp(3, 8)
+    };
+    (base + stride - 1) as u32
+}
+
+fn fits_context_char_budget(
+    rows: &[(RowAnchorKey, TranslationContextEntry)],
+    max_chars: usize,
+) -> bool {
+    if rows.is_empty() {
+        return true;
+    }
+    // Matches `context_block` framing in `translation/prompt.rs`, with room-label headroom (`:p99`).
+    const BLOCK_WRAPPER_CHARS: usize = 166;
+    let mut total = BLOCK_WRAPPER_CHARS;
+    for (index, (_, entry)) in rows.iter().enumerate() {
+        if index > 0 {
+            total += 1;
+        }
+        let speaker_allowance = if entry.speaker.is_some() { 5 } else { 0 };
+        let quoted_chars = serde_json::to_string(&entry.text)
+            .map(|s| s.chars().count())
+            .unwrap_or_else(|_| entry.text.chars().count() + 2);
+        total += entry.source.chars().count() + 3 + speaker_allowance + quoted_chars;
+        if total > max_chars {
+            return false;
+        }
+    }
+    true
+}
 
 impl Database {
     pub fn recent_translation_context(
@@ -33,16 +173,24 @@ impl Database {
                     })
                     .ok()
             });
-            Ok(TranslationContextEntry {
-                source: row.get(0)?,
-                text: row.get(1)?,
-                created_at: row.get(2)?,
-                speaker,
-            })
+            let anchor = RowAnchorKey {
+                source_order: row.get::<_, u8>(4)?,
+                row_id: row.get::<_, i64>(5)?,
+            };
+            Ok((
+                anchor,
+                TranslationContextEntry {
+                    source: row.get(0)?,
+                    text: row.get(1)?,
+                    created_at: row.get(2)?,
+                    speaker,
+                },
+            ))
         };
+        let query_limit = epoch_query_limit(config);
         let mut entries = if let Some(scope_id) = scope_id {
             let mut statement = self.conn.prepare_cached(
-                "SELECT source, text, created_at, speaker FROM (
+                "SELECT source, text, created_at, speaker, source_order, id FROM (
                      SELECT * FROM (
                          SELECT source, text, created_at, speaker, 0 AS source_order, id
                          FROM subtitles
@@ -79,7 +227,7 @@ impl Database {
                     config.include_microphone,
                     config.include_chatbox,
                     exclude_subtitle_id,
-                    config.max_messages,
+                    query_limit,
                     scope_id,
                 ],
                 map_row,
@@ -87,7 +235,7 @@ impl Database {
             rows.collect::<Result<Vec<_>, _>>()?
         } else {
             let mut statement = self.conn.prepare_cached(
-                "SELECT source, text, created_at, speaker FROM (
+                "SELECT source, text, created_at, speaker, source_order, id FROM (
                      SELECT * FROM (
                          SELECT source, text, created_at, speaker, 0 AS source_order, id
                          FROM subtitles
@@ -122,14 +270,17 @@ impl Database {
                     config.include_microphone,
                     config.include_chatbox,
                     exclude_subtitle_id,
-                    config.max_messages,
+                    query_limit,
                 ],
                 map_row,
             )?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
         entries.reverse();
-        Ok(entries)
+        Ok(self
+            .context_epochs
+            .borrow_mut()
+            .select(scope_id, config, entries))
     }
 }
 
@@ -461,5 +612,80 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn epoch_window_appends_incrementally_before_compacting_and_respects_toggle() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = Database::open(&directory.path().join("epoch.db")).unwrap();
+        let add = |index: usize| {
+            database
+                .add_subtitle_in_scope(
+                    &Subtitle {
+                        speaker: None,
+                        id: None,
+                        conversation_id: None,
+                        text: format!("line-{index}"),
+                        language: None,
+                        started_at: None,
+                        ended_at: None,
+                        source: "speaker".into(),
+                        created_at: format!("2026-08-14T00:00:{index:02}Z"),
+                        translations: Vec::new(),
+                    },
+                    Some("room-epoch"),
+                    None,
+                )
+                .unwrap()
+        };
+
+        for i in 1..=5 {
+            add(i);
+        }
+        let config = TranslationPromptConfig {
+            context_enabled: true,
+            cache_optimization_enabled: true,
+            max_messages: 5,
+            max_chars: 4_000,
+            ..Default::default()
+        };
+
+        // Turn 1: anchors at line-1 with 5 items.
+        let t1 = database
+            .recent_translation_context_scoped(&config, None, Some("room-epoch"))
+            .unwrap();
+        assert_eq!(t1.len(), 5);
+        assert_eq!(t1.first().unwrap().text, "line-1");
+
+        // Turns 2..=4: pure tail append (6, 7, 8 items), keeping line-1 at index 0.
+        for expected_len in 6..=8 {
+            add(expected_len);
+            let turn = database
+                .recent_translation_context_scoped(&config, None, Some("room-epoch"))
+                .unwrap();
+            assert_eq!(turn.len(), expected_len);
+            assert_eq!(turn.first().unwrap().text, "line-1");
+        }
+
+        // Turn 5 (9th line): compacts back to newest 5 items (line-5..line-9).
+        add(9);
+        let compacted = database
+            .recent_translation_context_scoped(&config, None, Some("room-epoch"))
+            .unwrap();
+        assert_eq!(compacted.len(), 5);
+        assert_eq!(compacted.first().unwrap().text, "line-5");
+        assert_eq!(compacted.last().unwrap().text, "line-9");
+
+        // When cache_optimization_enabled is false, always returns at most max_messages.
+        add(10);
+        let legacy_cfg = TranslationPromptConfig {
+            cache_optimization_enabled: false,
+            ..config
+        };
+        let legacy = database
+            .recent_translation_context_scoped(&legacy_cfg, None, Some("room-epoch"))
+            .unwrap();
+        assert_eq!(legacy.len(), 5);
+        assert_eq!(legacy.first().unwrap().text, "line-6");
     }
 }

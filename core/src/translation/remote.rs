@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::config::{ApiProfile, TranslationTargetConfig};
 use crate::credentials;
-use crate::llm::LlmRequest;
+use crate::llm::{LlmCacheHints, LlmRequest};
 use crate::providers::{self, CAPABILITY_TEXT_TRANSLATION, ServiceAdapter};
 
 use super::{
@@ -209,10 +209,13 @@ impl TranslationService {
     ) -> Result<TranslationResult, TranslationError> {
         let target = &request.target_config.target_language;
         let model = &request.target_config.model;
+        let glossary_source = (!request.prompt.cache_optimization_enabled)
+            .then_some(request.source_language)
+            .flatten();
         let glossary = self
             .glossary
             .as_ref()
-            .map(|glossary| glossary.llm_snapshot_for(request.source_language, target));
+            .map(|glossary| glossary.llm_snapshot_for(glossary_source, target));
         let builder = TranslationPromptBuilder::new(request.prompt);
         let builder = match glossary.as_ref() {
             Some(glossary) => builder.with_formatted_glossary(glossary.formatted()),
@@ -228,9 +231,27 @@ impl TranslationService {
             request.context,
             request.text,
         );
+        let cache_key = request.prompt.cache_optimization_enabled.then(|| {
+            build_prompt_cache_key(
+                &profile.id,
+                model,
+                target,
+                request
+                    .room_context
+                    .and_then(|room| room.world_name.as_deref()),
+            )
+        });
+        let cache_hints = if request.prompt.cache_optimization_enabled {
+            LlmCacheHints {
+                static_prefix_len: prompt.static_prefix_len,
+                prompt_cache_key: cache_key.as_deref(),
+            }
+        } else {
+            LlmCacheHints::default()
+        };
         let translated = self
             .llm
-            .generate_for_capability(
+            .generate_for_capability_with_cache(
                 profile,
                 api_key,
                 CAPABILITY_TEXT_TRANSLATION,
@@ -242,6 +263,7 @@ impl TranslationService {
                     thinking_enabled: request.target_config.thinking_enabled,
                     reasoning_control: request.target_config.reasoning_control.clone(),
                 },
+                cache_hints,
                 request.on_progress,
             )
             .await?;
@@ -253,6 +275,34 @@ impl TranslationService {
             Some(model.clone()),
         ))
     }
+}
+
+pub(super) fn build_prompt_cache_key(
+    profile_id: &str,
+    model: &str,
+    target_language: &str,
+    scope_hint: Option<&str>,
+) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+
+    let mut hasher = Sha256::new();
+    hasher.update(profile_id.as_bytes());
+    hasher.update([0]);
+    hasher.update(model.as_bytes());
+    hasher.update([0]);
+    hasher.update(target_language.as_bytes());
+    hasher.update([0]);
+    if let Some(scope) = scope_hint {
+        hasher.update(scope.as_bytes());
+    }
+    let digest = hasher.finalize();
+    let mut key = String::with_capacity(32);
+    key.push_str("vrcs-tr-");
+    for byte in &digest[..12] {
+        let _ = write!(key, "{byte:02x}");
+    }
+    key
 }
 
 pub(super) fn invalid(detail: impl Into<String>) -> TranslationError {

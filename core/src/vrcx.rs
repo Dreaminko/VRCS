@@ -468,9 +468,11 @@ fn format_room_for_llm(room: &VrcxRoomContext) -> String {
         lines.push(format!("World: {}", json_string(room.world_name.trim())));
     }
     let mut seen = HashSet::new();
+    let mut member_lines = Vec::new();
     for member in &room.members {
         let name = member.display_name.trim();
-        if name.is_empty() || !seen.insert(name.to_lowercase()) {
+        let lower = name.to_lowercase();
+        if name.is_empty() || !seen.insert(lower.clone()) {
             continue;
         }
         let mut details = Vec::new();
@@ -486,12 +488,15 @@ fn format_room_for_llm(room: &VrcxRoomContext) -> String {
         if !languages.is_empty() {
             details.push(format!("languages: {}", languages.join(", ")));
         }
-        lines.push(if details.is_empty() {
+        let line = if details.is_empty() {
             format!("Member: {}", json_string(name))
         } else {
             format!("Member: {} [{}]", json_string(name), details.join("; "))
-        });
+        };
+        member_lines.push((lower, name.to_owned(), line));
     }
+    member_lines.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    lines.extend(member_lines.into_iter().map(|(_, _, line)| line));
     lines.join("\n")
 }
 

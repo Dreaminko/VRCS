@@ -10,18 +10,22 @@ use crate::config::ApiProfile;
 use super::http::{
     invalid_response, list_model_catalog as parse_catalog, network_error, response_status_error,
 };
-use super::{LlmError, LlmProgress, LlmRequest};
+use super::{LlmCacheHints, LlmError, LlmProgress, LlmRequest};
 
 const MAX_RETRY_OUTPUT_TOKENS: u32 = 16_384;
 
-pub(super) async fn generate(
+pub(super) async fn generate_with_cache(
     http: &reqwest::Client,
     profile: &ApiProfile,
     api_key: &str,
     request: LlmRequest<'_>,
+    cache_hints: LlmCacheHints<'_>,
     on_progress: Option<&LlmProgress>,
 ) -> Result<String, LlmError> {
-    let body = request_body(&request, request.max_output_tokens);
+    let mut body = request_body(&request, request.max_output_tokens);
+    if let Some(cache_key) = cache_hints.prompt_cache_key.filter(|key| !key.is_empty()) {
+        body["prompt_cache_key"] = json!(cache_key);
+    }
     generate_response(
         http,
         profile,
@@ -96,10 +100,10 @@ async fn generate_response(
             .map_err(network_error)?;
         let (parsed, emitted) = match on_progress {
             Some(progress) if response.status().is_success() && is_event_stream(&response) => {
-                stream_http_response(response, progress).await?
+                stream_http_response(response, request.model, progress).await?
             }
             _ => {
-                let parsed = parse_http_response(response).await?;
+                let parsed = parse_http_response(response, request.model).await?;
                 if let (Some(progress), ParsedResponse::Complete(text)) = (on_progress, &parsed) {
                     progress(text);
                 }
@@ -238,12 +242,16 @@ fn incomplete_error(reason: &str) -> LlmError {
     }
 }
 
-async fn parse_http_response(response: reqwest::Response) -> Result<ParsedResponse, LlmError> {
+async fn parse_http_response(
+    response: reqwest::Response,
+    model: &str,
+) -> Result<ParsedResponse, LlmError> {
     let status = response.status();
     if !status.is_success() {
         return Err(response_status_error(response, status).await);
     }
     let value: Value = response.json().await.map_err(invalid_response)?;
+    trace_usage(&value, model);
     parse_response(&value)
 }
 
@@ -257,6 +265,7 @@ fn is_event_stream(response: &reqwest::Response) -> bool {
 
 async fn stream_http_response(
     response: reqwest::Response,
+    model: &str,
     on_progress: &LlmProgress,
 ) -> Result<(ParsedResponse, bool), LlmError> {
     let mut chunks = response.bytes_stream();
@@ -272,6 +281,7 @@ async fn stream_http_response(
             if line.iter().all(|byte| matches!(byte, b'\r' | b'\n')) {
                 if let Some(done) = process_sse_event(
                     &event,
+                    model,
                     &mut output,
                     &mut emitted,
                     &mut completed,
@@ -289,6 +299,7 @@ async fn stream_http_response(
     if !event.is_empty()
         && let Some(done) = process_sse_event(
             &event,
+            model,
             &mut output,
             &mut emitted,
             &mut completed,
@@ -319,6 +330,7 @@ async fn stream_http_response(
 
 fn process_sse_event(
     event: &[u8],
+    model: &str,
     output: &mut String,
     emitted: &mut bool,
     completed: &mut bool,
@@ -357,12 +369,15 @@ fn process_sse_event(
         }
         Some("response.completed") => {
             *completed = true;
-            if output.is_empty()
-                && let Some(text) = value.get("response").and_then(extract_text)
-            {
-                output.push_str(&text);
-                *emitted = true;
-                on_progress(output);
+            if let Some(response_obj) = value.get("response") {
+                trace_usage(response_obj, model);
+                if output.is_empty()
+                    && let Some(text) = extract_text(response_obj)
+                {
+                    output.push_str(&text);
+                    *emitted = true;
+                    on_progress(output);
+                }
             }
         }
         Some("response.incomplete") => {
@@ -390,6 +405,46 @@ fn process_sse_event(
         _ => {}
     }
     Ok(None)
+}
+
+fn trace_usage(value: &Value, model: &str) {
+    let Some(usage) = value.get("usage") else {
+        return;
+    };
+    let prompt_tokens = usage
+        .get("input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let completion_tokens = usage
+        .get("output_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let reasoning_tokens = usage
+        .pointer("/output_tokens_details/reasoning_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let prompt_cache_hit_tokens = usage
+        .pointer("/input_tokens_details/cached_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let prompt_cache_miss_tokens = prompt_tokens.saturating_sub(prompt_cache_hit_tokens);
+    let generation_id = value.get("id").and_then(Value::as_str).filter(|id| {
+        id.len() <= 128
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    });
+    tracing::info!(
+        provider = "OpenAI",
+        model,
+        generation_id,
+        prompt_tokens,
+        completion_tokens,
+        reasoning_tokens,
+        prompt_cache_hit_tokens,
+        prompt_cache_miss_tokens,
+        "LLM token usage"
+    );
 }
 
 fn parse_response(value: &Value) -> Result<ParsedResponse, LlmError> {
@@ -612,7 +667,7 @@ mod tests {
     }
 
     async fn http_error(response: reqwest::Response) -> LlmError {
-        match parse_http_response(response).await {
+        match parse_http_response(response, "gpt-5-mini").await {
             Err(error) => error,
             Ok(_) => panic!("expected HTTP response parsing to fail"),
         }
@@ -831,7 +886,7 @@ mod tests {
                 .into();
         let updates = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let updates_log = updates.clone();
-        let (parsed, emitted) = stream_http_response(sse_response, &move |text| {
+        let (parsed, emitted) = stream_http_response(sse_response, "gpt-5-mini", &move |text| {
             updates_log.lock().unwrap().push(text.to_owned());
         })
         .await
@@ -854,7 +909,7 @@ mod tests {
                 .body(incomplete_sse)
                 .unwrap()
                 .into();
-        let (parsed, emitted) = stream_http_response(incomplete_response, &|_| {})
+        let (parsed, emitted) = stream_http_response(incomplete_response, "gpt-5-mini", &|_| {})
             .await
             .unwrap();
         assert!(emitted);
@@ -869,10 +924,34 @@ mod tests {
             .unwrap()
             .into();
         assert!(!is_event_stream(&json_response));
-        let ParsedResponse::Complete(text) = parse_http_response(json_response).await.unwrap()
+        let ParsedResponse::Complete(text) = parse_http_response(json_response, "gpt-5-mini")
+            .await
+            .unwrap()
         else {
             panic!("expected JSON fallback");
         };
         assert_eq!(text, "fallback");
+    }
+
+    #[test]
+    fn request_body_supports_optional_prompt_cache_key_routing() {
+        let req = LlmRequest {
+            model: "gpt-5-mini",
+            instructions: "Translate",
+            input: "hello",
+            max_output_tokens: None,
+            thinking_enabled: false,
+            reasoning_control: None,
+        };
+        let mut body = request_body(&req, None);
+        assert!(body.get("prompt_cache_key").is_none());
+        let hints = LlmCacheHints {
+            static_prefix_len: 9,
+            prompt_cache_key: Some("vrcs-tr-0123456789abcdef01234567"),
+        };
+        if let Some(key) = hints.prompt_cache_key {
+            body["prompt_cache_key"] = json!(key);
+        }
+        assert_eq!(body["prompt_cache_key"], "vrcs-tr-0123456789abcdef01234567");
     }
 }

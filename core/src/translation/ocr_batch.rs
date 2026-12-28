@@ -3,10 +3,13 @@
 use crate::config::{
     ApiProfile, TranslationBackend, TranslationPromptConfig, TranslationTargetConfig,
 };
-use crate::llm::LlmRequest;
+use crate::llm::{LlmCacheHints, LlmRequest};
 use crate::providers::{self, CAPABILITY_TEXT_TRANSLATION, ServiceAdapter};
 
-use super::{TranslationError, TranslationPromptBuilder, TranslationService, error, language};
+use super::{
+    TranslationError, TranslationPromptBuilder, TranslationService, error, language,
+    remote::build_prompt_cache_key,
+};
 
 impl TranslationService {
     pub(crate) fn ocr_glossary_text(&self, target_languages: &[&str]) -> String {
@@ -126,9 +129,8 @@ impl TranslationService {
             .unwrap_or_else(|| target.to_owned());
         prompt.instructions = format!(
             "{}\n\nTranslate each string in the input JSON array into {target_label}. \
-Return ONLY a valid JSON array of translated strings in the exact same order and length ({} items), with no markdown fences or extra text.",
+Return ONLY a valid JSON array of translated strings in the exact same order and length as the input array, with no markdown fences or extra text.",
             prompt.instructions,
-            texts.len()
         );
         let input = serde_json::to_string(texts).map_err(|detail| {
             error(
@@ -138,9 +140,20 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
             )
         })?;
         let model = target_config.model.as_str();
+        let cache_key = prompt_config
+            .cache_optimization_enabled
+            .then(|| build_prompt_cache_key(&profile.id, model, target, Some("ocr-batch")));
+        let cache_hints = if prompt_config.cache_optimization_enabled {
+            LlmCacheHints {
+                static_prefix_len: prompt.instructions.len(),
+                prompt_cache_key: cache_key.as_deref(),
+            }
+        } else {
+            LlmCacheHints::default()
+        };
         let raw = self
             .llm
-            .generate_for_capability(
+            .generate_for_capability_with_cache(
                 profile.as_ref(),
                 &api_key,
                 CAPABILITY_TEXT_TRANSLATION,
@@ -152,6 +165,7 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
                     thinking_enabled: target_config.thinking_enabled,
                     reasoning_control: target_config.reasoning_control.clone(),
                 },
+                cache_hints,
                 None,
             )
             .await?;
@@ -436,7 +450,7 @@ mod tests {
             messages[0]["content"]
                 .as_str()
                 .unwrap()
-                .contains("(2 items)")
+                .contains("exact same order and length as the input array")
         );
     }
 }

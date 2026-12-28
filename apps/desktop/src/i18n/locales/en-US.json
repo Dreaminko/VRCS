@@ -1812,6 +1812,7 @@
         "previewPrompt": "Local preview",
         "promptPreviewTitle": "System instructions for the next LLM request",
         "contextPreview": "{{count}} recent source messages, {{chars}} characters",
+        "cacheOptimization": "Prompt cache optimization",
         "contextEnabled": "Include recent source text",
         "contextSourcesTitle": "Source types",
         "contextSources": {
