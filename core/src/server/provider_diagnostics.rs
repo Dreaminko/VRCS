@@ -121,10 +121,7 @@ pub(super) async fn credential_test(
         CAPABILITY_IMAGE_UNDERSTANDING => {
             async {
                 let key = profile_api_key(profile.as_ref()).await?;
-                let client = crate::llm::LlmClient::with_local_llama(
-                    state.integrations.http.clone(),
-                    std::sync::Arc::clone(&state.content.local_llama_runtime),
-                );
+                let client = state.content.llm.clone();
                 client
                     .generate_with_image(
                         profile.as_ref(),
@@ -234,25 +231,24 @@ async fn test_text_generation(
         )));
     }
     let api_key = profile_api_key(profile).await?;
-    crate::llm::LlmClient::with_local_llama(
-        state.integrations.http.clone(),
-        std::sync::Arc::clone(&state.content.local_llama_runtime),
-    )
-    .generate(
-        profile,
-        &api_key,
-        crate::llm::LlmRequest {
-            model,
-            instructions: "Reply with OK only.",
-            input: "Connection test",
-            max_output_tokens: None,
-            thinking_enabled: false,
-            reasoning_control: None,
-        },
-        None,
-    )
-    .await
-    .map_err(|error| api_error(StatusCode::SERVICE_UNAVAILABLE, error.code, error.detail))?;
+    state
+        .content
+        .llm
+        .generate(
+            profile,
+            &api_key,
+            crate::llm::LlmRequest {
+                model,
+                instructions: "Reply with OK only.",
+                input: "Connection test",
+                max_output_tokens: None,
+                thinking_enabled: false,
+                reasoning_control: None,
+            },
+            None,
+        )
+        .await
+        .map_err(|error| api_error(StatusCode::SERVICE_UNAVAILABLE, error.code, error.detail))?;
     Ok(())
 }
 
@@ -333,10 +329,7 @@ async fn compatible_diagnostic(
             return Ok(diagnostic_value(false, started, checks));
         }
     };
-    let client = crate::llm::LlmClient::with_local_llama(
-        state.integrations.http.clone(),
-        std::sync::Arc::clone(&state.content.local_llama_runtime),
-    );
+    let client = state.content.llm.clone();
     let catalog = match client.list_model_catalog(profile, &api_key).await {
         Ok(catalog) => {
             checks.push(passed("endpoint"));
@@ -443,12 +436,11 @@ async fn discover_model(
             .ok_or_else(|| test_model_unavailable(capability));
     }
     let api_key = profile_api_key(profile).await?;
-    let catalog = match crate::llm::LlmClient::with_local_llama(
-        state.integrations.http.clone(),
-        std::sync::Arc::clone(&state.content.local_llama_runtime),
-    )
-    .list_model_catalog(profile, &api_key)
-    .await
+    let catalog = match state
+        .content
+        .llm
+        .list_model_catalog(profile, &api_key)
+        .await
     {
         Ok(mut catalog) => {
             catalog.models = providers::compatible_service_models(service, catalog.models);

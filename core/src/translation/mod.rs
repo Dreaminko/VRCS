@@ -122,6 +122,7 @@ pub struct TranslationService {
 }
 
 impl TranslationService {
+    #[cfg(test)]
     pub(crate) fn with_local_llama(
         mut self,
         local_llama: Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
@@ -132,39 +133,47 @@ impl TranslationService {
 
     #[cfg(test)]
     pub fn new() -> Result<Self, String> {
-        Self::build(None, None)
+        Self::build(None, None, LlmClient::new(crate::http_client()))
     }
 
     #[cfg(test)]
     pub fn with_glossary(glossary: Arc<crate::glossary::GlossaryStore>) -> Result<Self, String> {
-        Self::build(Some(glossary), None)
+        Self::build(Some(glossary), None, LlmClient::new(crate::http_client()))
     }
 
     pub(crate) fn with_local_translation(
         glossary: Arc<crate::glossary::GlossaryStore>,
         runtime: Arc<PlamoRuntime>,
         models: Arc<LocalTranslationModels>,
+        llm: LlmClient,
     ) -> Result<Self, String> {
         Self::build(
             Some(glossary),
             Some(Arc::new(LocalTranslation { runtime, models })),
+            llm,
         )
     }
 
     fn build(
         glossary: Option<Arc<crate::glossary::GlossaryStore>>,
         local: Option<Arc<LocalTranslation>>,
+        llm: LlmClient,
     ) -> Result<Self, String> {
         let http = crate::http_client_builder()
             .timeout(Duration::from_secs(8))
             .build()
             .map_err(|error| format!("Failed to create translation HTTP client: {error}"))?;
         Ok(Self {
-            llm: LlmClient::new(crate::http_client()),
+            llm,
             http,
             glossary,
             local,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn llm_client(&self) -> &LlmClient {
+        &self.llm
     }
 
     pub(super) fn glossary_rules(

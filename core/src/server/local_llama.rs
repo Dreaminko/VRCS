@@ -8,8 +8,8 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::llm::LlmRequest;
 use crate::llm::local_models::{CustomLocalModels, ImportLocalModelInput, UpdateLocalModelInput};
-use crate::llm::{LlmClient, LlmRequest};
 use crate::providers::{
     CAPABILITY_IMAGE_UNDERSTANDING, CAPABILITY_TEXT_GENERATION, CAPABILITY_TEXT_TRANSLATION,
     managed_llama_profile,
@@ -225,10 +225,7 @@ pub(super) async fn test_model(
             .map(|result| result.text)
             .map_err(|error| api_error(StatusCode::SERVICE_UNAVAILABLE, error.code, error.detail))?
     } else {
-        let client = LlmClient::with_local_llama(
-            state.integrations.http.clone(),
-            Arc::clone(&state.content.local_llama_runtime),
-        );
+        let client = state.content.llm.clone();
         if !has_generation && has_image {
             client
                 .generate_with_image(

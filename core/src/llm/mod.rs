@@ -58,6 +58,7 @@ pub struct LlmClient {
 }
 
 impl LlmClient {
+    #[cfg(test)]
     pub fn new(http: reqwest::Client) -> Self {
         Self {
             http,

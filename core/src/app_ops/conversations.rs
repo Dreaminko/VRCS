@@ -11,8 +11,7 @@ pub(crate) fn title_service_context(state: &AppState) -> TitleServiceContext {
         db: Arc::clone(&state.content.db),
         conversation_catalog_tx: state.content.conversation_catalog_tx.clone(),
         conversation_title_slots: Arc::clone(&state.content.conversation_title_slots),
-        local_llama_runtime: Arc::clone(&state.content.local_llama_runtime),
-        http: state.integrations.http.clone(),
+        llm: state.content.llm.clone(),
     }
 }
 

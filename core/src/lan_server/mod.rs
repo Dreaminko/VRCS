@@ -337,6 +337,7 @@ pub(crate) struct LanServerDeps {
     pub(crate) local_translation_models: Arc<LocalTranslationModels>,
     pub(crate) plamo_runtime: Arc<PlamoRuntime>,
     pub(crate) local_llama_runtime: Arc<LocalLlamaRuntime>,
+    pub(crate) llm: LlmClient,
     pub(crate) domain_events: DomainEventHub,
 }
 
@@ -1367,10 +1368,7 @@ async fn llm_handler(
 
     let mut profile = managed_llama_profile();
     profile.enabled_capabilities = vec![req.capability.clone()];
-    let llm_client = LlmClient::with_local_llama(
-        crate::http_client(),
-        Arc::clone(&state.deps.local_llama_runtime),
-    );
+    let llm_client = state.deps.llm.clone();
     let guard = state.active_requests.enter();
 
     if req.stream {
@@ -1582,6 +1580,13 @@ mod tests {
             ..AppConfig::default()
         };
         let domain_events = DomainEventHub::new();
+        let local_llama_runtime = Arc::new(LocalLlamaRuntime::new(
+            dir.path().join("runtime"),
+            Arc::new(
+                crate::llm::local_models::CustomLocalModels::load(dir.path().join("llms.json"))
+                    .unwrap(),
+            ),
+        ));
         let deps = LanServerDeps {
             config_path: config_path.clone(),
             config: Arc::new(RwLock::new(app_cfg.clone())),
@@ -1595,13 +1600,11 @@ mod tests {
                 .unwrap(),
             ),
             plamo_runtime: Arc::new(PlamoRuntime::new(dir.path().join("runtime"))),
-            local_llama_runtime: Arc::new(LocalLlamaRuntime::new(
-                dir.path().join("runtime"),
-                Arc::new(
-                    crate::llm::local_models::CustomLocalModels::load(dir.path().join("llms.json"))
-                        .unwrap(),
-                ),
-            )),
+            llm: LlmClient::with_local_llama(
+                crate::http_client(),
+                Arc::clone(&local_llama_runtime),
+            ),
+            local_llama_runtime,
             domain_events,
         };
         let (_stop_tx, stop_rx) = watch::channel(false);
@@ -1726,6 +1729,13 @@ mod tests {
         let domain_events = DomainEventHub::new();
         let mut ui_rx = domain_events.subscribe_ui_status();
         let mut external_rx = domain_events.subscribe();
+        let local_llama_runtime = Arc::new(LocalLlamaRuntime::new(
+            dir.path().join("runtime"),
+            Arc::new(
+                crate::llm::local_models::CustomLocalModels::load(dir.path().join("llms.json"))
+                    .unwrap(),
+            ),
+        ));
         let deps = LanServerDeps {
             config_path,
             config: Arc::new(RwLock::new(app_cfg.clone())),
@@ -1739,13 +1749,11 @@ mod tests {
                 .unwrap(),
             ),
             plamo_runtime: Arc::new(PlamoRuntime::new(dir.path().join("runtime"))),
-            local_llama_runtime: Arc::new(LocalLlamaRuntime::new(
-                dir.path().join("runtime"),
-                Arc::new(
-                    crate::llm::local_models::CustomLocalModels::load(dir.path().join("llms.json"))
-                        .unwrap(),
-                ),
-            )),
+            llm: LlmClient::with_local_llama(
+                crate::http_client(),
+                Arc::clone(&local_llama_runtime),
+            ),
+            local_llama_runtime,
             domain_events,
         };
         let (_stop_tx, stop_rx) = watch::channel(false);
