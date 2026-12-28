@@ -45,6 +45,83 @@ fn read_core_readme() -> String {
         .unwrap_or_else(|error| panic!("Failed to read core README at {}: {error}", path.display()))
 }
 
+fn contributing_doc_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("docs")
+        .join("CONTRIBUTING.md")
+}
+
+fn read_contributing_doc() -> String {
+    let path = contributing_doc_path();
+    std::fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!(
+            "Failed to read contributor guide at {}: {error}",
+            path.display()
+        )
+    })
+}
+
+fn llama_runtime_manifest_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("assets")
+        .join("llama-runtime.json")
+}
+
+fn read_llama_runtime_version() -> String {
+    let path = llama_runtime_manifest_path();
+    let raw = std::fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!(
+            "Failed to read llama runtime manifest at {}: {error}",
+            path.display()
+        )
+    });
+    let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|error| {
+        panic!(
+            "Failed to parse llama runtime manifest at {}: {error}",
+            path.display()
+        )
+    });
+    parsed
+        .get("version")
+        .and_then(serde_json::Value::as_str)
+        .filter(|version| !version.is_empty())
+        .unwrap_or_else(|| {
+            panic!(
+                "llama runtime manifest at {} must define a non-empty string `version`",
+                path.display()
+            )
+        })
+        .to_owned()
+}
+
+fn stale_llama_runtime_pins(doc: &str, expected_version: &str) -> Vec<String> {
+    let pin_re = regex::Regex::new(r"\bb\d{4,}\b").expect("valid llama.cpp pin regex");
+    assert!(
+        pin_re.is_match(expected_version),
+        "expected llama-runtime.json version `{expected_version}` to match `b<digits>`"
+    );
+
+    let mut stale = Vec::new();
+    for (index, line) in doc.lines().enumerate() {
+        let lower = line.to_ascii_lowercase();
+        let is_runtime_line = lower.contains("llama.cpp")
+            || lower.contains("llama-server")
+            || lower.contains("qwen")
+            || lower.contains("plamo")
+            || line.contains("运行组件");
+        if !is_runtime_line {
+            continue;
+        }
+        for matched in pin_re.find_iter(line) {
+            if matched.as_str() != expected_version {
+                stale.push(format!("line {}: `{}`", index + 1, matched.as_str()));
+            }
+        }
+    }
+    stale
+}
+
 #[test]
 fn configuration_doc_matches_current_schema_version() {
     let doc = read_configuration_doc();
@@ -236,6 +313,38 @@ fn core_readme_matches_current_schema_version() {
     assert!(
         readme.contains(&expected_marker),
         "core/README.md is out of date with core/src/config/schema.rs: expected to find `{expected_marker}` for SCHEMA_VERSION = {SCHEMA_VERSION}. Update core/README.md when bumping SCHEMA_VERSION."
+    );
+}
+
+#[test]
+fn contributing_doc_matches_current_llama_runtime_version() {
+    let doc = read_contributing_doc();
+    let expected_version = read_llama_runtime_version();
+    assert!(
+        doc.contains(&expected_version),
+        "docs/CONTRIBUTING.md is out of date with core/assets/llama-runtime.json: expected to find `{expected_version}`. Update docs/CONTRIBUTING.md when bumping llama-runtime.json."
+    );
+    let stale = stale_llama_runtime_pins(&doc, &expected_version);
+    assert!(
+        stale.is_empty(),
+        "docs/CONTRIBUTING.md contains stale llama.cpp runtime version pin(s) (expected `{expected_version}`): {}",
+        stale.join(", ")
+    );
+}
+
+#[test]
+fn core_readme_matches_current_llama_runtime_version() {
+    let readme = read_core_readme();
+    let expected_version = read_llama_runtime_version();
+    assert!(
+        readme.contains(&expected_version),
+        "core/README.md is out of date with core/assets/llama-runtime.json: expected to find `{expected_version}`. Update core/README.md when bumping llama-runtime.json."
+    );
+    let stale = stale_llama_runtime_pins(&readme, &expected_version);
+    assert!(
+        stale.is_empty(),
+        "core/README.md contains stale llama.cpp runtime version pin(s) (expected `{expected_version}`): {}",
+        stale.join(", ")
     );
 }
 

@@ -2,7 +2,9 @@
 
 `catalog.json` contains only supported provider IDs and model capability fields
 from [models.dev](https://models.dev/). `provenance.json` records the download time,
-ETag, and SHA-256 of the upstream response. Keep `LICENSE` with these files.
+ETag, and SHA-256 of the upstream response, along with `license_commit`,
+`license_url`, and `license_sha256` for the bundled `LICENSE` file. Keep `LICENSE`
+with these files.
 
 To update the bundle, run `./scripts/update-models-dev.ps1` from the repository
 root in PowerShell. Review the data changes before release. Builds use the saved

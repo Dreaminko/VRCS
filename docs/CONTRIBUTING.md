@@ -163,7 +163,7 @@ Packaging notes:
 | Capabilities API | Authenticated `GET /api/capabilities` and Tauri `platform_capabilities` report `supported`, `available`, and `reason_code`; presence of runtime/model files alone is not treated as feature availability. |
 | PipeWire audio | Native PipeWire microphone, sink-monitor, and VRChat process capture use stable device keys. Missing/imported devices require reselection (never silently fall back). Running default-device capture recovers across device loss, stream disconnect, or PipeWire restarts while keeping its PCM channel (waits stay cancellable; explicit device loss and permanent errors still fail). Virtual microphones are selectable; visual-question audio taps are isolated from transcription PCM queue backpressure. |
 | Credentials | Secret Service stores profile-isolated credentials with environment-variable precedence and no plaintext fallback. Async callers offload keyring I/O; matching entries are unlocked and snapshotted before mutation, with explicit error reporting if rollback cannot be confirmed. |
-| Local Qwen & PLaMo | Managed Qwen CPU/Vulkan uses pinned `llama.cpp` `b12774` assets with size/SHA-256 verification, ELF architecture checks, bounded extraction, staged activation, and child-process cleanup. Switching from CPU to Vulkan downloads the Vulkan runtime (including CPU backends) without re-downloading ASR models. Local PLaMo on Linux `x86_64` defaults to CPU and supports Vulkan GPU acceleration via a separate authenticated loopback process sharing the verified runtime, with independent model and license consent. |
+| Local Qwen & PLaMo | Managed Qwen CPU/Vulkan uses pinned `llama.cpp` `b13368` assets with size/SHA-256 verification, ELF architecture checks, bounded extraction, staged activation, and child-process cleanup. Switching from CPU to Vulkan downloads the Vulkan runtime (including CPU backends) without re-downloading ASR models. Local PLaMo on Linux `x86_64` defaults to CPU and supports Vulkan GPU acceleration via a separate authenticated loopback process sharing the verified runtime, with independent model and license consent. |
 | VR & desktop vision | Linux `x86_64` VR subtitles, wrist overlays, dashboard, and controller input (OpenXR/OpenVR) are enabled by default using the native GPU UI renderer (`vr_overlay::gpu_ui`). VR scene capture (`vr.scene_capture`, used by VR OCR and VR VQA) remains disabled (`vr.scene_capture_unavailable`) pending upstream OpenXR/Monado APIs. Desktop OCR and VQA via `org.freedesktop.portal.Screenshot` remain available, and OSC sending is independent. |
 | Shortcuts, storage & UI | X11 global shortcuts use native XCB key grabs; Wayland uses opt-in GlobalShortcuts Portal bindings (config changes or closing the Portal session invalidate authorization and require rebinding). Data stays in Tauri's private local data directory (`.vrcs`) with owner-only permissions on configs, backups, and databases; logs go to `$XDG_STATE_HOME/vrcs/logs` (default `$HOME/.local/state/vrcs/logs`). Wayland compact subtitles do not guarantee global stacking; tray failure falls back to close-to-exit. |
 | Network capture & logs | Standalone VRChat log watcher locates the Wine/Proton prefix and shares its snapshot with world markers and network capture without triggering polkit. Candidate network packets require fresh inode/endpoint/target-fd confirmation (stale packets are discarded on inventory change; ambiguous IPv6 sockets are rejected conservatively; `/proc` reads are not atomic with packet arrival). Confirmed game exit returns capture to waiting; startup/auth failures hand off child reaping. |
@@ -282,6 +282,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
+When changing Rust dependencies (`Cargo.toml` / `Cargo.lock`) or `deny.toml`, also run `cargo deny check advisories` locally to match the `cargo-deny` CI job.
+
 ### CI and release scripts
 
 To validate CI/build scripts without compiling Rust or downloading runtimes:
@@ -375,6 +377,7 @@ At runtime, `/health` exposes `player_audio` counters (`authenticated packets`, 
 - **`ci-scripts`**: Always runs CI/release script tests and verifies manifest version consistency.
 - **`frontend`**: Runs `npm run check:i18n`, `npm run check:boundaries`, `node --test scripts/check-frontend-boundaries.test.mjs`, `npm run check:styles`, `node --test scripts/test-check-styles.mjs`, desktop tests, `scripts/dev-vr.test.mjs`, and `npm run build:frontend`.
 - **`rustfmt`**: Checks Rust formatting on Linux.
+- **`cargo-deny`**: Runs `EmbarkStudios/cargo-deny-action@v2` (`check advisories`) against `deny.toml` to enforce dependency advisory policies.
 - **`rust`**: Runs `test-check-rust.ps1`, Clippy, and tests on Windows for both CPU and Vulkan builds.
 - **`linux (x86_64)`**: Runs on `ubuntu-24.04` (`glibc 2.39`), checking CPU/Vulkan Clippy, workspace and Vulkan runtime tests, and preview package verification.
 - **`macos (aarch64)`**: Runs on `macos-15`, checking Clippy, workspace tests, and ad-hoc preview DMG build + `--release-self-test`.
