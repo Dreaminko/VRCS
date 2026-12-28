@@ -10,7 +10,6 @@ use crate::conversation_catalog::{CatalogBroadcast, publish_conversation_delta};
 use crate::db::conversations::{SummaryJob, TitleJob, canonical_conversation_icon};
 use crate::db::{Database, db_call};
 use crate::error::AppResult;
-use crate::llm::local_runtime::LocalLlamaRuntime;
 use crate::llm::{LlmClient, LlmRequest};
 use crate::providers::{CAPABILITY_TEXT_GENERATION, resolve_profile_capability};
 
@@ -20,8 +19,7 @@ pub(crate) struct TitleServiceContext {
     pub(crate) db: Arc<Mutex<Database>>,
     pub(crate) conversation_catalog_tx: broadcast::Sender<CatalogBroadcast>,
     pub(crate) conversation_title_slots: Arc<Semaphore>,
-    pub(crate) local_llama_runtime: Arc<LocalLlamaRuntime>,
-    pub(crate) http: reqwest::Client,
+    pub(crate) llm: LlmClient,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,18 +161,7 @@ async fn run(ctx: &TitleServiceContext, job: TitleJob, automatic: bool) -> AppRe
         )
         .await
         {
-            Ok(key) => {
-                generate(
-                    &LlmClient::with_local_llama(
-                        ctx.http.clone(),
-                        Arc::clone(&ctx.local_llama_runtime),
-                    ),
-                    &config,
-                    &key,
-                    &input,
-                )
-                .await
-            }
+            Ok(key) => generate(&ctx.llm, &config, &key, &input).await,
             Err(code) => Err(code),
         }
     };
@@ -295,18 +282,7 @@ async fn run_summary(ctx: &TitleServiceContext, job: SummaryJob, automatic: bool
         )
         .await
         {
-            Ok(key) => {
-                generate_summary(
-                    &LlmClient::with_local_llama(
-                        ctx.http.clone(),
-                        Arc::clone(&ctx.local_llama_runtime),
-                    ),
-                    &config,
-                    &key,
-                    &input,
-                )
-                .await
-            }
+            Ok(key) => generate_summary(&ctx.llm, &config, &key, &input).await,
             Err(code) => Err(code),
         }
     };

@@ -270,6 +270,7 @@ pub(crate) struct ContentServices {
     pub(crate) plamo_runtime: Arc<crate::translation::PlamoRuntime>,
     pub(crate) local_llama_models: Arc<crate::llm::local_models::CustomLocalModels>,
     pub(crate) local_llama_runtime: Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
+    pub(crate) llm: crate::llm::LlmClient,
     pub(crate) text_ai: crate::llm::TextAiService,
     pub(crate) room_context: crate::room_context::RoomContextReader,
     pub(crate) chatbox_preferences: RwLock<crate::chatbox::ChatboxPreferences>,
@@ -289,6 +290,7 @@ pub(crate) struct ContentServicesInput {
     pub(crate) plamo_runtime: Arc<crate::translation::PlamoRuntime>,
     pub(crate) local_llama_models: Arc<crate::llm::local_models::CustomLocalModels>,
     pub(crate) local_llama_runtime: Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
+    pub(crate) llm: crate::llm::LlmClient,
     pub(crate) room_context: crate::room_context::RoomContextReader,
 }
 
@@ -315,10 +317,8 @@ impl ContentServices {
             local_translation_models: input.local_translation_models,
             plamo_runtime: input.plamo_runtime,
             local_llama_models: input.local_llama_models,
-            text_ai: crate::llm::TextAiService::with_local_llama(
-                crate::http_client(),
-                Arc::clone(&input.local_llama_runtime),
-            ),
+            text_ai: crate::llm::TextAiService::with_llm_client(input.llm.clone()),
+            llm: input.llm,
             local_llama_runtime: input.local_llama_runtime,
             room_context: input.room_context,
             chatbox_preferences: RwLock::new(crate::chatbox::ChatboxPreferences::default()),
@@ -509,6 +509,7 @@ impl AppState {
             local_translation_models: Arc::clone(&self.content.local_translation_models),
             plamo_runtime: Arc::clone(&self.content.plamo_runtime),
             local_llama_runtime: Arc::clone(&self.content.local_llama_runtime),
+            llm: self.content.llm.clone(),
             domain_events: self.integrations.domain_events.clone(),
         }
     }

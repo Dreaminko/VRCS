@@ -409,7 +409,7 @@ async fn fetch_service_models(
     }
     if service.id == providers::SERVICE_OPENROUTER_TRANSCRIPTION {
         let catalog = crate::llm::openrouter::fetch_transcription_catalog(
-            &state.integrations.http,
+            &crate::http_client(),
             profile,
             api_key,
         )
@@ -418,13 +418,12 @@ async fn fetch_service_models(
         return Ok(Json(json!(catalog)));
     }
     if service.supports_model_listing {
-        let mut catalog = crate::llm::LlmClient::with_local_llama(
-            state.integrations.http.clone(),
-            std::sync::Arc::clone(&state.content.local_llama_runtime),
-        )
-        .list_model_catalog(profile, api_key)
-        .await
-        .map_err(|error| api_error(StatusCode::BAD_GATEWAY, error.code, error.detail))?;
+        let mut catalog = state
+            .content
+            .llm
+            .list_model_catalog(profile, api_key)
+            .await
+            .map_err(|error| api_error(StatusCode::BAD_GATEWAY, error.code, error.detail))?;
         catalog.models = providers::compatible_service_models(service, catalog.models);
         catalog
             .model_details
@@ -457,4 +456,147 @@ async fn fetch_service_models(
         "llm.invalid_response",
         format!("Service {} did not return compatible models", service.id),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use axum::routing::get;
+    use axum::{Json, Router};
+    use serde_json::{Value, json};
+    use tokio::net::TcpListener;
+
+    use crate::config::{ApiAuthMode, ApiProfile};
+    use crate::providers;
+    use crate::runtime::{ServiceContext, SettingsContext};
+
+    use super::fetch_service_models;
+
+    #[tokio::test]
+    async fn openrouter_catalog_populated_by_service_is_reused_by_handlers_on_same_app_state() {
+        let models_hits = Arc::new(AtomicUsize::new(0));
+        let hits = Arc::clone(&models_hits);
+
+        let app = Router::new().route(
+            "/v1/models",
+            get(move || {
+                let hits = Arc::clone(&hits);
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({
+                        "data": [
+                            {
+                                "id": "openai/gpt-4o-mini",
+                                "architecture": {
+                                    "input_modalities": ["text"],
+                                    "output_modalities": ["text"]
+                                },
+                                "supported_parameters": ["reasoning"]
+                            }
+                        ]
+                    }))
+                }
+            }),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut handle = crate::start(crate::CoreOptions {
+            config_path: directory.path().join("config.json"),
+            host: Some("127.0.0.1".into()),
+            port: Some(0),
+            session_token: Some("shared-llm-cache-test".into()),
+            vad_model_path: Some(directory.path().join("missing.onnx")),
+            asr_model_dir: None,
+        })
+        .await
+        .unwrap();
+
+        let profile = ApiProfile {
+            id: "openrouter-shared-cache-test".into(),
+            name: "OpenRouter Mock".into(),
+            provider: providers::OPENAI_COMPATIBLE_PROVIDER.into(),
+            base_url: Some(format!("http://{addr}/v1")),
+            auth_mode: ApiAuthMode::None,
+            is_local: true,
+            enabled_capabilities: vec![providers::CAPABILITY_TEXT_GENERATION.into()],
+            ..ApiProfile::default()
+        };
+
+        // Cold fetch through TranslationService populates the shared openrouter::CatalogCache.
+        let initial = handle
+            .state
+            .content
+            .translation_service
+            .llm_client()
+            .openrouter_models(&profile, "test-key")
+            .await
+            .unwrap();
+        assert_eq!(initial.models, ["openai/gpt-4o-mini"]);
+        assert_eq!(models_hits.load(Ordering::SeqCst), 1);
+
+        // All other long-lived services and handler contexts on the same AppState observe the warm cache.
+        let settings_ctx = SettingsContext::from_app(&handle.state);
+        let service_ctx = ServiceContext::from_app(&handle.state);
+        let title_ctx = crate::app_ops::conversations::title_service_context(&service_ctx);
+        let lan_deps = handle.state.lan_server_deps();
+        let ocr_service = handle.vr_ocr_service();
+        let vision_service = handle.vision_service();
+
+        for (label, client) in [
+            (
+                "LearningService",
+                handle.state.content.learning_service.llm(),
+            ),
+            ("TextAiService", handle.state.content.text_ai.llm()),
+            ("VrOcrService", ocr_service.llm()),
+            ("VisionService", vision_service.llm()),
+            ("SettingsContext (catalog)", &settings_ctx.content.llm),
+            ("ServiceContext (diagnostics)", &service_ctx.content.llm),
+            ("TitleServiceContext", &title_ctx.llm),
+            ("LanServerDeps", &lan_deps.llm),
+        ] {
+            let cached = client
+                .openrouter_models(&profile, "test-key")
+                .await
+                .unwrap();
+            assert_eq!(
+                cached.models,
+                ["openai/gpt-4o-mini"],
+                "{label} catalog mismatch"
+            );
+            assert_eq!(
+                models_hits.load(Ordering::SeqCst),
+                1,
+                "{label} should reuse the warm openrouter::CatalogCache without refetching"
+            );
+        }
+
+        // Also verify fetch_service_models executes end-to-end through SettingsContext::content::llm.
+        let resolved =
+            providers::resolve_profile_capability(&profile, providers::CAPABILITY_TEXT_GENERATION)
+                .unwrap();
+        let Json(catalog): Json<Value> =
+            fetch_service_models(&settings_ctx, &profile, resolved.service, "")
+                .await
+                .unwrap();
+        let models = catalog["models"].as_array().unwrap();
+        assert!(
+            models
+                .iter()
+                .any(|model| model.as_str() == Some("openai/gpt-4o-mini")),
+            "expected mock model in catalog response: {catalog}"
+        );
+
+        handle.stop();
+        let _ = handle.wait().await;
+        server_task.abort();
+    }
 }

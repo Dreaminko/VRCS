@@ -84,16 +84,31 @@ pub struct VrOcrService {
 }
 
 impl VrOcrService {
+    #[cfg(test)]
     pub(crate) fn new(
         config: Arc<RwLock<crate::config::AppConfig>>,
         translation: Arc<crate::translation::TranslationService>,
         local: Arc<LocalOcrRuntime>,
     ) -> Self {
+        Self::with_llm_client(
+            config,
+            translation,
+            local,
+            crate::llm::LlmClient::new(crate::http_client()),
+        )
+    }
+
+    pub(crate) fn with_llm_client(
+        config: Arc<RwLock<crate::config::AppConfig>>,
+        translation: Arc<crate::translation::TranslationService>,
+        local: Arc<LocalOcrRuntime>,
+        llm: crate::llm::LlmClient,
+    ) -> Self {
         Self {
             config,
             translation,
             local,
-            llm: crate::llm::LlmClient::new(crate::http_client()),
+            llm,
             cache: Default::default(),
             config_changed: None,
         }
@@ -101,6 +116,11 @@ impl VrOcrService {
 
     pub async fn has_local_detector(&self) -> bool {
         self.local.has_detector_model().await
+    }
+
+    #[cfg(test)]
+    pub(crate) fn llm(&self) -> &crate::llm::LlmClient {
+        &self.llm
     }
 
     pub async fn detect_vr_polygons(
@@ -128,14 +148,6 @@ impl VrOcrService {
         )
         .await
         .map_err(|_| "OCR task timed out".to_string())?
-    }
-
-    pub(crate) fn with_local_llama(
-        mut self,
-        local_llama: Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
-    ) -> Self {
-        self.llm = crate::llm::LlmClient::with_local_llama(crate::http_client(), local_llama);
-        self
     }
 
     pub(crate) fn with_config_changed(

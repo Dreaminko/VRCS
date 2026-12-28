@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use crate::asr::{ModelManager, QwenRuntime};
 use crate::config::{ApiProfile, AppConfig, VisionConfig, apply_feature_gates};
-use crate::llm::local_runtime::LocalLlamaRuntime;
 use crate::llm::{LlmClient, LlmProgress, LlmRequest};
 use crate::providers::{self, CAPABILITY_IMAGE_UNDERSTANDING};
 
@@ -30,7 +29,6 @@ pub(crate) struct VisionDeps {
     pub(crate) question_microphone: Arc<AtomicBool>,
     pub(crate) qwen_runtime: Arc<QwenRuntime>,
     pub(crate) model_manager: Arc<ModelManager>,
-    pub(crate) local_llama_runtime: Arc<LocalLlamaRuntime>,
     pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
 }
 
@@ -65,13 +63,17 @@ pub struct VisionAnswer {
 }
 
 impl VisionService {
-    pub(crate) fn new(deps: VisionDeps) -> Self {
-        let local_llama = Arc::clone(&deps.local_llama_runtime);
+    pub(crate) fn new(deps: VisionDeps, llm: LlmClient) -> Self {
         Self {
             deps,
-            llm: LlmClient::with_local_llama(crate::http_client(), local_llama),
+            llm,
             runtime: tokio::runtime::Handle::try_current().ok(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn llm(&self) -> &LlmClient {
+        &self.llm
     }
 
     fn snapshot(&self) -> AppConfig {
