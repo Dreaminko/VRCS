@@ -97,7 +97,7 @@ pub(super) async fn call(
                         microphone_device,
                     } = start_capture(&cap_ctx, CaptureStartInput::default())
                         .await
-                        .map_err(|error| McpToolError::new(error.code, error.detail))?;
+                        .map_err(McpToolError::from_op)?;
                     Ok(json!({
                         "running": true,
                         "device": device,
