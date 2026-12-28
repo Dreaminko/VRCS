@@ -84,10 +84,8 @@ impl RuntimeAssembly {
                 .with_download_sources(Arc::clone(&config_runtime.download_sources)),
         );
 
-        let (subtitles_tx, _) = broadcast::channel(50);
         let (live_tx, _) = broadcast::channel(100);
         let (conversation_catalog_tx, _) = broadcast::channel(50);
-        let (translation_tx, _) = broadcast::channel(100);
         let domain_events = domain_events::DomainEventHub::new();
         let exact_subtitle_bytes_cache = database.exact_subtitle_bytes_cache();
         let db = Arc::new(Mutex::new(database));
@@ -116,8 +114,6 @@ impl RuntimeAssembly {
             domain_events.clone(),
         );
         let subtitle_output = subtitle_output::SubtitleLifecyclePublisher::with_domain_events(
-            subtitles_tx,
-            translation_tx,
             osc.clone(),
             domain_events.clone(),
         );

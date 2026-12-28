@@ -1222,7 +1222,7 @@ pub(crate) fn spawn_automation_engine(
     let mut mute_rx = state.integrations.vrchat_mute_sync.subscribe();
     let mut capture_rx = state.capture.subscribe_capture_requested();
     let mut overlay_rx = state.integrations.vr_overlay_config_tx.subscribe();
-    let mut domain_rx = state.integrations.domain_events.subscribe_ui();
+    let mut lifecycle_rx = state.content.subtitle_output.subscribe();
 
     tokio::spawn(async move {
         let initial_room = room_rx.borrow_and_update().clone();
@@ -1355,10 +1355,16 @@ pub(crate) fn spawn_automation_engine(
                         evaluate_condition_triggers(&capture, true).await;
                     }
                 }
-                event = domain_rx.recv() => {
+                event = lifecycle_rx.recv() => {
                     match event {
-                        Ok(ev) if ev.event_type == "asr.final" => {
-                            if let Some(lang) = ev.payload.get("language").and_then(|v| v.as_str()) {
+                        Ok(ev) => {
+                            if let crate::domain_events::SubtitleLifecycleEvent::Final {
+                                subtitle,
+                                from_asr: true,
+                                ..
+                            } = ev.as_ref()
+                                && let Some(lang) = subtitle.language.as_deref()
+                            {
                                 let trimmed = lang.trim();
                                 if !trimmed.is_empty() {
                                     *capture
@@ -1372,7 +1378,7 @@ pub(crate) fn spawn_automation_engine(
                             }
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                        _ => {}
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     }
                 }
                 _ = tick.tick() => {

@@ -60,7 +60,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use tokio::sync::{broadcast, watch};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::runtime::AppState;
@@ -79,7 +79,7 @@ pub use crate::models::{
     LiveTranslation, LiveTranslationPreview, SpeakerIdentity, Subtitle, SubtitleTranslation,
     TranslationSourceGroup,
 };
-pub use crate::subtitle_output::PresentationEvent;
+pub use crate::subtitle_output::{PresentationEvent, PresentationEventReceiver};
 pub use crate::translation::same_translation_language;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -177,7 +177,7 @@ impl CoreHandle {
             .and_then(|address| address.parse().ok())
     }
 
-    pub fn subscribe_presentation_events(&self) -> broadcast::Receiver<PresentationEvent> {
+    pub fn subscribe_presentation_events(&self) -> PresentationEventReceiver {
         self.state
             .content
             .subtitle_output

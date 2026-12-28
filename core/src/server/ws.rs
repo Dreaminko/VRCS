@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
-use crate::domain_events::DomainEvent;
+use crate::domain_events::{SubtitleLifecycleEvent, UiStatusEvent};
 use crate::models::LiveTranscription;
 
 use super::{ALLOWED_ORIGINS, RealtimeContext, api_error, token_eq};
@@ -107,11 +107,10 @@ fn enqueue_text(
 }
 
 pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
-    let mut receiver = state.content.subtitle_output.subscribe_subtitles();
-    let mut recognition_receiver = state.integrations.domain_events.subscribe_ui();
+    let mut lifecycle_receiver = state.content.subtitle_output.subscribe();
+    let mut ui_status_receiver = state.integrations.domain_events.subscribe_ui_status();
     let mut live_receiver = state.capture.live_tx.subscribe();
     let mut catalog_receiver = state.content.conversation_catalog_tx.subscribe();
-    let mut translation_receiver = state.content.subtitle_output.subscribe_translations();
     let mut mute_receiver = state.integrations.vrchat_mute_sync.subscribe();
     let mut config_receiver = state.config.config_changed.subscribe();
     let mut shutdown = state.integrations.shutdown.clone();
@@ -175,25 +174,20 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
                     _ => {}
                 }
             }
-            subtitle = receiver.recv() => {
-                match subtitle {
-                    Ok(subtitle) => {
-                        if matches!(subtitle.source.as_str(), "speaker" | "microphone") {
-                            continue;
-                        }
-                        let mut subtitle_json = json!(subtitle);
-                        if subtitle.source != "world" {
-                            crate::attach_detected_language_json(&mut subtitle_json, &subtitle.text);
-                        }
-                        let payload = json!({ "type": "subtitle", "subtitle": subtitle_json }).to_string();
+            event = lifecycle_receiver.recv() => {
+                match event {
+                    Ok(event) => {
+                        let payload = lifecycle_payload(&event).to_string();
                         if !enqueue_text(&outbound_tx, payload, false) {
                             kicked_slow_client = true;
                             break;
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(dropped)) => {
-                        tracing::warn!(dropped, "subtitle broadcast lagged; requesting client resync");
-                        if !enqueue_text(&outbound_tx, r#"{"type":"resync_required"}"#, false) {
+                        tracing::warn!(dropped, "subtitle lifecycle stream lagged; resetting and requesting client resync");
+                        if !enqueue_text(&outbound_tx, r#"{"type":"recognition_reset"}"#, false)
+                            || !enqueue_text(&outbound_tx, r#"{"type":"resync_required"}"#, false)
+                        {
                             kicked_slow_client = true;
                             break;
                         }
@@ -201,20 +195,18 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
-            event = recognition_receiver.recv() => {
+            event = ui_status_receiver.recv() => {
                 match event {
                     Ok(event) => {
-                        let Some(payload) = recognition_payload(event) else {
-                            continue;
-                        };
-                        if !enqueue_text(&outbound_tx, payload.to_string(), false) {
+                        let payload = ui_status_payload(&event).to_string();
+                        if !enqueue_text(&outbound_tx, payload, false) {
                             kicked_slow_client = true;
                             break;
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(dropped)) => {
-                        tracing::warn!(dropped, "recognition event stream lagged; resetting client state");
-                        if !enqueue_text(&outbound_tx, r#"{"type":"recognition_reset"}"#, false) {
+                        tracing::warn!(dropped, "ui status stream lagged; requesting client resync");
+                        if !enqueue_text(&outbound_tx, r#"{"type":"resync_required"}"#, false) {
                             kicked_slow_client = true;
                             break;
                         }
@@ -252,25 +244,6 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
                     }
                     Err(broadcast::error::RecvError::Lagged(dropped)) => {
                         tracing::warn!(dropped, "conversation catalog stream lagged; requesting client resync");
-                        if !enqueue_text(&outbound_tx, r#"{"type":"resync_required"}"#, false) {
-                            kicked_slow_client = true;
-                            break;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
-            }
-            event = translation_receiver.recv() => {
-                match event {
-                    Ok(event) => {
-                        let payload = serde_json::to_string(&event).expect("translation event serialization");
-                        if !enqueue_text(&outbound_tx, payload, false) {
-                            kicked_slow_client = true;
-                            break;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(dropped)) => {
-                        tracing::warn!(dropped, "translation stream lagged; requesting client resync");
                         if !enqueue_text(&outbound_tx, r#"{"type":"resync_required"}"#, false) {
                             kicked_slow_client = true;
                             break;
@@ -322,132 +295,219 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
     }
 }
 
-fn recognition_payload(event: DomainEvent) -> Option<Value> {
-    match event.event_type.as_str() {
-        "asr.speaker_updated" => {
-            Some(json!({ "type": "speaker_updated", "speaker": event.payload["speaker"] }))
+fn lifecycle_payload(event: &SubtitleLifecycleEvent) -> Value {
+    match event {
+        SubtitleLifecycleEvent::SpeakerUpdated { speaker } => {
+            json!({ "type": "speaker_updated", "speaker": speaker })
         }
-        "translation.live_updated" => {
-            let mut payload = event.payload;
+        SubtitleLifecycleEvent::LiveTranslationUpdated { source, snapshot } => {
+            let mut payload = json!(snapshot);
             payload["type"] = json!("live_translation_updated");
-            payload["source"] = json!(event.source);
+            payload["source"] = json!(source);
             let sample = [
-                payload
-                    .pointer("/conversation_preview/text")
-                    .and_then(Value::as_str),
-                payload.get("text").and_then(Value::as_str),
-                payload.get("completed_original").and_then(Value::as_str),
+                snapshot
+                    .conversation_preview
+                    .as_ref()
+                    .map(|preview| preview.text.as_str()),
+                Some(snapshot.text.as_str()),
+                snapshot.completed_original.as_deref(),
             ]
             .into_iter()
             .flatten()
-            .find(|text| !text.trim().is_empty())
-            .map(str::to_owned);
+            .find(|text| !text.trim().is_empty());
             if let Some(sample) = sample {
-                crate::attach_detected_language_json(&mut payload, &sample);
+                crate::attach_detected_language_json(&mut payload, sample);
             }
-            Some(payload)
+            payload
         }
-        "asr.partial" => {
+        SubtitleLifecycleEvent::RecognitionPartial {
+            utterance_id,
+            source,
+            text,
+            language,
+            speaker,
+        } => {
             let mut payload = json!({
-            "type": "partial",
-            "utterance_id": event.message_id,
-            "source": event.source,
-            "text": event.payload.get("text")?,
-            "language": event.payload.get("language"),
+                "type": "partial",
+                "utterance_id": utterance_id,
+                "source": source,
+                "text": text,
+                "language": language,
             });
-            if let Some(speaker) = event.payload.get("speaker") {
-                payload["speaker"] = speaker.clone();
+            if let Some(speaker) = speaker {
+                payload["speaker"] = json!(speaker);
             }
-            if let Some(text) = payload
-                .get("text")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-            {
-                crate::attach_detected_language_json(&mut payload, &text);
-            }
-            Some(payload)
+            crate::attach_detected_language_json(&mut payload, text);
+            payload
         }
-        "asr.final" => {
-            let mut subtitle = event.payload.get("subtitle")?.clone();
-            if subtitle.get("source").and_then(Value::as_str) != Some("world")
-                && let Some(text) = subtitle
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            {
-                crate::attach_detected_language_json(&mut subtitle, &text);
+        SubtitleLifecycleEvent::Final {
+            utterance_id,
+            subtitle,
+            ..
+        } => {
+            let mut subtitle_json = json!(subtitle);
+            if subtitle.source != "world" {
+                crate::attach_detected_language_json(&mut subtitle_json, &subtitle.text);
             }
-            Some(json!({
+            let mut payload = json!({
                 "type": "subtitle",
-                "utterance_id": event.message_id,
-                "subtitle": subtitle,
-            }))
+                "subtitle": subtitle_json,
+            });
+            if let Some(utterance_id) = utterance_id {
+                payload["utterance_id"] = json!(utterance_id);
+            }
+            payload
         }
-        "asr.cancelled" => Some(json!({
+        SubtitleLifecycleEvent::RoomMarker { subtitle } => {
+            json!({
+                "type": "subtitle",
+                "subtitle": subtitle,
+            })
+        }
+        SubtitleLifecycleEvent::RecognitionCancelled {
+            utterance_id,
+            source,
+            reason,
+        } => json!({
             "type": "recognition_cancelled",
-            "utterance_id": event.message_id,
-            "source": event.source,
-            "reason": event.payload.get("reason")?,
-        })),
-        "asr.reset" => Some(json!({
+            "utterance_id": utterance_id,
+            "source": source,
+            "reason": reason,
+        }),
+        SubtitleLifecycleEvent::RecognitionReset { source } => json!({
             "type": "recognition_reset",
-            "source": event.source,
-        })),
-        "asr.failed" => Some(json!({
+            "source": source,
+        }),
+        SubtitleLifecycleEvent::RecognitionFailed {
+            utterance_id,
+            source,
+            code,
+            detail,
+        } => json!({
             "type": "failed",
-            "utterance_id": event.payload.get("utterance_id"),
-            "source": event.source,
-            "code": event.payload.get("code"),
-            "detail": event.payload.get("detail"),
-        })),
-        "glossary.status_updated" => Some(json!({
+            "utterance_id": utterance_id,
+            "source": source,
+            "code": code,
+            "detail": detail,
+        }),
+        SubtitleLifecycleEvent::TranslationStarted {
+            subtitle_id,
+            target_language,
+            preferred,
+            ..
+        } => json!({
+            "type": "translation_started",
+            "subtitle_id": subtitle_id,
+            "target_language": target_language,
+            "preferred": preferred,
+        }),
+        SubtitleLifecycleEvent::TranslationPartial {
+            subtitle_id,
+            text,
+            target_language,
+            preferred,
+            ..
+        } => json!({
+            "type": "translation_partial",
+            "subtitle_id": subtitle_id,
+            "text": text,
+            "target_language": target_language,
+            "preferred": preferred,
+        }),
+        SubtitleLifecycleEvent::TranslationCompleted {
+            subtitle_id,
+            translation,
+            preferred,
+            ..
+        } => json!({
+            "type": "translation_completed",
+            "subtitle_id": subtitle_id,
+            "translation": translation,
+            "preferred": preferred,
+        }),
+        SubtitleLifecycleEvent::TranslationsReplaced {
+            subtitle_id,
+            translations,
+            ..
+        } => json!({
+            "type": "translations_replaced",
+            "subtitle_id": subtitle_id,
+            "translations": translations,
+        }),
+        SubtitleLifecycleEvent::TranslationFailed {
+            subtitle_id,
+            target_language,
+            preferred,
+            code,
+            detail,
+            ..
+        } => json!({
+            "type": "translation_failed",
+            "subtitle_id": subtitle_id,
+            "target_language": target_language,
+            "preferred": preferred,
+            "code": code,
+            "detail": detail,
+        }),
+    }
+}
+
+fn ui_status_payload(event: &UiStatusEvent) -> Value {
+    match event {
+        UiStatusEvent::GlossaryStatusUpdated { statuses } => json!({
             "type": "glossary_status_updated",
-            "statuses": event.payload.get("statuses")?,
-        })),
-        "lan_server.pairing_pin_updated" => Some(json!({
+            "statuses": statuses,
+        }),
+        UiStatusEvent::LanPairingPinUpdated { status, reason } => json!({
             "type": "lan_pairing_pin_updated",
-            "status": event.payload.get("status")?,
-            "reason": event.payload.get("reason")?,
-        })),
-        "language_session.updated" => Some(json!({
-            "type": "language_session_updated",
-            "language_session": event.payload,
-        })),
-        "automation.executed" => Some(json!({
-            "type": "automation_executed",
-            "event": event.payload,
-        })),
-        "lan_server.active_requests_updated" => Some(json!({
+            "status": status,
+            "reason": reason,
+        }),
+        UiStatusEvent::LanActiveRequestsUpdated { active_requests } => json!({
             "type": "lan_active_requests_updated",
-            "active_requests": event.payload.get("active_requests")?,
-        })),
-        _ => None,
+            "active_requests": active_requests,
+        }),
+        UiStatusEvent::LanguageSessionUpdated { language_session } => json!({
+            "type": "language_session_updated",
+            "language_session": language_session,
+        }),
+        UiStatusEvent::AutomationExecuted { event } => json!({
+            "type": "automation_executed",
+            "event": event,
+        }),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::OscConfig;
     use crate::domain_events::DomainEventHub;
     use crate::models::{Subtitle, now_iso8601};
+    use crate::osc::OscChatboxDispatcher;
+    use crate::subtitle_output::SubtitleLifecyclePublisher;
+
+    fn test_publisher() -> SubtitleLifecyclePublisher {
+        SubtitleLifecyclePublisher::new(OscChatboxDispatcher::new(OscConfig::default()))
+    }
 
     #[tokio::test]
     async fn player_partial_keeps_identity_over_the_ui_websocket() {
-        let events = DomainEventHub::new();
-        let mut receiver = events.subscribe();
+        let output = test_publisher();
+        let mut receiver = output.subscribe();
         let speaker = crate::models::SpeakerIdentity {
             id: "session:flow:actor".into(),
             index: 2,
             display_name: None,
             user_id: None,
         };
-        events.asr_player_partial("player-scoped:1", "speaker", "hello", Some("en"), &speaker);
-        let payload = recognition_payload(receiver.recv().await.unwrap()).unwrap();
+        output.asr_player_partial("player-scoped:1", "speaker", "hello", Some("en"), &speaker);
+        let payload = lifecycle_payload(&receiver.recv().await.unwrap());
         assert_eq!(payload["speaker"], serde_json::json!(speaker));
         assert_eq!(payload["utterance_id"], "player-scoped:1");
     }
 
-    fn subtitle() -> Subtitle {
+    fn subtitle(source: &str) -> Subtitle {
         Subtitle {
             speaker: None,
             id: Some(7),
@@ -456,7 +516,7 @@ mod tests {
             language: Some("en".into()),
             started_at: None,
             ended_at: None,
-            source: "speaker".into(),
+            source: source.into(),
             created_at: now_iso8601(),
             translations: Vec::new(),
         }
@@ -464,11 +524,11 @@ mod tests {
 
     #[tokio::test]
     async fn live_translation_is_a_display_event_without_a_subtitle_id() {
-        let events = DomainEventHub::new();
-        let mut receiver = events.subscribe();
-        events.live_translation(
+        let output = test_publisher();
+        let mut receiver = output.subscribe();
+        output.live_translation(
             "speaker",
-            &crate::models::LiveTranslation {
+            crate::models::LiveTranslation {
                 source_utterance_id: Some("source-1".into()),
                 completed_original: Some("complete original".into()),
                 conversation_preview: Some(crate::models::LiveTranslationPreview {
@@ -483,7 +543,7 @@ mod tests {
                 target_language: "en".into(),
             },
         );
-        let payload = recognition_payload(receiver.recv().await.unwrap()).unwrap();
+        let payload = lifecycle_payload(&receiver.recv().await.unwrap());
         assert_eq!(payload["type"], "live_translation_updated");
         assert_eq!(payload["translation"], "hello");
         assert_eq!(payload["source"], "speaker");
@@ -498,18 +558,18 @@ mod tests {
 
     #[tokio::test]
     async fn cancelled_and_failed_events_preserve_utterance_identity() {
-        let events = DomainEventHub::new();
-        let mut receiver = events.subscribe();
-        events.asr_cancelled("utterance-7", "speaker", "filtered");
-        events.asr_failed(
+        let output = test_publisher();
+        let mut receiver = output.subscribe();
+        output.asr_cancelled("utterance-7", "speaker", "filtered");
+        output.asr_failed(
             Some("utterance-8"),
             "microphone",
             "asr.cloud_error",
             "failed",
         );
 
-        let cancelled = recognition_payload(receiver.recv().await.unwrap()).unwrap();
-        let failed = recognition_payload(receiver.recv().await.unwrap()).unwrap();
+        let cancelled = lifecycle_payload(&receiver.recv().await.unwrap());
+        let failed = lifecycle_payload(&receiver.recv().await.unwrap());
 
         assert_eq!(cancelled["type"], "recognition_cancelled");
         assert_eq!(cancelled["utterance_id"], "utterance-7");
@@ -521,35 +581,35 @@ mod tests {
 
     #[tokio::test]
     async fn recognition_resets_are_scoped_to_their_source() {
-        let events = DomainEventHub::new();
-        let mut receiver = events.subscribe();
-        events.asr_reset("speaker");
+        let output = test_publisher();
+        let mut receiver = output.subscribe();
+        output.asr_reset("speaker");
 
-        let reset = recognition_payload(receiver.recv().await.unwrap()).unwrap();
+        let reset = lifecycle_payload(&receiver.recv().await.unwrap());
         assert_eq!(reset["type"], "recognition_reset");
         assert_eq!(reset["source"], "speaker");
     }
 
     #[tokio::test]
     async fn session_failures_have_no_utterance_identity() {
-        let events = DomainEventHub::new();
-        let mut receiver = events.subscribe();
-        events.asr_failed(None, "speaker", "asr.cloud_disconnected", "closed");
+        let output = test_publisher();
+        let mut receiver = output.subscribe();
+        output.asr_failed(None, "speaker", "asr.cloud_disconnected", "closed");
 
-        let failed = recognition_payload(receiver.recv().await.unwrap()).unwrap();
+        let failed = lifecycle_payload(&receiver.recv().await.unwrap());
         assert_eq!(failed["type"], "failed");
         assert!(failed["utterance_id"].is_null());
     }
 
     #[tokio::test]
     async fn recognition_events_preserve_utterance_order_and_identity() {
-        let events = DomainEventHub::new();
-        let mut receiver = events.subscribe();
-        events.asr_partial("utterance-7", "speaker", "hello", Some("en"));
-        events.asr_final("utterance-7", &subtitle());
+        let output = test_publisher();
+        let mut receiver = output.subscribe();
+        output.asr_partial("utterance-7", "speaker", "hello", Some("en"));
+        output.subtitle_stored_with_message(subtitle("speaker"), false, Vec::new(), "utterance-7");
 
-        let partial = recognition_payload(receiver.recv().await.unwrap()).unwrap();
-        let final_event = recognition_payload(receiver.recv().await.unwrap()).unwrap();
+        let partial = lifecycle_payload(&receiver.recv().await.unwrap());
+        let final_event = lifecycle_payload(&receiver.recv().await.unwrap());
 
         assert_eq!(partial["type"], "partial");
         assert_eq!(partial["utterance_id"], "utterance-7");
@@ -560,9 +620,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn every_subtitle_source_arrives_once_on_the_unified_lifecycle_stream() {
+        let output = test_publisher();
+        let mut receiver = output.subscribe();
+
+        output.subtitle_stored_with_message(subtitle("speaker"), false, Vec::new(), "u-speaker");
+        output.subtitle_stored_with_message(subtitle("microphone"), false, Vec::new(), "u-mic");
+        output.subtitle_recorded(subtitle("chatbox"));
+        output.remote_subtitle_recorded(subtitle("vrchat_chatbox"), "u-remote");
+        output.room_marker_recorded(subtitle("world"));
+
+        let mut sources = Vec::new();
+        for _ in 0..5 {
+            let frame = lifecycle_payload(&receiver.recv().await.unwrap());
+            assert_eq!(frame["type"], "subtitle");
+            sources.push(frame["subtitle"]["source"].as_str().unwrap().to_owned());
+        }
+        assert_eq!(
+            sources,
+            vec![
+                "speaker",
+                "microphone",
+                "chatbox",
+                "vrchat_chatbox",
+                "world"
+            ]
+        );
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[tokio::test]
     async fn lan_pairing_pin_events_are_ui_only_and_mapped_for_websocket() {
         let events = DomainEventHub::new();
-        let mut ui_rx = events.subscribe_ui();
+        let mut ui_rx = events.subscribe_ui_status();
         let mut external_rx = events.subscribe();
         let status = json!({
             "active": true,
@@ -576,7 +666,7 @@ mod tests {
         events.lan_pairing_pin_updated(status.clone(), "requested");
 
         let ui_event = ui_rx.recv().await.unwrap();
-        let payload = recognition_payload(ui_event).unwrap();
+        let payload = ui_status_payload(&ui_event);
         assert_eq!(payload["type"], "lan_pairing_pin_updated");
         assert_eq!(payload["status"], status);
         assert_eq!(payload["reason"], "requested");
@@ -586,13 +676,13 @@ mod tests {
     #[tokio::test]
     async fn lan_active_requests_events_are_ui_only_and_mapped_for_websocket() {
         let events = DomainEventHub::new();
-        let mut ui_rx = events.subscribe_ui();
+        let mut ui_rx = events.subscribe_ui_status();
         let mut external_rx = events.subscribe();
 
         events.lan_active_requests_updated(3);
 
         let ui_event = ui_rx.recv().await.unwrap();
-        let payload = recognition_payload(ui_event).unwrap();
+        let payload = ui_status_payload(&ui_event);
         assert_eq!(payload["type"], "lan_active_requests_updated");
         assert_eq!(payload["active_requests"], 3);
         assert!(external_rx.try_recv().is_err());
