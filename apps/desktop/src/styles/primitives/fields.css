@@ -15,10 +15,13 @@
   cursor: help;
   transition: color 140ms ease-out, background-color 140ms ease-out;
 }
-.field-warning-indicator:hover { background: var(--error-soft); }
+@media (hover: hover) {
+  .field-warning-indicator:hover { background: var(--error-soft); }
+}
 .field-warning-indicator:focus-visible { outline: 2px solid var(--error); outline-offset: 2px; background: var(--error-soft); }
-.field > small { max-width: var(--measure-copy); margin-top: -1px; overflow-wrap: anywhere; color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); text-wrap: pretty; }
+.field > small { max-width: var(--measure-copy); min-height: calc(var(--settings-text-caption) * var(--settings-leading-copy)); margin-top: -1px; overflow-wrap: anywhere; color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); text-wrap: pretty; }
 .field > small[role="alert"] { color: var(--error); }
+.field.is-shaking { animation: vrcs-field-shake 260ms var(--motion-ease-standard); }
 .field :is(input, textarea, select)[aria-invalid="true"],
 .field [aria-invalid="true"] :is(input, button) {
   border-color: var(--error);

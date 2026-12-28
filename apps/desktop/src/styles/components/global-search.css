@@ -130,10 +130,10 @@
 }
 .global-search-filter-count {
   display: inline-grid;
-  min-width: 16px;
+  min-width: 18px;
   height: 16px;
   place-items: center;
-  padding: 0 4px;
+  padding: 0 5px;
   border-radius: var(--radius-pill);
   color: var(--on-primary);
   background: var(--primary);
@@ -237,8 +237,10 @@
 }
 .global-search-tab small {
   display: inline-flex;
+  min-width: 20px;
   min-height: 16px;
   align-items: center;
+  justify-content: center;
   padding: 0 5px;
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, currentColor 10%, transparent);

@@ -21,6 +21,8 @@
   --surface: #ffffff;
   --surface-subtle: #eef2f7;
   --surface-elevated: #f9fbfd;
+  --surface-fill-block: #f2f6fa;
+  --surface-fill-block-hover: #eaeff6;
   --text: #1d2834;
   --text-secondary: #5a6878;
   --text-quiet: #8b98a7;
@@ -64,6 +66,9 @@
   --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.2);
   --scrim: rgba(21, 31, 42, 0.30);
   --scrim-subtle: rgba(0, 0, 0, 0.12);
+  --button-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --button-primary-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  --button-pressed-shadow: inset 0 1px 2px rgba(29, 40, 52, 0.10);
   --focus-ring: rgba(116, 214, 255, 0.18);
   --focus-outline: rgba(116, 214, 255, 0.58);
   --scrollbar-thumb-rest: rgba(116, 214, 255, 0.22);
@@ -77,9 +82,12 @@
   --surface-selected: #ffffff;
   --brand-plate-text: var(--primary-ink);
   --brand-plate-surface: var(--canvas);
+  --radius-xs: 6px;
   --radius-sm: 8px;
+  --radius-md-sm: 10px;
   --radius-md: 12px;
   --radius-lg: 20px;
+  --radius-xl: 24px;
   --radius-pill: 999px;
   --bottom-dock-inset: 24px;
   --bottom-dock-height: 60px;
@@ -148,6 +156,8 @@
   --surface: #2f343e;
   --surface-subtle: #353b47;
   --surface-elevated: #3b414d;
+  --surface-fill-block: #353b47;
+  --surface-fill-block-hover: #3b414d;
   --text: #dce0e5;
   --text-secondary: #a9afbc;
   --text-quiet: #878a98;
@@ -191,6 +201,9 @@
   --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.42);
   --scrim: rgba(0, 0, 0, 0.56);
   --scrim-subtle: rgba(0, 0, 0, 0.36);
+  --button-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --button-primary-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --button-pressed-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.32);
   --focus-ring: rgba(63, 185, 236, 0.28);
   --focus-outline: rgba(63, 185, 236, 0.62);
   --scrollbar-thumb-rest: rgba(63, 185, 236, 0.20);
@@ -211,6 +224,8 @@
 :lang(zh-Hans) {
   --font-ui-active: var(--font-ui-zh-hans);
   font-family: var(--font-ui-zh-hans);
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
 }
 
 :lang(zh-Hant),
@@ -220,11 +235,15 @@
 :lang(yue-Hant) {
   --font-ui-active: var(--font-ui-zh-hant);
   font-family: var(--font-ui-zh-hant);
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
 }
 
 :lang(ja) {
   --font-ui-active: var(--font-ui-ja);
   font-family: var(--font-ui-ja);
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
 }
 
 :lang(ko) {
@@ -288,3 +307,20 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   outline-offset: 2px;
 }
 ::selection { color: var(--text); background: var(--selection-background); }
+
+@supports (corner-shape: superellipse(1.25)) {
+  .history-surface,
+  .settings-surface,
+  .learning-inbox,
+  .automation-surface,
+  .conversation-sidebar,
+  .onboarding-surface,
+  .api-profile-dialog,
+  .global-search-popover,
+  .subtitle-analysis-popover,
+  .update-notice,
+  .fatal-error-card,
+  .warning-dialog {
+    corner-shape: superellipse(1.25);
+  }
+}

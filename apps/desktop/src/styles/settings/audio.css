@@ -45,17 +45,17 @@
   justify-items: start;
   gap: 10px 8px;
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--surface-subtle);
+  background: var(--surface-fill-block);
 }
 .capture-chatbox-translation > svg { margin-top: 2px; color: var(--primary-ink); }
 .capture-chatbox-translation > button { grid-column: 2; }
 .player-audio-status {
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--surface-subtle);
+  background: var(--surface-fill-block);
 }
 .player-audio-status-head { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .player-audio-status-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--text-quiet); }
@@ -65,7 +65,7 @@
 .player-audio-backend-fallback {
   margin-top: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text-secondary);
@@ -78,9 +78,9 @@
   gap: 12px;
   margin-bottom: 12px;
   padding: var(--settings-card-padding);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  background: var(--surface-fill-block);
 }
 .device-group-content > .microphone-level-setting { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .microphone-level-status { min-width: 0; color: var(--text-quiet); font-size: var(--settings-text-micro); line-height: var(--settings-leading-label); white-space: nowrap; }
@@ -125,9 +125,9 @@
   gap: 12px;
   margin-bottom: 12px;
   padding: var(--settings-card-padding);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  background: var(--surface-fill-block);
 }
 .device-group-content > .microphone-calibration-card { margin: 0; padding: 16px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; }
 .microphone-calibration-heading { display: flex; align-items: flex-start; gap: 10px; }
@@ -142,7 +142,7 @@
   gap: 10px;
   padding: 12px;
   border-radius: var(--radius-sm);
-  background: var(--surface-elevated);
+  background: var(--surface-fill-block);
 }
 .microphone-calibration-status > span { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; background: var(--surface-subtle); }
 .microphone-calibration-status i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-quiet); }
@@ -193,8 +193,10 @@
   cursor: pointer;
   transition: color 140ms ease, background-color 140ms ease;
 }
-.player-audio-help-button:hover,
 .player-audio-help-button:focus-visible { color: var(--primary-ink); background: var(--primary-softer); }
+@media (hover: hover) {
+  .player-audio-help-button:hover { color: var(--primary-ink); background: var(--primary-softer); }
+}
 .player-audio-start-dialog { width: min(680px, 100%); }
 .player-audio-start-dialog .api-profile-editor-heading { display: flex; align-items: center; gap: 9px; }
 .player-audio-start-copy { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 10px; color: var(--text-secondary); font-size: 13px; line-height: 1.75; }

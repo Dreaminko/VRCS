@@ -41,10 +41,27 @@
   cursor: pointer;
   transition: color 140ms ease-out, background-color 140ms ease-out, border-color 140ms ease-out, transform 120ms ease-out;
 }
-.connections-collapse-button:hover {
-  border-color: var(--border);
-  color: var(--text);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .connections-collapse-button:hover {
+    border-color: var(--border);
+    color: var(--text);
+    background: var(--surface-subtle);
+  }
+  .connections-title-link-button:hover {
+    border-color: var(--border);
+    color: var(--primary-ink);
+    background: var(--primary-softer);
+  }
+  .system-feature-chip:hover:not(:disabled) .system-feature-chip-action { opacity: 1; }
+  .system-feature-chip.is-enabled:hover:not(:disabled) {
+    border-color: var(--primary-border);
+    background: var(--primary-softer);
+  }
+  .system-feature-chip.is-hidden:hover:not(:disabled) {
+    border-color: var(--primary-border-subtle);
+    color: var(--primary-ink);
+    background: var(--primary-softer);
+  }
 }
 .connections-collapse-button:focus-visible {
   outline: 2px solid var(--primary);
@@ -80,12 +97,7 @@
   color: var(--text-quiet);
   background: transparent;
   text-decoration: none;
-  transition: color 140ms ease-out, background-color 140ms ease-out, border-color 140ms ease-out, transform 120ms ease-out;
-}
-.connections-title-link-button:hover {
-  border-color: var(--border);
-  color: var(--primary-ink);
-  background: var(--primary-softer);
+  transition: color 140ms var(--motion-ease-standard), background-color 140ms var(--motion-ease-standard), border-color 140ms var(--motion-ease-standard), transform 120ms var(--motion-ease-snappy);
 }
 .connections-title-link-button:focus-visible {
   outline: 2px solid var(--primary);
@@ -125,9 +137,9 @@
   min-width: 0;
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
+  border: 0;
+  border-radius: var(--radius-md-sm);
+  background: var(--surface-fill-block);
 }
 .system-features-bucket legend {
   display: inline-flex;
@@ -176,27 +188,17 @@
 .system-feature-chip-action {
   flex: 0 0 auto;
   opacity: 0.72;
-  transition: opacity 120ms ease-out;
+  transition: opacity 120ms var(--motion-ease-standard);
 }
-.system-feature-chip:hover:not(:disabled) .system-feature-chip-action { opacity: 1; }
 .system-feature-chip.is-enabled {
   border-color: var(--primary-border-subtle);
   color: var(--primary-ink);
   background: var(--primary-soft);
 }
-.system-feature-chip.is-enabled:hover:not(:disabled) {
-  border-color: var(--primary-border);
-  background: var(--primary-softer);
-}
 .system-feature-chip.is-hidden {
   border-color: var(--border);
   color: var(--text-secondary);
-  background: var(--surface-subtle);
-}
-.system-feature-chip.is-hidden:hover:not(:disabled) {
-  border-color: var(--primary-border-subtle);
-  color: var(--primary-ink);
-  background: var(--primary-softer);
+  background: var(--surface);
 }
 .system-feature-chip:focus-visible {
   outline: 2px solid var(--primary);

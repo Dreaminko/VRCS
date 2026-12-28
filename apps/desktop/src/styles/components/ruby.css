@@ -26,15 +26,15 @@
   .ocr-result-translation,
   .learning-reading-text,
   .ruby-preview-sentence
-):has(.has-ruby) {
+):has(:is(.has-ruby, .vrcs-ruby-reserved)) {
   line-height: 2.15;
 }
 
-.compact-original:is(.compact-ruby-line, :has(.has-ruby)) {
+.compact-original:is(.compact-ruby-line, :has(:is(.has-ruby, .vrcs-ruby-reserved))) {
   line-height: var(--compact-original-ruby-line, 1.98);
 }
 
-.compact-translation:is(.compact-ruby-line, :has(.has-ruby)) {
+.compact-translation:is(.compact-ruby-line, :has(:is(.has-ruby, .vrcs-ruby-reserved))) {
   line-height: var(--compact-translation-ruby-line, 1.98);
 }
 
@@ -96,9 +96,9 @@
 .ruby-surfaces-card {
   display: grid;
   min-width: 0;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  background: var(--surface-fill-block);
 }
 
 .ruby-style-card {
@@ -153,7 +153,7 @@
   display: grid;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-sm);
   background: var(--surface);
 }

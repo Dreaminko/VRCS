@@ -137,11 +137,21 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
   color: var(--text-quiet);
   background: transparent;
   cursor: default;
-  transition: color 120ms ease-out, background-color 120ms ease-out;
+  transition: color var(--motion-duration-fast) var(--motion-ease-standard), background-color var(--motion-duration-fast) var(--motion-ease-standard);
 }
-.window-actions button:hover { color: var(--text); background: var(--surface-subtle); }
-.window-actions .window-close:hover { color: var(--error); background: var(--error-soft); }
+@media (hover: hover) {
+  .window-actions button:hover { color: var(--text); background: var(--surface-subtle); }
+  .window-actions .window-close:hover { color: var(--error); background: var(--error-soft); }
+}
 .window-actions button:active { background: var(--primary-soft); }
+
+@media (prefers-reduced-transparency: reduce) {
+  .window-chrome.window-chrome-has-center::before {
+    background: var(--canvas);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
 
 .window-chrome[data-platform="macos"] .window-actions {
   align-items: center;

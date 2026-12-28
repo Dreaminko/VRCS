@@ -4,9 +4,9 @@
   gap: 9px;
   margin-bottom: 16px;
   padding: var(--settings-card-padding);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--surface-subtle);
+  background: var(--surface-fill-block);
 }
 .model-directory-setting > label { display: grid; gap: 3px; }
 .model-directory-setting > label > span { color: var(--text); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
@@ -89,6 +89,9 @@
 }
 .model-row-body > p { margin: 0; overflow-wrap: anywhere; color: var(--text-secondary); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); text-wrap: pretty; }
 .model-row-body > code {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   color: var(--text-quiet);
   font: var(--type-xs)/1.5 var(--font-mono);
@@ -138,8 +141,10 @@
   line-height: var(--settings-leading-label);
   transition: color 140ms ease-out, background-color 140ms ease-out, border-color 140ms ease-out, transform 140ms ease-out;
 }
-.model-download-button:hover { border-color: var(--primary-hover); }
-.model-delete-button:hover { border-color: var(--error-border); color: var(--error); background: var(--error-soft); }
+@media (hover: hover) {
+  .model-download-button:hover { border-color: var(--primary-hover); }
+  .model-delete-button:hover { border-color: var(--error-border); color: var(--error); background: var(--error-soft); }
+}
 .model-download-button:active,
 .model-delete-button:active { transform: scale(0.96); }
 .model-download-state {

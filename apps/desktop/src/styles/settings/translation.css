@@ -40,9 +40,9 @@
   display: grid;
   gap: 3px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--surface-elevated);
+  background: var(--surface-fill-block);
 }
 .translation-live-route-hint strong {
   color: var(--text);
@@ -70,9 +70,9 @@
   container: translation-routes / inline-size;
   gap: 10px;
   padding: 12px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--surface-elevated);
+  background: var(--surface-fill-block);
 }
 .translation-route-group-header {
   display: flex;
@@ -151,10 +151,12 @@
   cursor: pointer;
   transition: color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }
-.translation-route-actions button:hover:not(:disabled),
-.translation-preset-row button:hover:not(:disabled) { color: var(--text); background: var(--surface-subtle); }
-.translation-route-actions button:last-child:hover:not(:disabled),
-.translation-preset-row button:last-child:hover:not(:disabled) { border-color: var(--error-border); color: var(--error); background: var(--error-soft); }
+@media (hover: hover) {
+  .translation-route-actions button:hover:not(:disabled),
+  .translation-preset-row button:hover:not(:disabled) { color: var(--text); background: var(--surface-subtle); }
+  .translation-route-actions button:last-child:hover:not(:disabled),
+  .translation-preset-row button:last-child:hover:not(:disabled) { border-color: var(--error-border); color: var(--error); background: var(--error-soft); }
+}
 .translation-route-actions button:active:not(:disabled),
 .translation-preset-row button:active:not(:disabled) { transform: scale(0.96); }
 .translation-route-actions button:disabled,
@@ -244,9 +246,9 @@
   display: grid;
   gap: 5px;
   padding: 12px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--surface-elevated);
+  background: var(--surface-fill-block);
 }
 .translation-prompt-preview strong { font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
 .translation-prompt-preview small { color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
@@ -261,15 +263,13 @@
 }
 .translation-context-setting {
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--surface-elevated);
-  transition: border-color 150ms ease-out, background-color 150ms ease-out, box-shadow 150ms ease-out;
+  background: var(--surface-fill-block);
+  transition: background-color 150ms var(--motion-ease-standard), box-shadow 150ms var(--motion-ease-standard);
 }
 .translation-context-setting.enabled {
-  border-color: var(--border-strong);
-  background: var(--surface);
-  box-shadow: var(--control-shadow);
+  background: var(--surface-fill-block);
 }
 .translation-context-setting > .settings-toggle-row {
   min-height: 48px;

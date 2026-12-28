@@ -10,6 +10,8 @@ const HOLD_DELAY = 500;
 const MOVE_TOLERANCE = 8;
 const REORDER_DURATION = 240;
 const REORDER_EASING = "cubic-bezier(0.16, 1, 0.3, 1)";
+const REORDER_RIPPLE_STEP_MS = 4;
+const REORDER_RIPPLE_MAX_STEPS = 3;
 
 type Press = {
   category: SettingsCategory;
@@ -58,15 +60,19 @@ export function useSettingsTabReorder() {
     for (const tab of tabs) cancelAnimation(tab);
     if (prefersReducedMotion()) return;
     const barLeft = bar.getBoundingClientRect().left;
-    for (const tab of tabs) {
+    const draggedIndex = pressRef.current ? tabs.indexOf(pressRef.current.target) : -1;
+    for (let index = 0; index < tabs.length; index += 1) {
+      const tab = tabs[index];
       const from = previous.get(tab);
       if (from === undefined || tab === pressRef.current?.target || !tab.animate) continue;
       const offset = from - barLeft - bar.clientLeft - tab.offsetLeft;
       if (Math.abs(offset) < 0.5) continue;
+      const distance = draggedIndex >= 0 ? Math.max(0, Math.abs(index - draggedIndex) - 1) : 0;
+      const delay = Math.min(distance, REORDER_RIPPLE_MAX_STEPS) * REORDER_RIPPLE_STEP_MS;
       const animation = tab.animate([
         { transform: `translateX(${offset}px)` },
         { transform: "translateX(0px)" },
-      ], { duration: REORDER_DURATION, easing: REORDER_EASING, fill: "both" });
+      ], { duration: REORDER_DURATION, delay, easing: REORDER_EASING, fill: "both" });
       animationsRef.current.set(tab, animation);
       void animation.finished.then(() => {
         if (animationsRef.current.get(tab) === animation) cancelAnimation(tab);
