@@ -1,4 +1,3 @@
-use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use vrcs_core::VrOverlayConfig;
@@ -7,7 +6,7 @@ use super::pointer::InteractionTargets;
 use super::visibility::{TickContext, VisibilitySnapshot};
 use super::{UiRuntime, dispatch_placement};
 use crate::vr_overlay::backend::Backend;
-use crate::vr_overlay::control_protocol::{ControlHub, ControlSource};
+use crate::vr_overlay::control_protocol::ControlSource;
 use crate::vr_overlay::dialogue;
 use crate::vr_overlay::interaction::{Event, Kind, Surface};
 use crate::vr_overlay::layout_edit::{
@@ -17,7 +16,7 @@ use crate::vr_overlay::ocr_wrist::LaserEvent;
 use crate::vr_overlay::placement::{Mode, Pose};
 use crate::vr_overlay::player_display;
 use crate::vr_overlay::pose::{DeviceId, PointerInput};
-use crate::vr_overlay::surface_protocol::SurfaceId;
+use crate::vr_overlay::ui_driver::{self, LayoutEditEventOutcome, MenuEventOutcome};
 use crate::vr_overlay::wrist_menu;
 
 impl UiRuntime {
@@ -32,7 +31,6 @@ impl UiRuntime {
         events: Vec<Event>,
         elapsed: Duration,
     ) {
-        let (view, _, _, _) = ctx.snapshot.as_ref();
         let menu_anchor = vis
             .menu_device
             .and_then(|d| backend.controller_pose(d).map(|p| p.pose));
@@ -41,8 +39,10 @@ impl UiRuntime {
             .and_then(|d| backend.controller_pose(d).map(|p| p.pose));
         let mut commit_req = None;
         {
-            let layout_edit = self.layout.layout_edit.clone();
-            let mut edit = crate::vr_overlay::sync::lock_unpoisoned(&layout_edit);
+            let bridge_lock = self.layout.bridge.clone();
+            let mut bridge = crate::vr_overlay::sync::lock_unpoisoned(&bridge_lock);
+            let owner_epoch = bridge.active_owner_epoch();
+            let edit = bridge.layout_edit_mut();
             if let Some(grab_dev) = ctx.edit_grabbing_device {
                 if let Some(ctrl) = backend.controller_pose(DeviceId(grab_dev)) {
                     let input = inputs.iter().find(|i| i.device.0 == grab_dev);
@@ -71,23 +71,27 @@ impl UiRuntime {
             }
             for event in events {
                 self.handle_layout_edit_event(
-                    &mut edit,
+                    edit,
                     backend,
                     inputs,
                     ctx.head,
                     menu_anchor,
                     wrist_anchor,
-                    view.owner_epoch,
+                    owner_epoch,
                     event,
                     &mut commit_req,
                 );
             }
         }
         if let Some(req) = commit_req {
+            let req_epoch = req.owner_epoch;
             let req_id = req.id;
             if let Err(error) = app.emit_to("main", EDIT_TOOLBAR_COMMIT_EVENT, req) {
-                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.layout_edit)
-                    .resolve_commit(req_id, Some(error.to_string()));
+                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge).resolve_layout_edit(
+                    req_epoch,
+                    req_id,
+                    Some(error.to_string()),
+                );
             }
         }
     }
@@ -105,136 +109,64 @@ impl UiRuntime {
         event: Event,
         commit_req: &mut Option<crate::vr_overlay::layout_edit::EditCommitRequest>,
     ) {
-        let ray_pose = |device: u32| -> Option<Pose> {
-            inputs
-                .iter()
-                .find(|i| i.device.0 == device)
-                .and_then(|i| backend.pointer_pose(i.pointer))
-                .map(|p| p.pose)
+        let ray_pose = inputs
+            .iter()
+            .find(|i| i.device.0 == event.device)
+            .and_then(|i| backend.pointer_pose(i.pointer))
+            .map(|p| p.pose);
+        let ctrl_pose = backend
+            .controller_pose(DeviceId(event.device))
+            .map(|p| p.pose);
+        let panel_world = match event.hit.key.surface {
+            Surface::Headset => head.and_then(|h| edit.headset_world_pose(h)),
+            Surface::Dialogue => wrist_anchor.and_then(|a| edit.wrist_world_pose(a)),
+            Surface::Menu => menu_anchor.and_then(|a| edit.wrist_menu_world_pose(a)),
+            Surface::EditToolbar => edit.toolbar_pose,
+            _ => None,
         };
-        let ctrl_pose = |device: u32| -> Option<Pose> {
-            backend.controller_pose(DeviceId(device)).map(|p| p.pose)
-        };
-        match event.kind {
-            Kind::Grab => match (event.hit.key.surface, event.hit.region) {
-                (Surface::Headset, 1) => {
-                    self.layout.headset_pressed = Some(1);
-                    if let (Some(ray), Some(panel)) = (
-                        ray_pose(event.device),
-                        head.and_then(|h| edit.headset_world_pose(h)),
-                    ) {
-                        edit.begin_resize(EditTarget::Headset, event.device, ray, panel);
-                    }
-                }
-                (Surface::Headset, _) => {
-                    self.layout.headset_pressed = Some(0);
-                    if let (Some(ctrl), Some(panel)) = (
-                        ctrl_pose(event.device),
-                        head.and_then(|h| edit.headset_world_pose(h)),
-                    ) {
-                        edit.begin_move(
-                            GrabTarget::Component(EditTarget::Headset),
-                            event.device,
-                            ctrl,
-                            panel,
-                        );
-                    }
-                }
-                (Surface::Dialogue, 1) => {
-                    if let (Some(ray), Some(panel)) = (
-                        ray_pose(event.device),
-                        wrist_anchor.and_then(|a| edit.wrist_world_pose(a)),
-                    ) {
-                        edit.begin_resize(EditTarget::Wrist, event.device, ray, panel);
-                    }
-                }
-                (Surface::Dialogue, _) => {
-                    if let (Some(ctrl), Some(panel)) = (
-                        ctrl_pose(event.device),
-                        wrist_anchor.and_then(|a| edit.wrist_world_pose(a)),
-                    ) {
-                        edit.begin_move(
-                            GrabTarget::Component(EditTarget::Wrist),
-                            event.device,
-                            ctrl,
-                            panel,
-                        );
-                    }
-                }
-                (Surface::Menu, 60) => {
-                    self.menu.pressed = Some(60);
-                    if let (Some(ray), Some(panel)) = (
-                        ray_pose(event.device),
-                        menu_anchor.and_then(|a| edit.wrist_menu_world_pose(a)),
-                    ) {
-                        edit.begin_resize(EditTarget::WristMenu, event.device, ray, panel);
-                    }
-                }
-                (Surface::Menu, _) => {
-                    self.menu.pressed = Some(0);
-                    if let (Some(ctrl), Some(panel)) = (
-                        ctrl_pose(event.device),
-                        menu_anchor.and_then(|a| edit.wrist_menu_world_pose(a)),
-                    ) {
-                        edit.begin_move(
-                            GrabTarget::Component(EditTarget::WristMenu),
-                            event.device,
-                            ctrl,
-                            panel,
-                        );
-                    }
-                }
-                (Surface::EditToolbar, _) => {
-                    self.layout.toolbar_pressed = Some(0);
-                    if let (Some(ctrl), Some(panel)) = (ctrl_pose(event.device), edit.toolbar_pose)
-                    {
-                        edit.begin_move(GrabTarget::Toolbar, event.device, ctrl, panel);
-                    }
-                }
+        if event.kind == Kind::Grab {
+            match (event.hit.key.surface, event.hit.region) {
+                (Surface::Headset, 1) => self.layout.headset_pressed = Some(1),
+                (Surface::Headset, _) => self.layout.headset_pressed = Some(0),
+                (Surface::Menu, 60) => self.menu.pressed = Some(60),
+                (Surface::Menu, _) => self.menu.pressed = Some(0),
+                (Surface::EditToolbar, _) => self.layout.toolbar_pressed = Some(0),
                 _ => {}
-            },
-            Kind::Release => {
+            }
+        }
+        match ui_driver::route_layout_edit_event(
+            edit,
+            event,
+            head,
+            ctrl_pose,
+            ray_pose,
+            panel_world,
+        ) {
+            LayoutEditEventOutcome::Released | LayoutEditEventOutcome::Cancelled => {
                 self.menu.pressed = None;
                 self.layout.headset_pressed = None;
                 self.layout.toolbar_pressed = None;
-                edit.end_grab(event.device, head);
             }
-            Kind::Cancel => {
-                self.menu.pressed = None;
-                self.layout.headset_pressed = None;
+            LayoutEditEventOutcome::ToolbarPressed(region) => {
+                self.layout.toolbar_pressed = Some(region);
+            }
+            LayoutEditEventOutcome::ToolbarAction(act) => {
                 self.layout.toolbar_pressed = None;
-                if edit.grabbing_device() == Some(event.device) {
-                    edit.cancel_grab();
-                }
-            }
-            Kind::Down if event.hit.key.surface == Surface::EditToolbar => {
-                self.layout.toolbar_pressed = Some(event.hit.region);
-            }
-            Kind::Up if event.hit.key.surface == Surface::EditToolbar => {
-                self.layout.toolbar_pressed = None;
-                let act = match event.hit.region {
-                    1 => Some(EditToolbarAction::ToggleAutoLevel),
-                    2 => Some(EditToolbarAction::ToggleFaceHead),
-                    3 => Some(EditToolbarAction::ToggleVisible(EditTarget::Headset)),
-                    4 => Some(EditToolbarAction::ToggleVisible(EditTarget::Wrist)),
-                    5 => Some(EditToolbarAction::ToggleVisible(EditTarget::WristMenu)),
-                    6 => Some(EditToolbarAction::ResetSelected),
-                    7 => Some(EditToolbarAction::ResetAll),
-                    8 => Some(EditToolbarAction::Cancel),
-                    9 => Some(EditToolbarAction::Save),
-                    _ => None,
-                };
                 match act {
-                    Some(EditToolbarAction::Save) => {
+                    EditToolbarAction::Save => {
                         if let Ok(req) = edit.begin_commit(owner_epoch) {
                             *commit_req = req;
                         }
                     }
-                    Some(other) => edit.apply_toolbar_action(other),
-                    None => {}
+                    other => edit.apply_toolbar_action(other),
                 }
             }
-            _ => {}
+            LayoutEditEventOutcome::ToolbarReleased => {
+                self.layout.toolbar_pressed = None;
+            }
+            LayoutEditEventOutcome::StartedResize { .. }
+            | LayoutEditEventOutcome::StartedMove { .. }
+            | LayoutEditEventOutcome::None => {}
         }
     }
 
@@ -251,11 +183,13 @@ impl UiRuntime {
         elapsed: Duration,
         laser_events: &mut Vec<LaserEvent>,
     ) -> Option<wrist_menu::Command> {
-        let (view, _, _, _) = ctx.snapshot.as_ref();
         let mut save = None;
+        let save_epoch;
         let mut action = None;
         {
-            let mut placement = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.placement);
+            let mut bridge = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge);
+            save_epoch = bridge.active_owner_epoch();
+            let placement = bridge.placement_mut();
             if let Some(device) = placement.dragging() {
                 if let Some(controller) = backend.controller_pose(DeviceId(device)) {
                     let input = inputs.iter().find(|i| i.device.0 == device);
@@ -271,95 +205,61 @@ impl UiRuntime {
             }
             for event in events {
                 match event.hit.key.surface {
-                    Surface::Menu => match event.kind {
-                        Kind::Down => self.menu.pressed = Some(event.hit.region),
-                        Kind::LongPress => {
-                            save = placement.set_mode(
-                                Mode::World,
-                                ctx.tracking.map(|(head, _, _)| dialogue::in_front(head)),
-                            );
+                    Surface::Menu => {
+                        match ui_driver::route_menu_event(event, targets.menu_layout.as_deref()) {
+                            MenuEventOutcome::Pressed(region) => self.menu.pressed = Some(region),
+                            MenuEventOutcome::LongPress => {
+                                save = placement.set_mode(
+                                    Mode::World,
+                                    ctx.tracking.map(|(head, _, _)| dialogue::in_front(head)),
+                                );
+                            }
+                            MenuEventOutcome::Command(cmd) => {
+                                self.menu.pressed = None;
+                                action = cmd;
+                            }
+                            MenuEventOutcome::Cleared => self.menu.pressed = None,
                         }
-                        Kind::Up => {
-                            self.menu.pressed = None;
-                            action = targets.menu_layout.as_ref().and_then(|layout| {
-                                layout.menu_action(event.hit.region, event.hit.point)
-                            });
-                        }
-                        _ => self.menu.pressed = None,
-                    },
-                    Surface::MenuPanel => match event.kind {
-                        Kind::Down => self.menu.panel_pressed = Some(event.hit.region),
-                        Kind::Up => {
+                    }
+                    Surface::MenuPanel => match ui_driver::route_menu_event(
+                        event,
+                        targets.menu_panel_layout.as_deref(),
+                    ) {
+                        MenuEventOutcome::Pressed(region) => self.menu.panel_pressed = Some(region),
+                        MenuEventOutcome::Command(cmd) => {
                             self.menu.panel_pressed = None;
-                            action = targets.menu_panel_layout.as_ref().and_then(|layout| {
-                                layout.menu_action(event.hit.region, event.hit.point)
-                            });
+                            action = cmd;
                         }
-                        _ => self.menu.panel_pressed = None,
-                    },
-                    Surface::Dialogue => match event.kind {
-                        Kind::Grab if !placement.busy() => {
-                            if let (Some(controller), Some(panel)) = (
-                                backend
-                                    .controller_pose(DeviceId(event.device))
-                                    .map(|pose| pose.pose),
-                                placement
-                                    .absolute_pose()
-                                    .or_else(|| backend.wrist_pose(&config.wrist)),
-                            ) {
-                                placement.grab(event.device, controller, panel);
-                            }
+                        MenuEventOutcome::LongPress | MenuEventOutcome::Cleared => {
+                            self.menu.panel_pressed = None;
                         }
-                        Kind::Release => save = placement.release(event.device),
-                        Kind::Cancel => placement.cancel_drag(),
-                        Kind::Up if !placement.busy() => match event.hit.region {
-                            1 => save = placement.set_mode(Mode::Wrist, None),
-                            2 => {
-                                let pose = placement
-                                    .absolute_pose()
-                                    .or_else(|| backend.wrist_pose(&config.wrist));
-                                save = placement.set_mode(Mode::World, pose);
-                            }
-                            3 => {
-                                let enabled = !placement.follow_view();
-                                save = placement.set_follow_view(enabled);
-                            }
-                            _ => {}
-                        },
-                        _ => {}
                     },
+                    Surface::Dialogue => {
+                        let controller = backend
+                            .controller_pose(DeviceId(event.device))
+                            .map(|pose| pose.pose);
+                        let panel_pose = placement
+                            .absolute_pose()
+                            .or_else(|| backend.wrist_pose(&config.wrist));
+                        if let Some(req) = ui_driver::route_dialogue_event(
+                            placement, event, controller, panel_pose,
+                        ) {
+                            save = Some(req);
+                        }
+                    }
                     Surface::Reader => {
-                        let point = event
-                            .hit
-                            .point
-                            .map(|v| v * SurfaceId::Reader.size().0 as f32);
-                        laser_events.push(match event.kind {
-                            Kind::Down => LaserEvent::Down {
-                                device: event.device,
-                                point,
-                            },
-                            Kind::Up => LaserEvent::Up {
-                                device: event.device,
-                                point,
-                            },
-                            Kind::Grab => LaserEvent::Grab {
-                                device: event.device,
-                            },
-                            Kind::Release => LaserEvent::Release {
-                                device: event.device,
-                            },
-                            Kind::Cancel => LaserEvent::Cancel {
-                                device: event.device,
-                            },
-                            _ => LaserEvent::Leave,
-                        });
+                        laser_events.push(ui_driver::reader_laser_event(
+                            event.kind,
+                            event.device,
+                            event.hit.point,
+                        ));
                     }
                     Surface::Headset | Surface::EditToolbar => {}
                 }
             }
         }
         if let Some(request) = save {
-            dispatch_placement(app, view.owner_epoch, &self.layout.placement, request);
+            dispatch_placement(app, save_epoch, &self.layout.bridge, request);
         }
         action
     }
@@ -370,7 +270,6 @@ impl UiRuntime {
         app: &AppHandle,
         backend: &mut Backend,
         config: &VrOverlayConfig,
-        controls: &Mutex<ControlHub>,
         ctx: &TickContext,
         owner_epoch: u32,
         players_revision: u32,
@@ -384,7 +283,7 @@ impl UiRuntime {
             wrist_menu::Command::Control(action) => {
                 crate::vr_overlay::control_dispatch::dispatch_control(
                     app,
-                    controls,
+                    &self.layout.bridge,
                     ControlSource::WristMenu,
                     action,
                 );
@@ -393,7 +292,7 @@ impl UiRuntime {
             wrist_menu::Command::Display(action) => {
                 crate::vr_overlay::control_dispatch::dispatch_player_display(
                     app,
-                    controls,
+                    &self.layout.bridge,
                     ControlSource::WristMenu,
                     (owner_epoch, players_revision),
                     action,
@@ -408,11 +307,9 @@ impl UiRuntime {
             }
             wrist_menu::Command::LayoutEdit => {
                 self.menu.ui.page = wrist_menu::Page::Home;
-                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.layout_edit).enter(
-                    config,
-                    ctx.dashboard,
-                    ctx.head,
-                );
+                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge)
+                    .layout_edit_mut()
+                    .enter(config, ctx.dashboard, ctx.head);
                 true
             }
             wrist_menu::Command::EditResize => false,

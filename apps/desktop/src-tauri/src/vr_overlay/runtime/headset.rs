@@ -1,8 +1,6 @@
 #[cfg(any(windows, linux_vr))]
 use std::time::Instant;
 
-use tauri::AppHandle;
-
 use super::state::WorkerState;
 use super::{ResourceState, VrOverlayStatus, resource_error};
 use crate::vr_overlay::backend::{Backend, OverlayKind};
@@ -32,7 +30,8 @@ struct HeadsetEditSnapshot {
 
 #[cfg(any(windows, linux_vr))]
 fn headset_edit_snapshot(state: &WorkerState) -> HeadsetEditSnapshot {
-    let edit = lock_unpoisoned(&state.surfaces.layout_edit);
+    let bridge = lock_unpoisoned(&state.bridge);
+    let edit = bridge.layout_edit();
     let edit_active = edit.is_active();
     let edit_overlay = if edit_active {
         if let Some(view) = state.dashboard.view.as_ref() {
@@ -49,7 +48,7 @@ fn headset_edit_snapshot(state: &WorkerState) -> HeadsetEditSnapshot {
     };
     HeadsetEditSnapshot {
         edit_active,
-        edit_revision: edit.revision,
+        edit_revision: edit.revision(),
         edit_visible: edit.component_visible(crate::vr_overlay::layout_edit::EditTarget::Headset),
         headset_cfg: edit
             .draft
@@ -91,7 +90,6 @@ fn apply_headset_opacity_and_show(
 
 #[cfg(any(windows, linux_vr))]
 fn present_headset_surface(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     backend: &mut Backend,
@@ -105,7 +103,7 @@ fn present_headset_surface(
     } else {
         active_caption_notice(state, now)
     };
-    let dark = lock_unpoisoned(&state.controls).dark();
+    let dark = lock_unpoisoned(&state.bridge).dark();
     let headset_revision = state.presentation.headset.revision();
     if let Some(frame_opacity) = state
         .surfaces
@@ -138,11 +136,12 @@ fn present_headset_surface(
             state.surfaces.ui.layout.headset_pressed,
             None,
         ));
-        let visible =
-            state
-                .surfaces
-                .headset
-                .refresh(app, backend, OverlayKind::Headset, feedback)?;
+        let visible = state.surfaces.headset.refresh(
+            &mut state.surfaces.store,
+            backend,
+            OverlayKind::Headset,
+            feedback,
+        )?;
         apply_headset_opacity_and_show(
             state,
             backend,
@@ -193,7 +192,7 @@ fn present_headset_surface(
     };
 
     let visible = state.surfaces.headset.present(
-        app,
+        &mut state.surfaces.store,
         backend,
         OverlayKind::Headset,
         view,
@@ -326,13 +325,10 @@ fn build_headset_view(
 }
 
 pub(super) fn update_headset(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     backend: &mut Backend,
 ) {
-    #[cfg(all(not(windows), not(linux_vr)))]
-    let _ = app;
     #[cfg(windows)]
     let question_draft = state
         .ocr
@@ -391,7 +387,7 @@ pub(super) fn update_headset(
     }
 
     #[cfg(any(windows, linux_vr))]
-    let presented = present_headset_surface(app, state, status, backend, &snap, question_draft);
+    let presented = present_headset_surface(state, status, backend, &snap, question_draft);
     #[cfg(all(not(windows), not(linux_vr)))]
     let presented: Result<Option<(bool, f32)>, String> =
         Err("VR Overlay is only supported on Windows".into());

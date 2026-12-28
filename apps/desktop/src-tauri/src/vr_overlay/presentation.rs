@@ -700,13 +700,11 @@ impl HeadsetPresentation {
             .into_iter()
             .filter_map(|lane| {
                 let preview = lane.preview_text.is_some();
-                let mode = selected_caption_mode(
-                    config.show_partials,
-                    config.show_translation_partials,
-                );
-                let text = lane.preview_text.unwrap_or_else(|| {
-                    display_text(lane.item, mode, translation_display, "\n")
-                });
+                let mode =
+                    selected_caption_mode(config.show_partials, config.show_translation_partials);
+                let text = lane
+                    .preview_text
+                    .unwrap_or_else(|| display_text(lane.item, mode, translation_display, "\n"));
                 if text.trim().is_empty() {
                     return None;
                 }

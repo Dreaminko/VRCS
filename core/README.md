@@ -22,8 +22,8 @@ Linux 助手按目标进程持有的 socket inode、本地/远端端点确认流
 
 `GET /api/capabilities` 沿用 Bearer 鉴权，返回 OS、arch 与各功能的
 `supported`／`available`／`reason_code`，不包含凭据。Linux 端已接入 PipeWire 麦克风／系统输出／VRChat 进程音频采集、
-Secret Service 和固定 llama.cpp b12774 的托管 Qwen CPU/Vulkan（当前面向 GNU x86_64，Linux ARM64 暂缓发布）；macOS `aarch64` 亦支持基于固定 llama.cpp b12774 Metal 运行组件的托管 Qwen 与本地 PLaMo 翻译。
-Linux GNU x86_64 支持 PLaMo 本地翻译（默认 CPU，支持 Vulkan GPU 加速），复用 b12774 运行组件（Linux ARM64 的 PLaMo 与网络接收保持禁用）。网络接收在 Linux 端仅支持 GNU `x86_64` 且需系统安装匹配的 `/usr/bin/vrcs-desktop` 与策略（AppImage 不含系统安装的程序）；在 macOS 端支持 `aarch64`，通过 `/usr/bin/osascript` 拉起会话级特权助手（`with administrator privileges`）完成抓包与取钥。OSC 发送独立，用户偏好与模型绑定保留。
+Secret Service 和固定 llama.cpp b13368 的托管 Qwen CPU/Vulkan（当前面向 GNU x86_64，Linux ARM64 暂缓发布）；macOS `aarch64` 亦支持基于固定 llama.cpp b13368 Metal 运行组件的托管 Qwen 与本地 PLaMo 翻译。
+Linux GNU x86_64 支持 PLaMo 本地翻译（默认 CPU，支持 Vulkan GPU 加速），复用 b13368 运行组件（Linux ARM64 的 PLaMo 与网络接收保持禁用）。网络接收在 Linux 端仅支持 GNU `x86_64` 且需系统安装匹配的 `/usr/bin/vrcs-desktop` 与策略（AppImage 不含系统安装的程序）；在 macOS 端支持 `aarch64`，通过 `/usr/bin/osascript` 拉起会话级特权助手（`with administrator privileges`）完成抓包与取钥。OSC 发送独立，用户偏好与模型绑定保留。
 schema 42 增加 `audio.output.device_key`／`audio.microphone.device_key`，保留旧 `device_id`。
 PipeWire key 不存在时要求重选，不回退其他设备；旧 Windows 数值 ID 不在 Linux 猜测映射。
 schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升级时保留 schema 41／42

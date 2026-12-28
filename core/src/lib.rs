@@ -61,7 +61,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use tokio::sync::{broadcast, watch};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::runtime::AppState;
@@ -74,7 +74,6 @@ pub use crate::config::{
     VrOcrDisplayMode, VrOcrWristConfig, VrOverlayConfig, VrOverlayHeadsetConfig,
     VrOverlayWristConfig, VrOverlayWristMenuConfig, WristMenuItemId,
 };
-pub use crate::ruby::{RubyAnnotation, RubyRun, RubyService};
 pub use crate::language_detect::{
     attach_detected_language_json, detect_language, has_explicit_language,
 };
@@ -82,7 +81,8 @@ pub use crate::models::{
     LiveTranslation, LiveTranslationPreview, SpeakerIdentity, Subtitle, SubtitleTranslation,
     TranslationSourceGroup,
 };
-pub use crate::subtitle_output::PresentationEvent;
+pub use crate::ruby::{RubyAnnotation, RubyRun, RubyService};
+pub use crate::subtitle_output::{PresentationEvent, PresentationEventReceiver};
 pub use crate::translation::same_translation_language;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -180,7 +180,7 @@ impl CoreHandle {
             .and_then(|address| address.parse().ok())
     }
 
-    pub fn subscribe_presentation_events(&self) -> broadcast::Receiver<PresentationEvent> {
+    pub fn subscribe_presentation_events(&self) -> PresentationEventReceiver {
         self.state
             .content
             .subtitle_output

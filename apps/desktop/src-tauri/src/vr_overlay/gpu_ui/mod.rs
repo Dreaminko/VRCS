@@ -1812,7 +1812,12 @@ mod tests {
         let (d_layout, d_draw) = engine.render_surface(&dialogue_state, &mut rt, now);
         d_layout.validate(SurfaceId::Dialogue).unwrap();
         assert!(
-            d_draw.instances.iter().filter(|i| i.kind == mask_r8).count() >= 16,
+            d_draw
+                .instances
+                .iter()
+                .filter(|i| i.kind == mask_r8)
+                .count()
+                >= 16,
             "dialogue should emit ruby and base glyphs"
         );
     }

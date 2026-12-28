@@ -76,7 +76,11 @@ fn split_plain_tokens(text: &str) -> Vec<&str> {
         }
         if b.is_ascii_whitespace() {
             let start = i;
-            while i < bytes.len() && bytes[i].is_ascii_whitespace() && bytes[i] != b'\n' && bytes[i] != b'\r' {
+            while i < bytes.len()
+                && bytes[i].is_ascii_whitespace()
+                && bytes[i] != b'\n'
+                && bytes[i] != b'\r'
+            {
                 i += 1;
             }
             out.push(&text[start..i]);
@@ -244,10 +248,8 @@ pub fn shape_ruby_runs(
         }
     }
     current.trim_trailing_whitespace();
-    if !current.clusters.is_empty() || lines.is_empty() {
-        if !current.clusters.is_empty() {
-            lines.push(current);
-        }
+    if !current.clusters.is_empty() {
+        lines.push(current);
     }
     if let Some(max_lines) = base_style.max_lines {
         lines.truncate(max_lines);
@@ -429,8 +431,8 @@ pub fn visible_tail_ruby(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::theme::Color;
+    use super::*;
 
     fn sample_runs() -> Vec<RubyRun> {
         vec![
@@ -472,14 +474,23 @@ mod tests {
         let b = engine.shape_ruby_cached(&runs, Some(400.0), style, 0.55);
         assert!(std::sync::Arc::ptr_eq(&a, &b));
         assert_eq!(a.line_count, 1);
-        assert!(a.height > 36.0, "dual-row ruby height should exceed single-row base height");
-        assert!(a.glyphs.len() >= 3, "expected 2 furigana glyphs + 1 kanji glyph");
+        assert!(
+            a.height > 36.0,
+            "dual-row ruby height should exceed single-row base height"
+        );
+        assert!(
+            a.glyphs.len() >= 3,
+            "expected 2 furigana glyphs + 1 kanji glyph"
+        );
         // Upper furigana glyphs have smaller y and dimmed alpha compared to base kanji glyph.
         let ruby_glyphs: Vec<_> = a.glyphs.iter().filter(|g| g.color.a < 0.95).collect();
         let base_glyphs: Vec<_> = a.glyphs.iter().filter(|g| g.color.a >= 0.95).collect();
         assert!(!ruby_glyphs.is_empty() && !base_glyphs.is_empty());
         let max_ruby_y = ruby_glyphs.iter().map(|g| g.y).fold(0.0f32, f32::max);
-        let min_base_y = base_glyphs.iter().map(|g| g.y).fold(f32::INFINITY, f32::min);
+        let min_base_y = base_glyphs
+            .iter()
+            .map(|g| g.y)
+            .fold(f32::INFINITY, f32::min);
         assert!(
             max_ruby_y < min_base_y,
             "furigana y ({max_ruby_y}) must sit above base kanji y ({min_base_y})"
@@ -503,7 +514,9 @@ mod tests {
         let fitted = visible_tail_ruby(&mut engine, &long_runs, 340.0, 1, style, 0.55);
         assert!(!fitted.is_empty());
         match &fitted[0] {
-            RubyRun::Plain { t } => assert!(t.starts_with('…'), "expected leading ellipsis, got {t}"),
+            RubyRun::Plain { t } => {
+                assert!(t.starts_with('…'), "expected leading ellipsis, got {t}")
+            }
             other => panic!("expected leading Plain ellipsis, got {other:?}"),
         }
         // Every RubyRun::Ruby in the truncated tail must match one of the original intact pairs!
@@ -529,6 +542,10 @@ mod tests {
             0.55,
         );
         assert_eq!(shaped.line_count, 1);
-        assert!(shaped.width <= 341.0, "fitted tail width {} exceeded 340px", shaped.width);
+        assert!(
+            shaped.width <= 341.0,
+            "fitted tail width {} exceeded 340px",
+            shaped.width
+        );
     }
 }

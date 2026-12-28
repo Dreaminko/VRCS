@@ -69,11 +69,7 @@ impl ModelDirectoryChange {
     }
 
     pub(super) async fn rollback(&mut self, state: &SettingsContext) -> Result<(), String> {
-        if !self.models_moved
-            && !self.translation_moved
-            && !self.ocr_moved
-            && !self.ruby_moved
-        {
+        if !self.models_moved && !self.translation_moved && !self.ocr_moved && !self.ruby_moved {
             return Ok(());
         }
         state.content.local_translation_models.cancel().await;

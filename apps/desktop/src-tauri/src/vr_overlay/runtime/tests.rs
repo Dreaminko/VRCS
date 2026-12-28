@@ -286,3 +286,44 @@ fn connect_error_classification_and_backoff_are_bounded() {
     assert_eq!(reconnect_backoff(5), Duration::from_secs(30));
     assert_eq!(reconnect_backoff(99), Duration::from_secs(30));
 }
+
+#[cfg(any(windows, linux_vr))]
+#[test]
+fn custom_font_slot_updates_revision_only_on_change() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    };
+
+    let slot = Mutex::new(None);
+    let revision = AtomicU64::new(0);
+
+    // Setting None when already None should not bump revision.
+    assert!(!super::update_custom_font_slot(&slot, &revision, None));
+    assert_eq!(revision.load(Ordering::Acquire), 0);
+
+    // Setting a font bumps revision and stores the value.
+    assert!(super::update_custom_font_slot(
+        &slot,
+        &revision,
+        Some("/tmp/custom.ttf".into()),
+    ));
+    assert_eq!(revision.load(Ordering::Acquire), 1);
+    assert_eq!(
+        *super::lock_unpoisoned(&slot),
+        Some("/tmp/custom.ttf".into())
+    );
+
+    // Setting the same font again is a no-op.
+    assert!(!super::update_custom_font_slot(
+        &slot,
+        &revision,
+        Some("/tmp/custom.ttf".into()),
+    ));
+    assert_eq!(revision.load(Ordering::Acquire), 1);
+
+    // Clearing the font bumps revision again.
+    assert!(super::update_custom_font_slot(&slot, &revision, None));
+    assert_eq!(revision.load(Ordering::Acquire), 2);
+    assert_eq!(*super::lock_unpoisoned(&slot), None);
+}

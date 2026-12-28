@@ -6,7 +6,9 @@ use cosmic_text::{Align, Wrap};
 use taffy::prelude::*;
 use vrcs_core::ruby::RubyService;
 
-use super::{add_circle_button, resolve_message_lines, single_line_style, surface_size, text_style};
+use super::{
+    add_circle_button, resolve_message_lines, single_line_style, surface_size, text_style,
+};
 use crate::vr_overlay::gpu_ui::SurfaceRuntimeState;
 use crate::vr_overlay::gpu_ui::caption::visible_caption_messages;
 use crate::vr_overlay::gpu_ui::draw::DrawList;
@@ -65,7 +67,10 @@ pub fn render_dialogue(
             let cfg = svc.config();
             (cfg.enabled && cfg.surfaces.vr_panel, cfg.font_scale)
         })
-        .unwrap_or((false, crate::vr_overlay::gpu_ui::ruby_layout::DEFAULT_RUBY_FONT_SCALE));
+        .unwrap_or((
+            false,
+            crate::vr_overlay::gpu_ui::ruby_layout::DEFAULT_RUBY_FONT_SCALE,
+        ));
 
     let mut ui = UiBuilder::new(text, theme, w, h);
     let root = ui.root();

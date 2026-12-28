@@ -221,7 +221,6 @@ export function ApiManagementSettingsSection({
   const editingProfile = editor?.id
     ? visibleProfiles.find((profile) => profile.id === editor.id && !profile.managed)
     : undefined;
-  const editingFeedback = editingProfile && profiles.rowFeedback[editingProfile.id];
   const testableCapabilities = editingProfile ? profileEnabledCapabilities(editingProfile).filter(
     (capability) => capability !== "speech_to_text"
       || recognitionServicesForProfile(editingProfile, profiles.providerDefinitions).length > 0,
@@ -231,6 +230,7 @@ export function ApiManagementSettingsSection({
     || JSON.stringify(apiProfileFromEditorDraft(editor)) !== JSON.stringify(apiProfileFromEditorDraft(
       apiProfileDraftFromView(editingProfile, profiles.providerDefinitions),
     ))));
+  const editingFeedback = editingProfile && !testRequiresSave ? profiles.rowFeedback[editingProfile.id] : undefined;
   const credentialReadyForTest = editingProfile && (!editingProfile.capabilities.requires_api_key || editingProfile.credential.configured);
   const editorModels = editingProfile ? profiles.modelCatalogs[editingProfile.id] : undefined;
   const capabilityTests: ApiCapabilityTests | undefined = editingProfile && editor

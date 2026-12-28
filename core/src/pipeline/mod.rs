@@ -420,13 +420,9 @@ mod tests {
         let db = Arc::new(Mutex::new(
             Database::open(std::path::Path::new(":memory:")).unwrap(),
         ));
-        let (subtitles, _) = broadcast::channel(4);
         let (live, _) = broadcast::channel(4);
         let (catalog, _) = broadcast::channel(4);
-        let (translations, _) = broadcast::channel(4);
         let output = crate::subtitle_output::SubtitleLifecyclePublisher::with_domain_events(
-            subtitles,
-            translations,
             crate::osc::OscChatboxDispatcher::new(crate::config::OscConfig::default()),
             events,
         );
@@ -476,15 +472,12 @@ mod tests {
         let db = Arc::new(Mutex::new(
             Database::open(&directory.path().join("test.db")).unwrap(),
         ));
-        let (tx, mut rx) = broadcast::channel(4);
         let (live_tx, _) = broadcast::channel(4);
         let (catalog_tx, mut catalog_rx) = broadcast::channel(4);
-        let (translation_tx, _) = broadcast::channel(4);
         let output = crate::subtitle_output::SubtitleLifecyclePublisher::new(
-            tx,
-            translation_tx,
             crate::osc::OscChatboxDispatcher::new(crate::config::OscConfig::default()),
         );
+        let mut rx = output.subscribe();
         let translation = crate::translation::TranslationDispatcher::new(
             Arc::new(crate::translation::TranslationService::new().unwrap()),
             Arc::clone(&db),
@@ -514,7 +507,12 @@ mod tests {
             .await
             .unwrap();
 
-        let published = rx.recv().await.unwrap();
+        let published = match rx.recv().await.unwrap().as_ref() {
+            crate::subtitle_output::SubtitleLifecycleEvent::Final { subtitle, .. } => {
+                subtitle.clone()
+            }
+            other => panic!("expected Final lifecycle event, got {other:?}"),
+        };
         assert_eq!(published.text, "こんにちは");
         assert_eq!(published.source, "microphone");
         let updated = match catalog_rx.recv().await.unwrap().event {

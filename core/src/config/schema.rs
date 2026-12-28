@@ -538,7 +538,13 @@ mod tests {
         );
         assert_keys(
             &value["ruby"]["surfaces"],
-            ["anki_export", "compact", "desktop", "vr_headset", "vr_panel"],
+            [
+                "anki_export",
+                "compact",
+                "desktop",
+                "vr_headset",
+                "vr_panel",
+            ],
         );
         assert_keys(&value["ruby"]["languages"], ["ja"]);
         assert_keys(&value["ruby"]["languages"]["ja"], ["enabled", "script"]);

@@ -88,7 +88,10 @@ pub fn render_reader(
             let cfg = svc.config();
             (cfg.enabled && cfg.surfaces.vr_panel, cfg.font_scale)
         })
-        .unwrap_or((false, crate::vr_overlay::gpu_ui::ruby_layout::DEFAULT_RUBY_FONT_SCALE));
+        .unwrap_or((
+            false,
+            crate::vr_overlay::gpu_ui::ruby_layout::DEFAULT_RUBY_FONT_SCALE,
+        ));
 
     let vision = reader.mode == ViewMode::Vision;
     let streaming = vision && reader.status == "streaming";
@@ -383,13 +386,7 @@ pub fn render_reader(
         if let Some(runs) =
             annotate_multiline_runs(&reader.source, None, ruby, ruby_surface_enabled)
         {
-            ui.add_ruby_text(
-                card,
-                runs,
-                source_node_style,
-                source_text_style,
-                ruby_scale,
-            );
+            ui.add_ruby_text(card, runs, source_node_style, source_text_style, ruby_scale);
         } else {
             ui.add_text(card, &reader.source, source_node_style, source_text_style);
         }

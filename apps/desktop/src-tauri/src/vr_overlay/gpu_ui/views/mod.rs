@@ -43,7 +43,9 @@ pub(super) fn resolve_message_lines(
     let orig_explicit = msg.original.as_ref().and_then(|o| o.language.as_deref());
 
     if !msg.lines.is_empty() {
-        let cap = max_lines_split.unwrap_or(msg.lines.len()).min(msg.lines.len());
+        let cap = max_lines_split
+            .unwrap_or(msg.lines.len())
+            .min(msg.lines.len());
         let mut out = Vec::with_capacity(cap);
         for line in msg.lines.iter().take(cap) {
             if !line.preset_ruby.is_empty() && has_ruby_runs(&line.preset_ruby) {

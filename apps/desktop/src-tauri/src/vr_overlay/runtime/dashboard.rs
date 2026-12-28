@@ -1,6 +1,6 @@
 use tauri::AppHandle;
 #[cfg(any(windows, linux_vr))]
-use tauri::{Emitter, Manager as _};
+use tauri::Emitter;
 
 use super::state::WorkerState;
 use super::{ResourceState, VrOverlayStatus};
@@ -29,8 +29,6 @@ use crate::vr_overlay::dashboard::{
 #[cfg(any(windows, linux_vr))]
 use crate::vr_overlay::placement::Mode;
 #[cfg(any(windows, linux_vr))]
-use crate::vr_overlay::surface::SurfaceHub;
-#[cfg(any(windows, linux_vr))]
 use crate::vr_overlay::surface_protocol::{SurfaceId, SurfaceLayout, SurfaceView};
 
 #[cfg(any(windows, linux_vr))]
@@ -47,20 +45,15 @@ pub(super) fn update_dashboard(
         return;
     };
     if business {
-        let notice = lock_unpoisoned(&state.controls)
-            .player_audio()
-            .notice
-            .clone();
+        let notice = lock_unpoisoned(&state.bridge).player_audio().notice.clone();
         if view.player_audio_notice != notice {
             Arc::make_mut(view).player_audio_notice = notice;
         }
     }
     let view = view.clone();
     // Error backoff is not a user hide and must not reset the Surface recovery budget.
-    if backend.dashboard_visible()
-        && let Err(error) = state.dashboard.surface.request(app)
-    {
-        tracing::warn!(%error, "Failed to request VR dashboard surface");
+    if backend.dashboard_visible() {
+        state.dashboard.surface.request(&mut state.surfaces.store);
     }
     if state
         .dashboard
@@ -84,7 +77,7 @@ pub(super) fn update_dashboard(
             };
             status.dashboard.last_error_code = None;
         }
-        Err(error) => handle_dashboard_error(app, state, status, backend, error),
+        Err(error) => handle_dashboard_error(state, status, backend, error),
     }
 }
 
@@ -100,9 +93,8 @@ fn present_dashboard_surface(
     // The OpenXR settings quad can open on this tick (menu button or wrist
     // menu); request its surface before the refresh path skips a dormant tab.
     if backend.dashboard_visible() {
-        state.dashboard.surface.request(app)?;
+        state.dashboard.surface.request(&mut state.surfaces.store);
     }
-    let hub = app.state::<SurfaceHub>();
     // Keep the tab registered, but avoid rendering the dashboard surface while hidden.
     if !backend.dashboard_visible() {
         let _ = backend.poll_dashboard_events()?;
@@ -111,12 +103,11 @@ fn present_dashboard_surface(
         state.dashboard.repeat = None;
         return Ok(false);
     }
-    let dark = lock_unpoisoned(&state.controls).dark();
+    let dark = lock_unpoisoned(&state.bridge).dark();
     let published_business = business && state.dashboard.surface.is_active();
     // Revoke stale input before polling; only the renderer owns recovery decisions.
     if published_business {
-        hub.publish(
-            app,
+        state.surfaces.store.publish(
             SurfaceId::Dashboard,
             SurfaceView::Dashboard {
                 dark,
@@ -125,16 +116,16 @@ fn present_dashboard_surface(
             },
             state.dashboard.state.hovered,
             state.dashboard.state.pressed,
-        )?;
+        );
     }
     let previous_ui = state.dashboard.state.ui.clone();
-    let mut layout = hub.layout(SurfaceId::Dashboard);
+    let mut layout = state.surfaces.store.layout(SurfaceId::Dashboard);
     let events = backend.poll_dashboard_events()?;
-    process_dashboard_pointer_events(app, state, backend, &view, &hub, &mut layout, events);
-    process_dashboard_repeat(app, state, backend, &view, &hub, layout);
+    process_dashboard_pointer_events(app, state, backend, &view, &mut layout, events);
+    process_dashboard_repeat(app, state, backend, &view, layout);
     let ready = if (business && !published_business) || previous_ui != state.dashboard.state.ui {
         state.dashboard.surface.present(
-            app,
+            &mut state.surfaces.store,
             backend,
             OverlayKind::Dashboard,
             SurfaceView::Dashboard {
@@ -147,7 +138,7 @@ fn present_dashboard_surface(
         )?
     } else {
         state.dashboard.surface.refresh(
-            app,
+            &mut state.surfaces.store,
             backend,
             OverlayKind::Dashboard,
             Some((
@@ -169,7 +160,6 @@ fn process_dashboard_pointer_events(
     state: &mut WorkerState,
     backend: &mut Backend,
     view: &DashboardViewModel,
-    hub: &SurfaceHub,
     layout: &mut Option<Arc<SurfaceLayout>>,
     events: Vec<DashboardPointerEvent>,
 ) {
@@ -179,9 +169,7 @@ fn process_dashboard_pointer_events(
             | DashboardPointerEvent::Down { x, y }
             | DashboardPointerEvent::Up { x, y } => (x, y),
             DashboardPointerEvent::Scroll { delta } => {
-                if let Err(error) = hub.scroll(app, SurfaceId::Dashboard, delta) {
-                    tracing::debug!(%error, "VR dashboard scroll unavailable");
-                }
+                state.surfaces.store.scroll(SurfaceId::Dashboard, delta);
                 continue;
             }
             DashboardPointerEvent::Shown | DashboardPointerEvent::Hidden => {
@@ -260,7 +248,8 @@ fn process_dashboard_pointer_events(
                     if let DashboardCommand::PlayerAudio { request_id, action } = command {
                         crate::vr_overlay::player_audio_runtime::activate(
                             app,
-                            &state.controls,
+                            &mut state.surfaces.store,
+                            &state.bridge,
                             SurfaceId::Dashboard,
                             request_id,
                             action,
@@ -290,7 +279,6 @@ fn process_dashboard_repeat(
     state: &mut WorkerState,
     backend: &mut Backend,
     view: &DashboardViewModel,
-    hub: &SurfaceHub,
     layout: Option<Arc<SurfaceLayout>>,
 ) {
     let Some(mut repeat) = state.dashboard.repeat.take() else {
@@ -299,7 +287,7 @@ fn process_dashboard_repeat(
     let keep = if view.player_audio_notice.is_some() {
         false
     } else {
-        match layout.or_else(|| hub.layout(SurfaceId::Dashboard)) {
+        match layout.or_else(|| state.surfaces.store.layout(SurfaceId::Dashboard)) {
             None => true,
             Some(current_layout) => {
                 if state.dashboard.state.hovered != Some(repeat.region) {
@@ -338,7 +326,6 @@ fn process_dashboard_repeat(
 
 #[cfg(any(windows, linux_vr))]
 fn handle_dashboard_error(
-    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     backend: &mut Backend,
@@ -364,13 +351,8 @@ fn handle_dashboard_error(
     // `reset_dashboard` cleared the renderer request flag. Keep the
     // OpenXR modal alive so its error placeholder is not hidden by
     // the same tick's `finish_tick`.
-    if backend.dashboard_visible()
-        && let Err(request_error) = state.dashboard.surface.request(app)
-    {
-        tracing::warn!(
-            error = %request_error,
-            "Failed to request VR dashboard surface"
-        );
+    if backend.dashboard_visible() {
+        state.dashboard.surface.request(&mut state.surfaces.store);
     }
     state.dashboard.retry_at = Some(Instant::now() + Duration::from_secs(1));
     status.dashboard.visible = false;
@@ -396,31 +378,40 @@ fn dispatch_dashboard_action(
         DashboardAction::EnterLayoutEdit => {
             let head = backend.ocr_tracking().ok().map(|t| t.0);
             {
-                let mut edit = lock_unpoisoned(&state.surfaces.layout_edit);
-                edit.enter(&state.config, backend.system_dashboard_visible(), head);
+                let mut bridge = lock_unpoisoned(&state.bridge);
+                bridge.layout_edit_mut().enter(
+                    &state.config,
+                    backend.system_dashboard_visible(),
+                    head,
+                );
             }
             backend.close_dashboard();
             {
-                let mut edit = lock_unpoisoned(&state.surfaces.layout_edit);
-                edit.on_dashboard_visibility(backend.system_dashboard_visible(), head);
+                let mut bridge = lock_unpoisoned(&state.bridge);
+                bridge
+                    .layout_edit_mut()
+                    .on_dashboard_visibility(backend.system_dashboard_visible(), head);
             }
             state.dashboard.state.ui.display_editor = None;
             state.dashboard.state.ui.picker = None;
             return;
         }
         DashboardAction::CommitLayoutEdit => {
-            let owner_epoch = lock_unpoisoned(&state.controls).snapshot().owner_epoch;
-            let req = lock_unpoisoned(&state.surfaces.layout_edit).begin_commit(owner_epoch);
+            let req = lock_unpoisoned(&state.bridge).begin_layout_edit_commit();
             match req {
                 Ok(Some(payload)) => {
+                    let owner_epoch = payload.owner_epoch;
                     let req_id = payload.id;
                     if let Err(error) = app.emit_to(
                         "main",
                         crate::vr_overlay::layout_edit::EDIT_TOOLBAR_COMMIT_EVENT,
                         payload,
                     ) {
-                        lock_unpoisoned(&state.surfaces.layout_edit)
-                            .resolve_commit(req_id, Some(error.to_string()));
+                        lock_unpoisoned(&state.bridge).resolve_layout_edit(
+                            owner_epoch,
+                            req_id,
+                            Some(error.to_string()),
+                        );
                     }
                 }
                 Ok(None) => {}
@@ -429,11 +420,11 @@ fn dispatch_dashboard_action(
             return;
         }
         DashboardAction::CancelLayoutEdit => {
-            lock_unpoisoned(&state.surfaces.layout_edit).cancel();
+            lock_unpoisoned(&state.bridge).layout_edit_mut().cancel();
             return;
         }
         DashboardAction::ResetLayoutEdit => {
-            lock_unpoisoned(&state.surfaces.layout_edit).reset_all();
+            lock_unpoisoned(&state.bridge).layout_edit_mut().reset_all();
             return;
         }
         DashboardAction::RecenterDialogue | DashboardAction::AttachDialogue => {
@@ -442,14 +433,14 @@ fn dispatch_dashboard_action(
             } else {
                 Mode::Wrist
             };
-            state.surfaces.ui.place(app, backend, &state.controls, mode);
+            state.surfaces.ui.place(app, backend, mode);
             return;
         }
         _ => {}
     }
     let control = {
-        let hub = lock_unpoisoned(&state.controls);
-        let view = hub.snapshot();
+        let bridge = lock_unpoisoned(&state.bridge);
+        let view = bridge.snapshot();
         match &action {
             DashboardAction::ToggleWrist => {
                 Some(ControlAction::SetWristEnabled(!view.items[0].requested))
@@ -470,7 +461,7 @@ fn dispatch_dashboard_action(
         }
     };
     if let Some(control) = control {
-        dispatch_control(app, &state.controls, ControlSource::Dashboard, control);
+        dispatch_control(app, &state.bridge, ControlSource::Dashboard, control);
     } else if let Err(error) = app.emit_to("main", "vr-dashboard-action", action) {
         tracing::warn!(%error, "SteamVR dashboard action emit failed");
     }

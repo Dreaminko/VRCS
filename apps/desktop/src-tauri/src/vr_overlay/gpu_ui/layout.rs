@@ -559,12 +559,8 @@ impl<'a> UiBuilder<'a> {
                                     align: cosmic_text::Align::Left,
                                     ..*style
                                 };
-                                let s = text.shape_ruby_cached(
-                                    runs,
-                                    max_w,
-                                    measure_style,
-                                    *ruby_scale,
-                                );
+                                let s =
+                                    text.shape_ruby_cached(runs, max_w, measure_style, *ruby_scale);
                                 let w = known.width.unwrap_or(s.width);
                                 let h = known.height.unwrap_or(s.height);
                                 *shaped = Some(s);
@@ -997,9 +993,9 @@ fn emit_node(
                     .max(1.0);
                 let reshaper;
                 let final_shaped = if style.align != cosmic_text::Align::Left {
-                    reshaper = ctx
-                        .text
-                        .shape_ruby_cached(runs, Some(content_w), *style, *ruby_scale);
+                    reshaper =
+                        ctx.text
+                            .shape_ruby_cached(runs, Some(content_w), *style, *ruby_scale);
                     &reshaper
                 } else {
                     shaped

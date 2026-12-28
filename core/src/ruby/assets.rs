@@ -115,7 +115,9 @@ impl RubyAssets {
             let assets = self.clone();
             let verified = tokio::task::spawn_blocking(move || assets.verify_installed())
                 .await
-                .map_err(|error| format!("Ruby dictionary verification worker failed: {error}"))??;
+                .map_err(|error| {
+                    format!("Ruby dictionary verification worker failed: {error}")
+                })??;
             let mut status = self.status.write().expect("ruby status lock");
             if verified {
                 status.state = RubyAssetState::Ready;
@@ -162,7 +164,8 @@ impl RubyAssets {
                         .unwrap_or_else(|error| error.into_inner());
                     if status.state == RubyAssetState::Downloading {
                         status.state = RubyAssetState::Error;
-                        status.error = Some("Ruby dictionary download terminated unexpectedly".into());
+                        status.error =
+                            Some("Ruby dictionary download terminated unexpectedly".into());
                     }
                 }
             }
@@ -202,7 +205,11 @@ impl RubyAssets {
     }
 
     pub(crate) async fn cancel_download(&self) -> RubyAssetStatus {
-        let task = self.download_task.lock().expect("ruby download lock").take();
+        let task = self
+            .download_task
+            .lock()
+            .expect("ruby download lock")
+            .take();
         if let Some(task) = task.filter(|t| !t.is_finished()) {
             task.abort();
             let _ = task.await;

@@ -183,6 +183,8 @@
   .theme-toggle-group.has-slider.is-sliding::before,
   .time-format-toggle-group.has-slider.is-sliding::before { transition: none; }
 }
+:root[data-reduced-motion="true"] .theme-toggle-group.has-slider.is-sliding::before,
+:root[data-reduced-motion="true"] .time-format-toggle-group.has-slider.is-sliding::before { transition: none; }
 .system-scale-input {
   display: grid;
   width: 128px;

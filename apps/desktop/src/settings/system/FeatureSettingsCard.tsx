@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { usePlatformCapabilities } from "../../core-client/capabilities";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import { OscInboundIcon } from "../../shared/ui/OscInboundIcon";
+import { SegmentedToggleGroup } from "../../shared/ui/SegmentedToggleGroup";
 import { UniTextIcon } from "../../shared/ui/UniTextIcon";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import {
@@ -156,7 +157,7 @@ export function FeatureSettingsCard({
         <div>
           <strong>{t("settings.features.mode")}</strong>
         </div>
-        <div className="theme-toggle-group system-features-mode-group" role="group" aria-label={t("settings.features.mode")}>
+        <SegmentedToggleGroup className="system-features-mode-group" aria-label={t("settings.features.mode")}>
           {FEATURE_PRESET_MODES.map((mode) => (
             <button
               key={mode}
@@ -169,7 +170,7 @@ export function FeatureSettingsCard({
               {t(`settings.features.modes.${mode}`)}
             </button>
           ))}
-        </div>
+        </SegmentedToggleGroup>
       </div>
       <SettingsDisclosure open={customOpen}>
         <div className="system-features-buckets">

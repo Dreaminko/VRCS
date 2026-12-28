@@ -33,7 +33,8 @@ test("settings follow the configured translation, recognition, network and VR se
       import { DEFAULT_VISION_SETTINGS } from './src/settings/vision-settings';
       import { WindowsCapabilities } from './tests/fixtures/platform-capabilities';
       await i18next.use(initReactI18next).init({ lng: 'en', resources: { en: { translation: {
-        settings: { apiManagement: { confirmDelete: 'Delete {{name}}? {{impact}}', affectedFeatures: 'Affected: {{features}}', usedBy: 'Linked: {{features}}' } },
+        settings: { apiManagement: { confirmDelete: 'Delete {{name}}? {{impact}}', affectedFeatures: 'Affected: {{features}}',
+          usedBy: 'Linked: {{features}}', automaticTestModel: 'Auto {{model}}' } },
       } } } });
       const profile = (id, provider, llm, local = false) => ({
         id, name: id, provider, provider_display_name: provider, is_local: local,
@@ -70,6 +71,7 @@ test("settings follow the configured translation, recognition, network and VR se
             .flatMap(item => item.enabled_capabilities))], models: [] }] }));
       let failCatalogs = false, failSave = true, failProfileReads = false, failSettingsRefresh = false, failDiagnostic = false;
       let profileReads = 0, providerReads = 0, deferTest = false, cancelledTests = 0, profileWrites = 0, deletionPreviews = 0;
+      let serviceOnly = false;
       const diagnostics = [];
       window.fetch = async (url, init = {}) => {
         const requestUrl = new URL(String(url)); const path = requestUrl.pathname;
@@ -106,10 +108,14 @@ test("settings follow the configured translation, recognition, network and VR se
           if (deferTest) return new Promise((resolve, reject) => {
             init.signal.addEventListener('abort', () => { cancelledTests++; reject(init.signal.reason); }, { once: true });
           });
-          data = { ok: true, latency_ms: 617, checks: [
-            { name: 'configuration', status: 'passed' }, { name: 'completion', status: 'passed' },
+          const auto = requestUrl.searchParams.get('capability') === 'text_generation';
+          const speech = requestUrl.searchParams.get('capability') === 'speech_to_text';
+          data = { ok: true, latency_ms: 617, tested_model: auto ? 'auto-chat' : speech ? 'custom-asr' : 'custom-vision',
+            model_source: auto ? 'automatic' : 'configured', checks: [
+            { name: 'configuration', status: 'passed' }, { name: speech ? 'recognition' : 'completion', status: 'passed' },
           ] };
-          if (failDiagnostic) data = { ok: false, checks: [
+          if (serviceOnly) data = { ok: true, checks: [{ name: 'completion', status: 'passed' }] };
+          if (failDiagnostic) data = { ok: false, tested_model: 'missing-vision', model_source: 'configured', checks: [
             { name: 'completion', status: 'failed', code: 'llm.test_model_unavailable', detail: 'No matching model' },
           ] };
         }
@@ -193,9 +199,9 @@ test("settings follow the configured translation, recognition, network and VR se
         check(deletionPreviews === 1, 'Delete confirmation uses the current server preview');
         check(document.querySelector('.confirm-dialog').textContent.includes('conversation_titles'), 'Delete confirmation includes linked title generation');
         [...document.querySelectorAll('.confirm-dialog button')].find(button => button.textContent.includes('common.cancel')).click();
-        await settle();
+        await wait(() => !document.querySelector('.confirm-dialog'));
         apiRow.querySelector('[aria-label="common.edit"]').click();
-        await wait(() => document.querySelector('.api-profile-editor'));
+        await wait(() => document.querySelector('form.api-profile-editor'));
         check(!document.querySelector('.api-profile-editor [data-profile-field=api_key] input').disabled, 'A locked supported keyring still accepts an explicit replacement key');
         check(!document.querySelector('.api-profile-editor button[type=submit]').disabled, 'A locked supported keyring does not prevent an explicit save');
         check(document.querySelectorAll('.api-profile-editor [role=status]').length === 1, 'A locked credential shows one availability notice');
@@ -205,7 +211,7 @@ test("settings follow the configured translation, recognition, network and VR se
           check(toggle.parentElement.querySelector('[aria-label="settings.apiManagement.' + label + '"]'),
             'The test action sits beside its matching capability switch');
         }
-        document.querySelector('.api-profile-editor').requestSubmit();
+        document.querySelector('form.api-profile-editor').requestSubmit();
         await wait(() => document.querySelector('.confirm-dialog'));
         check(profileWrites === 0, 'An update with side effects waits for confirmation');
         document.querySelector('.confirm-dialog .api-danger-button').click();
@@ -216,19 +222,19 @@ test("settings follow the configured translation, recognition, network and VR se
         check(document.querySelector('.api-profile-editor input[aria-invalid=true]') === document.activeElement,
           'Server validation highlights and focuses the rejected field; active element: ' + document.activeElement.outerHTML.slice(0, 250));
         [...document.querySelectorAll('.api-profile-editor button')].find(button => button.textContent.includes('common.cancel')).click();
-        await settle();
+        await wait(() => !document.querySelector('form.api-profile-editor'));
         failSave = false;
         for (const failure of ['settings', 'catalog']) {
           failSettingsRefresh = failure === 'settings';
           failProfileReads = failure === 'catalog';
           apiRow.querySelector('[aria-label="common.edit"]').click();
-          await wait(() => document.querySelector('.api-profile-editor'));
-          document.querySelector('.api-profile-editor').requestSubmit();
+          await wait(() => document.querySelector('form.api-profile-editor'));
+          document.querySelector('form.api-profile-editor').requestSubmit();
           await wait(() => document.querySelector('.confirm-dialog'));
           document.querySelector('.confirm-dialog .api-danger-button').click();
-          await wait(() => !document.querySelector('.api-profile-editor')
+          await wait(() => !document.querySelector('form.api-profile-editor')
             || document.querySelector('.api-profile-editor [role=alert]'));
-          check(!document.querySelector('.api-profile-editor'), 'A saved profile closes the editor when the ' + failure + ' refresh fails');
+          check(!document.querySelector('form.api-profile-editor'), 'A saved profile closes the editor when the ' + failure + ' refresh fails');
           check(apiRow.textContent.includes('profileSaved') && apiRow.textContent.includes('refreshFailed'), 'Save success and refresh failure remain distinct');
         }
         failSettingsRefresh = false;
@@ -259,11 +265,27 @@ test("settings follow the configured translation, recognition, network and VR se
           check(!new URL(diagnostics.find(url => new URL(url).searchParams.get('capability') === capability)).searchParams.has('model'),
             'Diagnostics select the model automatically');
           await wait(() => document.querySelector('.api-profile-capabilities').textContent.includes('connectionSucceeded'));
+          const feedback = () => document.querySelector('.api-profile-tests').textContent;
+          check(feedback().includes(id === 'text' ? 'Auto auto-chat' : 'custom-vision'),
+            'Connection feedback identifies the model and marks automatic selection');
+          if (id === 'text') {
+            const nameInput = document.querySelector('.api-profile-editor [data-profile-field=name] input');
+            await fill(nameInput, 'Edited after test');
+            check(!feedback().includes('connectionSucceeded'), 'An unsaved profile does not show an old success');
+            await fill(nameInput, id);
+            serviceOnly = true;
+            testButton().click();
+            await wait(() => feedback().includes('connectionServiceOnly'));
+            check(!feedback().includes('auto-chat'), 'A service-only result makes no claim about a previous model');
+            serviceOnly = false;
+          }
           check(!testButton().disabled, 'The editor is available after diagnostics finish');
           if (id === 'image') {
             failDiagnostic = true;
             testButton().click();
             await wait(() => document.querySelector('.api-profile-capabilities').textContent.includes('No matching model'));
+            check(feedback().includes('missing-vision') && !feedback().includes('connectionSucceeded'),
+              'A failed probe replaces the previous model and success message');
             check(!document.querySelector('.api-profile-capabilities').textContent.includes('profile.invalid'),
               'Missing test models show a model error instead of an invalid profile');
             failDiagnostic = false;
@@ -297,7 +319,7 @@ test("settings follow the configured translation, recognition, network and VR se
         check(draft.translation.microphone_targets[1].profile_id === 'deepseek'
           && draft.translation.microphone_targets[1].model === 'deepseek-v4-flash', 'Added route keeps a matching provider and model without a catalog');
         await setRoutes([target('local', 'ja', 'custom-local-model')]);
-        check(document.querySelector('.translation-privacy-notice').textContent.includes('contextPrivacyLocal'), 'Local routes show local privacy scope');
+        check(!document.querySelector('.translation-privacy-notice'), 'Local-only routes omit the cloud notice');
         addRoute();
         await wait(() => draft.translation.microphone_targets.length === 2);
         check(draft.translation.microphone_targets[0].model === 'custom-local-model'
@@ -327,8 +349,9 @@ test("settings follow the configured translation, recognition, network and VR se
         asrActions.updateRecognitionService('fun_asr_realtime');
         await wait(() => draft.asr.backend === 'fun_asr_realtime');
         check(draft.vad.silence_seconds === 0.2, 'Service selection raises the silence threshold to the Fun-ASR minimum');
-        check(document.querySelector('input[type=range]').min === '0.2', 'The Fun-ASR slider cannot select an invalid threshold');
-        check(document.querySelectorAll('input[type=range]').length === 1, 'Fun-ASR hides local max segment and smart turn controls');
+        const vadSliders = () => document.querySelectorAll('.recognition-config-fields input[type=range]');
+        check(vadSliders()[0].min === '0.2', 'The Fun-ASR slider cannot select an invalid threshold');
+        check(vadSliders().length === 1, 'Fun-ASR hides local max segment and smart turn controls');
         await update({ asr: { ...draft.asr, backend: 'qwen_local_managed', active_profile_id: null }, vad: { ...draft.vad, silence_seconds: 0.1 } });
         asrActions.updateRecognitionSource('asr');
         await wait(() => draft.asr.backend === 'fun_asr_realtime');
@@ -336,12 +359,13 @@ test("settings follow the configured translation, recognition, network and VR se
         await update({ vad: { ...draft.vad, silence_seconds: 0.5 } });
         asrActions.updateRecognitionService('qwen_realtime');
         await wait(() => draft.asr.backend === 'qwen_realtime');
-        check(draft.vad.silence_seconds === 0.5 && document.querySelector('input[type=range]').min === '0.1', 'Switching services preserves valid user thresholds');
-        check(document.querySelectorAll('input[type=range]').length === 2, 'Local VAD services show both silence and max segment sliders');
+        check(draft.vad.silence_seconds === 0.5 && vadSliders()[0].min === '0.1', 'Switching services preserves valid user thresholds');
+        check(vadSliders().length === 2, 'Local VAD services show both silence and max segment sliders');
         document.querySelector('.api-profile-row[aria-label=asr] [aria-label="common.edit"]').click();
         await wait(() => document.querySelector('.api-profile-capability-row .api-profile-test-button'));
         document.querySelector('.api-profile-capabilities [aria-label="settings.apiManagement.testAsr"]').click();
         await wait(() => diagnostics.some(url => new URL(url).searchParams.get('capability') === 'speech_to_text'));
+        await wait(() => document.querySelector('.api-profile-tests').textContent.includes('custom-asr'));
         check(new URL(diagnostics.find(url => new URL(url).searchParams.get('capability') === 'speech_to_text')).searchParams.get('service_id') === 'qwen_realtime', 'ASR diagnostics test the selected service instead of the first service');
         await wait(() => !document.querySelector('.api-profile-capabilities button')?.disabled);
         [...document.querySelectorAll('.api-profile-editor-actions button')].find(button => button.textContent.includes('common.cancel')).click();

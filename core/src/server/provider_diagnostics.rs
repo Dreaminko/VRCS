@@ -15,6 +15,9 @@ use crate::providers::{
 use super::cloud::{ensure_asr_profile_ready, profile_api_key, profile_not_found};
 use super::{ApiResult, ServiceContext, api_error};
 
+mod target;
+use target::TestTarget;
+
 #[derive(Default, Deserialize)]
 pub(super) struct TestProfileQuery {
     capability: Option<String>,
@@ -47,67 +50,51 @@ pub(super) async fn credential_test(
         .as_deref()
         .or_else(|| profile.enabled_capabilities.first().map(String::as_str))
         .ok_or_else(|| diagnostic_invalid("Select a capability to test".into()))?;
-    let resolved = match query.service_id.as_deref() {
-        Some(service_id) => {
-            let resolved = providers::resolve_profile_service(profile.as_ref(), service_id)
-                .map_err(diagnostic_invalid)?;
-            if !resolved.service.capabilities.contains(&capability) {
-                return Err(diagnostic_invalid(format!(
-                    "Service {service_id} does not support capability {capability}"
-                )));
-            }
-            resolved
-        }
-        None => providers::resolve_profile_capability(profile.as_ref(), capability)
-            .map_err(diagnostic_invalid)?,
-    };
-    let service = resolved.service;
-    let bindings = if capability == CAPABILITY_TEXT_GENERATION {
-        [
-            (&config.learning_ai.profile_id, &config.learning_ai.model),
-            (
-                &config.conversation_titles.profile_id,
-                &config.conversation_titles.model,
-            ),
-            (
-                &config.model_defaults.text.profile_id,
-                &config.model_defaults.text.model,
-            ),
-        ]
-    } else {
-        [
-            (
-                &config.translation.model_selection.profile_id,
-                &config.translation.model_selection.model,
-            ),
-            (
-                &config.ocr.model_selection.profile_id,
-                &config.ocr.model_selection.model,
-            ),
-            (
-                &config.model_defaults.translation.profile_id,
-                &config.model_defaults.translation.model,
-            ),
-        ]
-    };
-    let configured = bindings.into_iter().find_map(|(id, model)| {
-        (id.as_deref() == Some(&profile.id) && !model.trim().is_empty()).then_some(model.as_str())
-    });
-    let text_model = configured_test_model(
-        service,
-        &config.translation,
-        &config.ocr.targets,
+    let service = target::test_service(
+        profile.as_ref(),
+        capability,
+        query.service_id.as_deref(),
+        &config.asr.backend,
+    )?;
+    let target = TestTarget::resolve(
+        &config,
         &profile.id,
-        query
-            .model
-            .as_deref()
-            .filter(|model| !model.trim().is_empty())
-            .or(configured),
-    );
+        service,
+        capability,
+        query.model.as_deref(),
+    )?;
+    if capability == CAPABILITY_TEXT_GENERATION
+        && matches!(
+            service.adapter,
+            ServiceAdapter::OpenAiChatCompletions { .. }
+                | ServiceAdapter::ManagedLlamaChatCompletions
+                | ServiceAdapter::VrcsLanChatCompletions
+        )
+    {
+        return compatible_diagnostic(&state, profile.as_ref(), target).await;
+    }
+    let model = match target {
+        TestTarget::Requested(name) | TestTarget::Configured(name) => name.to_owned(),
+        TestTarget::Automatic(preferred) => {
+            match discover_model(&state, profile.as_ref(), service, capability, preferred).await {
+                Ok(model) => model,
+                Err(error) => return diagnostic_result(started, "completion", Err(error)),
+            }
+        }
+        TestTarget::ServiceOnly => String::new(),
+    };
 
     let result = match capability {
         CAPABILITY_SPEECH_TO_TEXT => {
             let mut asr_config = config.asr.clone();
+            if let TestTarget::Requested(model) = target {
+                // Only the disposable probe gets the requested override.
+                let settings = asr_config
+                    .service_settings
+                    .get_mut(service.id)
+                    .ok_or_else(|| diagnostic_invalid("Missing recognition settings".into()))?;
+                model.clone_into(&mut settings.model);
+            }
             if providers::is_live_translation(service.id) {
                 let language = state
                     .config
@@ -124,26 +111,10 @@ pub(super) async fn credential_test(
             test_recognition_service(&asr_config, profile.as_ref(), service).await
         }
         CAPABILITY_TEXT_GENERATION => {
-            if matches!(
-                service.adapter,
-                ServiceAdapter::OpenAiChatCompletions { .. }
-                    | ServiceAdapter::ManagedLlamaChatCompletions
-                    | ServiceAdapter::VrcsLanChatCompletions
-            ) {
-                return compatible_diagnostic(&state, profile.as_ref(), text_model.as_deref())
-                    .await;
-            }
-            test_text_generation(&state, profile.as_ref(), service, text_model.as_deref()).await
+            test_text_generation(&state, profile.as_ref(), service, &model).await
         }
         CAPABILITY_TEXT_TRANSLATION => {
-            test_translation(
-                &state,
-                profile.as_ref(),
-                service,
-                &config,
-                text_model.as_deref(),
-            )
-            .await
+            test_translation(&state, profile.as_ref(), service, &config, &model).await
         }
         CAPABILITY_IMAGE_UNDERSTANDING => {
             async {
@@ -152,26 +123,6 @@ pub(super) async fn credential_test(
                     state.integrations.http.clone(),
                     std::sync::Arc::clone(&state.content.local_llama_runtime),
                 );
-                let preferred = query
-                    .model
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|model| !model.is_empty())
-                    .or_else(|| {
-                        (config.vision.profile_id.as_deref() == Some(profile.id.as_str()))
-                            .then_some(config.vision.model.as_str())
-                    })
-                    .or_else(|| {
-                        (config.ocr.vision_model.profile_id.as_deref() == Some(profile.id.as_str()))
-                            .then_some(config.ocr.vision_model.model.as_str())
-                    })
-                    .or_else(|| {
-                        (config.model_defaults.vision.profile_id.as_deref()
-                            == Some(profile.id.as_str()))
-                        .then_some(config.model_defaults.vision.model.as_str())
-                    });
-                let model =
-                    test_model(&state, profile.as_ref(), service, capability, preferred).await?;
                 client
                     .generate_with_image(
                         profile.as_ref(),
@@ -205,7 +156,7 @@ pub(super) async fn credential_test(
     } else {
         "completion"
     };
-    diagnostic_result(started, terminal_check, result)
+    Ok(target.annotate(diagnostic_result(started, terminal_check, result)?, &model))
 }
 
 async fn test_recognition_service(
@@ -267,7 +218,7 @@ async fn test_text_generation(
     state: &ServiceContext,
     profile: &ApiProfile,
     service: &ProviderServiceDefinition,
-    requested_model: Option<&str>,
+    model: &str,
 ) -> ApiResult<()> {
     if !matches!(
         service.adapter,
@@ -281,14 +232,6 @@ async fn test_text_generation(
         )));
     }
     let api_key = profile_api_key(profile).await?;
-    let model = test_model(
-        state,
-        profile,
-        service,
-        CAPABILITY_TEXT_GENERATION,
-        requested_model,
-    )
-    .await?;
     crate::llm::LlmClient::with_local_llama(
         state.integrations.http.clone(),
         std::sync::Arc::clone(&state.content.local_llama_runtime),
@@ -297,7 +240,7 @@ async fn test_text_generation(
         profile,
         &api_key,
         crate::llm::LlmRequest {
-            model: &model,
+            model,
             instructions: "Reply with OK only.",
             input: "Connection test",
             max_output_tokens: None,
@@ -316,7 +259,7 @@ async fn test_translation(
     profile: &ApiProfile,
     service: &ProviderServiceDefinition,
     config: &crate::config::AppConfig,
-    requested_model: Option<&str>,
+    model: &str,
 ) -> ApiResult<()> {
     if !matches!(
         service.adapter,
@@ -334,27 +277,12 @@ async fn test_translation(
             service.adapter
         )));
     }
-    let model = if matches!(
-        service.adapter,
-        ServiceAdapter::DeepLTextTranslation | ServiceAdapter::MicrosoftTextTranslation
-    ) {
-        String::new()
-    } else {
-        test_model(
-            state,
-            profile,
-            service,
-            CAPABILITY_TEXT_TRANSLATION,
-            requested_model,
-        )
-        .await?
-    };
     let target = crate::config::TranslationTargetConfig {
         target_language: "en".into(),
         use_default_model: false,
         backend: crate::config::TranslationBackend::Api,
         profile_id: Some(profile.id.clone()),
-        model,
+        model: model.to_owned(),
         model_by_profile: Default::default(),
         thinking_enabled: false,
         reasoning_control: None,
@@ -379,7 +307,7 @@ async fn test_translation(
 async fn compatible_diagnostic(
     state: &ServiceContext,
     profile: &ApiProfile,
-    requested_model: Option<&str>,
+    target: TestTarget<'_>,
 ) -> ApiResult<Json<Value>> {
     let started = std::time::Instant::now();
     let mut checks = vec![passed("configuration")];
@@ -407,21 +335,12 @@ async fn compatible_diagnostic(
         state.integrations.http.clone(),
         std::sync::Arc::clone(&state.content.local_llama_runtime),
     );
-    let requested_model = requested_model
-        .map(str::trim)
-        .filter(|model| !model.is_empty())
-        .map(str::to_owned);
-    let model = match client.list_model_catalog(profile, &api_key).await {
+    let catalog = match client.list_model_catalog(profile, &api_key).await {
         Ok(catalog) => {
             checks.push(passed("endpoint"));
             checks.push(skipped("authentication"));
             checks.push(passed("models"));
-            select_test_model(
-                profile,
-                &catalog,
-                CAPABILITY_TEXT_GENERATION,
-                requested_model.as_deref(),
-            )
+            Some(catalog)
         }
         Err(error) if endpoint_error(error.code) => {
             checks.push(failed("endpoint", error.code, error.detail));
@@ -443,8 +362,18 @@ async fn compatible_diagnostic(
             checks.push(passed("endpoint"));
             checks.push(skipped("authentication"));
             checks.push(warning("models", "llm.models_unsupported", error.detail));
-            requested_model
+            None
         }
+    };
+    let model = match target {
+        TestTarget::Requested(name) | TestTarget::Configured(name) => Some(name.to_owned()),
+        TestTarget::Automatic(preferred) => match catalog {
+            Some(catalog) => {
+                select_test_model(profile, &catalog, CAPABILITY_TEXT_GENERATION, preferred)
+            }
+            None => preferred.map(str::to_owned),
+        },
+        TestTarget::ServiceOnly => None,
     };
     let Some(model) = model else {
         checks.push(failed(
@@ -455,6 +384,7 @@ async fn compatible_diagnostic(
         checks.push(skipped("streaming"));
         return Ok(diagnostic_value(false, started, checks));
     };
+    let finish = |ok, checks| Ok(target.annotate(diagnostic_value(ok, started, checks), &model));
     let request = || crate::llm::LlmRequest {
         model: &model,
         instructions: "Reply with OK only.",
@@ -473,7 +403,7 @@ async fn compatible_diagnostic(
         }
         checks.push(failed("completion", error.code, error.detail));
         checks.push(skipped("streaming"));
-        return Ok(diagnostic_value(false, started, checks));
+        return finish(false, checks);
     }
     if let Some(check) = checks
         .iter_mut()
@@ -489,25 +419,24 @@ async fn compatible_diagnostic(
     {
         Ok(_) => {
             checks.push(passed("streaming"));
-            Ok(diagnostic_value(true, started, checks))
+            finish(true, checks)
         }
         Err(error) => {
             checks.push(failed("streaming", error.code, error.detail));
-            Ok(diagnostic_value(false, started, checks))
+            finish(false, checks)
         }
     }
 }
 
-async fn test_model(
+async fn discover_model(
     state: &ServiceContext,
     profile: &ApiProfile,
     service: &ProviderServiceDefinition,
     capability: &str,
-    requested: Option<&str>,
+    preferred: Option<&str>,
 ) -> ApiResult<String> {
-    let requested = requested.map(str::trim).filter(|model| !model.is_empty());
     if !service.supports_model_listing {
-        return requested
+        return preferred
             .map(str::to_owned)
             .ok_or_else(|| test_model_unavailable(capability));
     }
@@ -524,45 +453,13 @@ async fn test_model(
             catalog
         }
         Err(error) => {
-            return requested
+            return preferred
                 .map(str::to_owned)
                 .ok_or_else(|| api_error(StatusCode::BAD_GATEWAY, error.code, error.detail));
         }
     };
-    select_test_model(profile, &catalog, capability, requested)
+    select_test_model(profile, &catalog, capability, preferred)
         .ok_or_else(|| test_model_unavailable(capability))
-}
-
-fn configured_test_model(
-    service: &ProviderServiceDefinition,
-    translation: &crate::config::TranslationConfig,
-    ocr_targets: &[crate::config::TranslationTargetConfig],
-    profile_id: &str,
-    requested: Option<&str>,
-) -> Option<String> {
-    requested
-        .map(str::trim)
-        .filter(|model| !model.is_empty())
-        .or_else(|| {
-            let targets = translation
-                .speaker_targets
-                .iter()
-                .chain(&translation.microphone_targets)
-                .chain(ocr_targets);
-            targets
-                .clone()
-                .filter(|target| target.profile_id.as_deref() == Some(profile_id))
-                .map(|target| target.model.trim())
-                .find(|model| !model.is_empty())
-                .or_else(|| {
-                    targets
-                        .filter_map(|target| target.model_by_profile.get(profile_id))
-                        .map(|model| model.trim())
-                        .find(|model| !model.is_empty())
-                })
-        })
-        .or_else(|| service.models.first().copied())
-        .map(str::to_owned)
 }
 
 fn select_test_model(
@@ -749,7 +646,11 @@ fn endpoint_error(code: &str) -> bool {
 }
 
 #[cfg(test)]
+mod connection_tests;
+
+#[cfg(test)]
 mod tests {
+    use super::target::translation_target;
     use super::*;
     use crate::providers::{
         ALIBABA_TOKEN_PLAN_PROVIDER, DEEPSEEK_PROVIDER, GEMINI_PROVIDER, GROQ_PROVIDER,
@@ -1158,20 +1059,26 @@ mod tests {
         };
 
         assert_eq!(
-            configured_test_model(service, &translation, &[], "groq", Some(" custom-model "))
-                .as_deref(),
-            Some("custom-model")
+            TestTarget::resolve(
+                &crate::config::AppConfig::default(),
+                "groq",
+                service,
+                CAPABILITY_TEXT_TRANSLATION,
+                Some(" custom-model ")
+            )
+            .unwrap(),
+            TestTarget::Requested("custom-model")
         );
         assert_eq!(
-            configured_test_model(service, &translation, &[], "groq", Some(" ")).as_deref(),
-            Some("microphone-model")
+            translation_target(service, &translation, &[], "groq"),
+            TestTarget::Configured("microphone-model")
         );
 
         translation.speaker_targets[0].profile_id = Some("groq".into());
         translation.speaker_targets[0].model = "speaker-model".into();
         assert_eq!(
-            configured_test_model(service, &translation, &[], "groq", None).as_deref(),
-            Some("speaker-model")
+            translation_target(service, &translation, &[], "groq"),
+            TestTarget::Configured("speaker-model")
         );
     }
 
@@ -1196,13 +1103,13 @@ mod tests {
         };
 
         assert_eq!(
-            configured_test_model(&service, &translation, &[], "groq", None).as_deref(),
-            Some("remembered-model")
+            translation_target(&service, &translation, &[], "groq"),
+            TestTarget::Automatic(Some("remembered-model"))
         );
         translation.microphone_targets.clear();
         assert_eq!(
-            configured_test_model(&service, &translation, &[], "groq", None).as_deref(),
-            Some("service-default")
+            translation_target(&service, &translation, &[], "groq"),
+            TestTarget::Automatic(Some("service-default"))
         );
     }
 
@@ -1220,8 +1127,8 @@ mod tests {
         }];
 
         assert_eq!(
-            configured_test_model(&service, &translation, &ocr_targets, "groq", None).as_deref(),
-            Some("ocr-model")
+            translation_target(&service, &translation, &ocr_targets, "groq"),
+            TestTarget::Configured("ocr-model")
         );
     }
 }

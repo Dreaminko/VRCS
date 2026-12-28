@@ -3,9 +3,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Value, json};
 
-use crate::config::{
-    AnkiConfig, MAX_RUBY_FONT_SCALE, MIN_RUBY_FONT_SCALE, RubyAnkiExportMode,
-};
+use crate::config::{AnkiConfig, MAX_RUBY_FONT_SCALE, MIN_RUBY_FONT_SCALE, RubyAnkiExportMode};
 use crate::learning::LearningCardType;
 use crate::models::CardRequest;
 use crate::ruby::{RubyAnnotation, RubyRun, RubyService};
@@ -378,11 +376,13 @@ fn block_splitter_pattern() -> &'static Regex {
     &PATTERN
 }
 
+type RubyAnnotateFn<'a> = dyn Fn(&str, Option<&str>, Option<&str>) -> RubyAnnotation + 'a;
+
 struct NoteRubyContext<'a> {
     mode: RubyAnkiExportMode,
     font_scale: f32,
     card_language: Option<&'a str>,
-    annotate: &'a dyn Fn(&str, Option<&str>, Option<&str>) -> RubyAnnotation,
+    annotate: &'a RubyAnnotateFn<'a>,
 }
 
 fn runs_to_html(runs: &[RubyRun]) -> String {
@@ -439,10 +439,7 @@ fn annotate_text_html(
         .join("<br>")
 }
 
-fn format_bullet_item_with_ruby(
-    raw_text: &str,
-    ruby: Option<&NoteRubyContext<'_>>,
-) -> String {
+fn format_bullet_item_with_ruby(raw_text: &str, ruby: Option<&NoteRubyContext<'_>>) -> String {
     let hint = ruby.and_then(|ctx| ctx.card_language);
     for separator in ["：", " — ", ": "] {
         if let Some((head, tail)) = raw_text.split_once(separator)
@@ -1108,7 +1105,10 @@ mod tests {
         let front = note["fields"]["Front"].as_str().unwrap();
         let back = note["fields"]["Back"].as_str().unwrap();
 
-        assert!(!front.contains("<ruby"), "BackOnly must not put ruby on card front");
+        assert!(
+            !front.contains("<ruby"),
+            "BackOnly must not put ruby on card front"
+        );
         assert!(front.contains("--vrcs-ruby-scale:0.60em;"));
         assert!(
             back.contains("<li>学校；学院</li>"),
@@ -1119,7 +1119,9 @@ mod tests {
             "Japanese example gloss should receive furigana: {back}"
         );
         assert!(
-            back.contains(r#"<ruby class="vrcs-ruby">学校<rt aria-hidden="true">がっこう</rt></ruby>へ行く"#),
+            back.contains(
+                r#"<ruby class="vrcs-ruby">学校<rt aria-hidden="true">がっこう</rt></ruby>へ行く"#
+            ),
             "Japanese context should receive furigana: {back}"
         );
     }
@@ -1129,7 +1131,8 @@ mod tests {
         let card = CardRequest {
             card_type: Some(LearningCardType::FillBlank),
             term: "猫が ____ を食べる。\n\n1. 魚\n2. 学校".into(),
-            definition: "【原句与译文】\n猫が魚を食べる。\n猫在吃鱼。\n\n【正确答案】\n#1. 魚".into(),
+            definition: "【原句与译文】\n猫が魚を食べる。\n猫在吃鱼。\n\n【正确答案】\n#1. 魚"
+                .into(),
             context: String::new(),
             reading: None,
             dictionary: None,

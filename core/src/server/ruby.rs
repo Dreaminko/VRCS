@@ -58,11 +58,12 @@ fn ensure_asset_id(id: &str) -> ApiResult<()> {
 }
 
 fn ruby_asset_error(code: &'static str, error: String) -> (StatusCode, Json<Value>) {
-    let status = if error.contains("being downloaded or verified") || error.contains("currently in use") {
-        StatusCode::CONFLICT
-    } else {
-        StatusCode::INTERNAL_SERVER_ERROR
-    };
+    let status =
+        if error.contains("being downloaded or verified") || error.contains("currently in use") {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
     api_error(status, code, error)
 }
 

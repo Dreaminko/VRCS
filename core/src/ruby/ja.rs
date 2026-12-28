@@ -97,7 +97,8 @@ impl JaSudachiEngine {
 
             let parent_reading: Vec<char> = m.reading_form().chars().collect();
             sub_list.clear();
-            let has_sub = m.split_into(Mode::A, &mut sub_list).unwrap_or(false) && sub_list.len() > 1;
+            let has_sub =
+                m.split_into(Mode::A, &mut sub_list).unwrap_or(false) && sub_list.len() > 1;
             if has_sub
                 && let Some(sub_slices) =
                     align_sub_readings(&sub_list, m_begin, m_end, &parent_reading)
@@ -375,7 +376,8 @@ fn match_internal_okurigana(
         let block = &blocks[block_idx];
         if !block.is_kanji {
             let anchor = &block.hira_anchor;
-            if r_pos + anchor.len() <= core_r.len() && &core_r[r_pos..r_pos + anchor.len()] == anchor
+            if r_pos + anchor.len() <= core_r.len()
+                && &core_r[r_pos..r_pos + anchor.len()] == anchor
             {
                 current.push((r_pos, r_pos + anchor.len()));
                 search(
@@ -550,7 +552,18 @@ pub(crate) fn kana_to_hepburn_romaji(reading: &str) -> String {
             if let Some(&next) = chars.get(i + 1)
                 && matches!(
                     next,
-                    'あ' | 'い' | 'う' | 'え' | 'お' | 'や' | 'ゆ' | 'よ' | 'ぁ' | 'ぃ' | 'ぅ' | 'ぇ' | 'ぉ'
+                    'あ' | 'い'
+                        | 'う'
+                        | 'え'
+                        | 'お'
+                        | 'や'
+                        | 'ゆ'
+                        | 'よ'
+                        | 'ぁ'
+                        | 'ぃ'
+                        | 'ぅ'
+                        | 'ぇ'
+                        | 'ぉ'
                 )
             {
                 out.push('\'');
@@ -881,7 +894,12 @@ mod tests {
         }
 
         let mut kata_runs = Vec::new();
-        align_okurigana("申し込む", "モウシコム", JaRubyScript::Katakana, &mut kata_runs);
+        align_okurigana(
+            "申し込む",
+            "モウシコム",
+            JaRubyScript::Katakana,
+            &mut kata_runs,
+        );
         assert_eq!(render_bracket(&kata_runs), "申[モウ]し込[コ]む");
     }
 
@@ -919,7 +937,9 @@ mod tests {
 
     #[test]
     fn real_sudachidict_core_v1_compound_jukujikun_and_romaji_if_present() {
-        let Some(dic_path) = std::env::var_os("VRCS_TEST_SUDACHI_DIC").map( std::path::PathBuf::from ) else {
+        let Some(dic_path) =
+            std::env::var_os("VRCS_TEST_SUDACHI_DIC").map(std::path::PathBuf::from)
+        else {
             return;
         };
         if !dic_path.is_file() {
@@ -943,7 +963,8 @@ mod tests {
             render_bracket(&engine.annotate("学校の人々", JaRubyScript::Hiragana)),
             "学校[がっこう]の人々[ひとびと]"
         );
-        let romaji = render_bracket(&engine.annotate("東京へ行きます", JaRubyScript::RomajiHepburn));
+        let romaji =
+            render_bracket(&engine.annotate("東京へ行きます", JaRubyScript::RomajiHepburn));
         assert!(romaji.contains("東京[tōkyō]"), "got {romaji}");
         assert!(romaji.contains("へ[e]"), "got {romaji}");
     }

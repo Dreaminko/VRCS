@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
-pub use assets::{JA_SUDACHI_ASSET_ID, RubyAssetState, RubyAssetStatus};
 use assets::RubyAssets;
+pub use assets::{JA_SUDACHI_ASSET_ID, RubyAssetState, RubyAssetStatus};
 use ja::JaSudachiEngine;
 
 use crate::config::{JaRubyScript, RubyConfig};
@@ -396,16 +396,17 @@ impl RubyService {
             return (*cached).clone();
         }
         let mut engine = self.ja_engine.read().expect("ruby engine lock").clone();
-        if engine.is_none() && self.assets().is_ready_fast() {
-            if let Ok(loaded) = JaSudachiEngine::load(&self.assets().system_dic_path()) {
-                let arc = Arc::new(loaded);
-                let mut guard = self.ja_engine.write().expect("ruby engine lock");
-                if guard.is_none() {
-                    *guard = Some(Arc::clone(&arc));
-                    self.bump_revision();
-                }
-                engine = guard.clone();
+        if engine.is_none()
+            && self.assets().is_ready_fast()
+            && let Ok(loaded) = JaSudachiEngine::load(&self.assets().system_dic_path())
+        {
+            let arc = Arc::new(loaded);
+            let mut guard = self.ja_engine.write().expect("ruby engine lock");
+            if guard.is_none() {
+                *guard = Some(Arc::clone(&arc));
+                self.bump_revision();
             }
+            engine = guard.clone();
         }
         let Some(engine) = engine else {
             return RubyAnnotation::plain(text);

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager as _};
 use vrcs_core::VrOverlayConfig;
 
 use super::UiRuntime;
@@ -11,8 +10,9 @@ use crate::vr_overlay::interaction::{Event, Hit, Key, Sample, Surface};
 use crate::vr_overlay::ocr_wrist::LaserEvent;
 use crate::vr_overlay::placement::Mode;
 use crate::vr_overlay::pose::{DeviceId, PointerId, PointerInput};
-use crate::vr_overlay::surface::SurfaceHub;
+use crate::vr_overlay::surface::SurfaceStore;
 use crate::vr_overlay::surface_protocol::{SurfaceId, SurfaceLayout, SurfaceView};
+use crate::vr_overlay::ui_driver;
 use crate::vr_overlay::wrist_menu;
 
 pub(super) struct InteractionTargets {
@@ -154,7 +154,7 @@ impl UiRuntime {
         inputs
     }
 
-    pub fn sync_cursor(&mut self, app: &AppHandle, backend: &mut Backend) {
+    pub fn sync_cursor(&mut self, surfaces: &mut SurfaceStore, backend: &mut Backend) {
         let target = self.pointer.active.map(|p| {
             let (kind, surface) = pointer_overlay(p.key.surface);
             CursorTarget {
@@ -177,8 +177,7 @@ impl UiRuntime {
         }
         let slider_point = if self.menu.visible && self.menu.ui.page != wrist_menu::Page::Home {
             self.menu.panel_pressed.and_then(|region| {
-                let surfaces = app.state::<SurfaceHub>();
-                let layout = surfaces.pointer_layout(SurfaceId::MenuPanel)?;
+                let layout = surfaces.layout(SurfaceId::MenuPanel)?;
                 if !matches!(
                     layout.menu_command(region),
                     Some(wrist_menu::Command::Slider(_))
@@ -193,16 +192,11 @@ impl UiRuntime {
         } else {
             None
         };
-        if let Err(error) = app
-            .state::<SurfaceHub>()
-            .point(app, SurfaceId::MenuPanel, slider_point)
-        {
-            tracing::debug!(%error, "VR menu panel pointer unavailable");
-        }
+        surfaces.point(SurfaceId::MenuPanel, slider_point);
     }
 
     /// Updates only the shared cursor; panel content stays on the regular render tick.
-    pub fn update_pointer(&mut self, app: &AppHandle, backend: &mut Backend) {
+    pub fn update_pointer(&mut self, surfaces: &mut SurfaceStore, backend: &mut Backend) {
         if self.pointer.targets.is_empty()
             || self.pointer.devices.is_empty()
             || backend.system_dashboard_visible()
@@ -210,14 +204,13 @@ impl UiRuntime {
         {
             self.pointer.active = None;
         } else {
-            let surfaces = app.state::<SurfaceHub>();
             let layouts = [
-                surfaces.pointer_layout(SurfaceId::Menu),
-                surfaces.pointer_layout(SurfaceId::Dialogue),
-                surfaces.pointer_layout(SurfaceId::Reader),
-                surfaces.pointer_layout(SurfaceId::Headset),
-                surfaces.pointer_layout(SurfaceId::EditToolbar),
-                surfaces.pointer_layout(SurfaceId::MenuPanel),
+                surfaces.layout(SurfaceId::Menu),
+                surfaces.layout(SurfaceId::Dialogue),
+                surfaces.layout(SurfaceId::Reader),
+                surfaces.layout(SurfaceId::Headset),
+                surfaces.layout(SurfaceId::EditToolbar),
+                surfaces.layout(SurfaceId::MenuPanel),
             ];
             let mut pointers = Vec::with_capacity(self.pointer.devices.len());
             for &(device, pointer) in &self.pointer.devices {
@@ -229,13 +222,13 @@ impl UiRuntime {
             }
             self.finish_pointer_selection(pointers);
         }
-        self.sync_cursor(app, backend);
+        self.sync_cursor(surfaces, backend);
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn collect_interaction_targets(
         &mut self,
-        app: &AppHandle,
+        surfaces: &SurfaceStore,
         backend: &Backend,
         config: &VrOverlayConfig,
         ctx: &TickContext,
@@ -248,7 +241,6 @@ impl UiRuntime {
             .as_ref()
             .map(|d| &d.wrist_menu)
             .unwrap_or(&config.wrist_menu);
-        let surfaces = app.state::<SurfaceHub>();
         let menu_layout = surfaces.layout(SurfaceId::Menu);
         let menu_panel_layout = surfaces.layout(SurfaceId::MenuPanel);
         let dialogue_layout = surfaces.layout(SurfaceId::Dialogue);
@@ -256,17 +248,18 @@ impl UiRuntime {
         let headset_layout = surfaces.layout(SurfaceId::Headset);
         let toolbar_layout = surfaces.layout(SurfaceId::EditToolbar);
         let pointer_layouts = [
-            surfaces.pointer_layout(SurfaceId::Menu),
-            surfaces.pointer_layout(SurfaceId::Dialogue),
-            surfaces.pointer_layout(SurfaceId::Reader),
-            surfaces.pointer_layout(SurfaceId::Headset),
-            surfaces.pointer_layout(SurfaceId::EditToolbar),
-            surfaces.pointer_layout(SurfaceId::MenuPanel),
+            menu_layout.clone(),
+            dialogue_layout.clone(),
+            reader_layout.clone(),
+            headset_layout.clone(),
+            toolbar_layout.clone(),
+            menu_panel_layout.clone(),
         ];
         let players_open = !ctx.edit_active && self.menu.ui.page != wrist_menu::Page::Home;
         let (menu_view, menu_panel_view) =
             self.build_menu_views(backend, ctx, tick, active_menu_cfg, players_open);
-        let placement = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.placement);
+        let bridge = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge);
+        let placement = bridge.placement();
         let [
             menu_key,
             menu_panel_key,
@@ -275,9 +268,8 @@ impl UiRuntime {
             headset_key,
             toolbar_key,
         ] = self.build_surface_keys(
-            &surfaces,
             ctx.edit_active,
-            placement.revision,
+            placement.revision(),
             tick.reader_revision,
             menu_layout.as_deref(),
             menu_panel_layout.as_deref(),
@@ -295,7 +287,7 @@ impl UiRuntime {
         let keys = self.collect_active_keys(
             backend,
             ctx,
-            &placement,
+            placement,
             menu_input_ready,
             dialogue_input_ready,
             players_open,
@@ -326,7 +318,7 @@ impl UiRuntime {
             menu_input_ready,
             dialogue_input_ready,
             players_open,
-            &placement,
+            placement,
             self.dialogue.revision,
             vis,
             menu_key,
@@ -362,25 +354,16 @@ impl UiRuntime {
 
     fn build_surface_keys(
         &self,
-        surfaces: &SurfaceHub,
         edit_active: bool,
         placement_revision: u64,
         reader_revision: u64,
         menu_layout: Option<&SurfaceLayout>,
         menu_panel_layout: Option<&SurfaceLayout>,
     ) -> [Key; 6] {
-        let generation = |surface| {
-            let local = match surface {
-                SurfaceId::Menu => self.menu.generation,
-                SurfaceId::Dialogue => self.dialogue.generation,
-                _ => self.snapshot.generation,
-            };
-            (local << 32) | u64::from(surfaces.generation(surface))
-        };
         [
             Key {
                 surface: Surface::Menu,
-                generation: generation(SurfaceId::Menu),
+                generation: self.menu.generation,
                 revision: if edit_active {
                     1
                 } else {
@@ -389,27 +372,27 @@ impl UiRuntime {
             },
             Key {
                 surface: Surface::MenuPanel,
-                generation: generation(SurfaceId::MenuPanel),
+                generation: self.snapshot.generation,
                 revision: menu_panel_layout.map_or(0, |layout| u64::from(layout.key.revision)),
             },
             Key {
                 surface: Surface::Dialogue,
-                generation: generation(SurfaceId::Dialogue),
+                generation: self.dialogue.generation,
                 revision: if edit_active { 1 } else { placement_revision },
             },
             Key {
                 surface: Surface::Reader,
-                generation: generation(SurfaceId::Reader),
+                generation: self.snapshot.generation,
                 revision: reader_revision,
             },
             Key {
                 surface: Surface::Headset,
-                generation: generation(SurfaceId::Headset),
+                generation: self.snapshot.generation,
                 revision: 1,
             },
             Key {
                 surface: Surface::EditToolbar,
-                generation: generation(SurfaceId::EditToolbar),
+                generation: self.snapshot.generation,
                 revision: 1,
             },
         ]
@@ -424,34 +407,23 @@ impl UiRuntime {
         players_open: bool,
     ) -> (Option<SurfaceView>, Option<SurfaceView>) {
         let (view, players, _, _) = ctx.snapshot.as_ref();
-        let menu_view = if self.menu.visible && (tick.business || ctx.edit_active) {
-            let mut menu_controls = view.clone();
-            if backend.kind() == BackendKind::OpenXr {
-                menu_controls
-                    .labels
-                    .insert("settings_available".into(), "1".into());
-            }
-            Some(SurfaceView::Menu {
-                controls: menu_controls,
+        let menu_view = (self.menu.visible && (tick.business || ctx.edit_active)).then(|| {
+            ui_driver::build_menu_view(
+                view,
+                players,
+                &active_menu_cfg.items,
                 players_open,
-                players_title: players.labels.get("title").cloned().unwrap_or_default(),
-                items: active_menu_cfg.items.clone(),
-                hold_progress: None,
-                edit_mode: if ctx.edit_active {
+                None,
+                backend.kind() == BackendKind::OpenXr,
+                if ctx.edit_active {
                     tick.menu_edit_overlay.clone()
                 } else {
                     None
                 },
-            })
-        } else {
-            None
-        };
-        let menu_panel_view =
-            (self.menu.visible && tick.business && players_open).then(|| SurfaceView::MenuPanel {
-                dark: view.dark,
-                players: players.clone(),
-                ui: self.menu.ui.clone(),
-            });
+            )
+        });
+        let menu_panel_view = (self.menu.visible && tick.business && players_open)
+            .then(|| ui_driver::build_menu_panel_view(view.dark, players, &self.menu.ui));
         (menu_view, menu_panel_view)
     }
 
@@ -526,7 +498,7 @@ impl UiRuntime {
             }
             if dialogue_input_ready
                 && backend.visible(OverlayKind::Wrist)
-                && self.dialogue.revision == Some(placement.revision)
+                && self.dialogue.revision == Some(placement.revision())
                 && (has_dialogue_layout || placement.dragging().is_some())
             {
                 keys.push(dialogue_key);
@@ -583,7 +555,7 @@ impl UiRuntime {
                 menu_input_ready && backend.visible(OverlayKind::WristMenu),
                 dialogue_input_ready
                     && backend.visible(OverlayKind::Wrist)
-                    && dialogue_revision == Some(placement.revision),
+                    && dialogue_revision == Some(placement.revision()),
                 backend.visible(OverlayKind::OcrWrist),
                 menu_input_ready && players_open && backend.visible(OverlayKind::WristMenuPanel),
             ];
@@ -621,7 +593,7 @@ impl UiRuntime {
 
     pub(super) fn route_pointer_and_scroll(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &Backend,
         ctx: &TickContext,
         targets: &InteractionTargets,
@@ -644,20 +616,17 @@ impl UiRuntime {
         let samples =
             build_pointer_samples(&inputs, pointer, ctx.edit_active, active_slider, targets);
         let was_active = self.pointer.router.active();
-        let mut output = self
-            .pointer
-            .router
-            .step_mode(&samples, &targets.keys, ctx.edit_active);
         let now = Instant::now();
-        if targets.can_recenter
-            && let Some(event) = self.pointer.router.long_press(now)
-        {
-            output.events.push(event);
-        }
-        let hold_progress = targets
-            .can_recenter
-            .then(|| self.pointer.router.hold_progress(now))
-            .flatten();
+        let stepped = ui_driver::step_router(
+            &mut self.pointer.router,
+            &samples,
+            &targets.keys,
+            ctx.edit_active,
+            targets.can_recenter,
+            now,
+        );
+        let output = stepped.output;
+        let hold_progress = stepped.hold_progress;
         let ui_focus = was_active || self.pointer.router.active() || pointer.is_some();
         let mut laser_events = Vec::new();
         let hovered = output
@@ -692,23 +661,15 @@ impl UiRuntime {
             laser_events.push(LaserEvent::Leave);
         }
         if !ctx.edit_active && !was_active && !self.pointer.router.active() {
-            let surfaces = app.state::<SurfaceHub>();
             if let Some(pointer) =
                 pointer.filter(|p| targets.input_allowed && p.key.surface == Surface::Reader)
-                && let Err(error) =
-                    surfaces.scroll_reader(app, scroll_delta(pointer.scroll_y, elapsed))
             {
-                tracing::debug!(%error, "VR reader scroll unavailable");
+                surfaces.scroll_reader(scroll_delta(pointer.scroll_y, elapsed));
             }
             if let Some(pointer) =
                 pointer.filter(|p| targets.input_allowed && p.key.surface == Surface::Dialogue)
-                && let Err(error) = surfaces.scroll(
-                    app,
-                    SurfaceId::Dialogue,
-                    scroll_delta(pointer.scroll_y, elapsed),
-                )
             {
-                tracing::debug!(%error, "VR dialogue scroll unavailable");
+                surfaces.scroll(SurfaceId::Dialogue, scroll_delta(pointer.scroll_y, elapsed));
             }
         }
         RoutedPointer {
@@ -736,41 +697,21 @@ fn build_pointer_samples(
             let hit = pointer
                 .filter(|p| p.device == input.device.0)
                 .and_then(|p| {
-                    let region = if edit_active {
-                        match p.key.surface {
-                            Surface::Menu => match targets.menu_layout.as_ref()?.hit(p.point) {
-                                Some(60) => 60,
-                                _ => 0,
-                            },
-                            Surface::Dialogue => {
-                                if targets.dialogue_layout.as_ref()?.hit(p.point) == Some(1) {
-                                    1
-                                } else {
-                                    0
-                                }
-                            }
-                            Surface::Headset => {
-                                if targets.headset_layout.as_ref()?.hit(p.point) == Some(1) {
-                                    1
-                                } else {
-                                    0
-                                }
-                            }
-                            Surface::EditToolbar => {
-                                targets.toolbar_layout.as_ref()?.hit(p.point).unwrap_or(0)
-                            }
-                            Surface::Reader | Surface::MenuPanel => return None,
-                        }
-                    } else {
-                        match p.key.surface {
-                            Surface::Menu => targets.menu_layout.as_ref()?.hit(p.point)?,
-                            Surface::MenuPanel => active_slider
-                                .or_else(|| targets.menu_panel_layout.as_ref()?.hit(p.point))?,
-                            Surface::Dialogue => targets.dialogue_layout.as_ref()?.hit(p.point)?,
-                            Surface::Reader => targets.reader_layout.as_ref()?.hit(p.point)?,
-                            Surface::Headset | Surface::EditToolbar => return None,
-                        }
-                    };
+                    let layout = match p.key.surface {
+                        Surface::Menu => targets.menu_layout.as_deref(),
+                        Surface::MenuPanel => targets.menu_panel_layout.as_deref(),
+                        Surface::Dialogue => targets.dialogue_layout.as_deref(),
+                        Surface::Reader => targets.reader_layout.as_deref(),
+                        Surface::Headset => targets.headset_layout.as_deref(),
+                        Surface::EditToolbar => targets.toolbar_layout.as_deref(),
+                    }?;
+                    let region = ui_driver::resolve_hit_region(
+                        p.key.surface,
+                        layout,
+                        p.point,
+                        edit_active,
+                        active_slider,
+                    )?;
                     Some(Hit {
                         key: p.key,
                         region,

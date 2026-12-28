@@ -6,7 +6,7 @@ use super::{
     ocr_wrist::Button,
     ocr_wrist::{Action, LaserEvent, Pointer, View, ViewMode},
     pose::{DeviceId, SpaceId},
-    surface::{SurfaceHub, SurfaceRenderer},
+    surface::{SurfaceRenderer, SurfaceStore},
     surface_protocol::{READER_DRAG_REGION, SurfaceId, SurfaceView},
     transform,
 };
@@ -14,7 +14,6 @@ use crate::vision_image::prepare_image;
 #[cfg(test)]
 use crate::{vision_image::resize, vr_overlay::renderer::Texture};
 use std::{sync::mpsc, time::Instant};
-use tauri::{AppHandle, Manager as _};
 use vrcs_core::{
     VisionConfig, VisionDisplayMode, VrOcrConfig, VrOcrDisplayMode,
     vision::{VisionAnswer, VisionMode, VisionProgress, VisionService, VisionSession},
@@ -743,7 +742,7 @@ impl VisionRuntime {
 
     pub fn render_with_cadence(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &mut Backend,
         surface: &mut SurfaceRenderer,
         subtitle_wrist: &vrcs_core::VrOverlayWristConfig,
@@ -820,7 +819,7 @@ impl VisionRuntime {
                 .is_some_and(|last| last.elapsed() < std::time::Duration::from_millis(120));
         if !business || throttle_stream {
             let visible = surface.refresh(
-                app,
+                surfaces,
                 backend,
                 OverlayKind::OcrWrist,
                 Some((hovered, pressed, None)),
@@ -835,7 +834,7 @@ impl VisionRuntime {
         let mut reader = view.clone();
         reader.hovered = None;
         let visible = surface.present(
-            app,
+            surfaces,
             backend,
             OverlayKind::OcrWrist,
             SurfaceView::Reader {
@@ -850,7 +849,7 @@ impl VisionRuntime {
         )?;
         self.last_stream_render = is_streaming.then(Instant::now);
         self.buttons.clear();
-        if let Some(layout) = app.state::<SurfaceHub>().layout(SurfaceId::Reader) {
+        if let Some(layout) = surfaces.layout(SurfaceId::Reader) {
             view.page = view.page.min(layout.page_count.saturating_sub(1));
             self.pages = layout.page_count;
             self.buttons = layout.reader_buttons();

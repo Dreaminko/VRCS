@@ -33,7 +33,7 @@ pub(crate) async fn anki_add_card(
         .anki
         .clone();
     let mut features = state.config.features_tx.subscribe();
-    let ruby = Some( std::sync::Arc::clone(&state.config.ruby_service) );
+    let ruby = Some(std::sync::Arc::clone(&state.config.ruby_service));
     let note_id = anki_service::create_card_with_ruby(
         &state.integrations.http,
         &card,

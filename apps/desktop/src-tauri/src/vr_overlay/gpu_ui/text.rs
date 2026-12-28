@@ -1327,17 +1327,14 @@ impl TextEngine {
             return Arc::clone(hit);
         }
         let shaped = Arc::new(super::ruby_layout::shape_ruby_runs(
-            self,
-            runs,
-            max_width,
-            style,
-            ruby_scale,
+            self, runs, max_width, style, ruby_scale,
         ));
         self.sync_cache_generation();
         if self.ruby_shape_cache.len() > 2048 {
             self.ruby_shape_cache.clear();
         }
-        self.ruby_shape_cache.insert(hash, (key, Arc::clone(&shaped)));
+        self.ruby_shape_cache
+            .insert(hash, (key, Arc::clone(&shaped)));
         shaped
     }
 

@@ -17,13 +17,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{broadcast, watch};
-use vrcs_core::{PresentationEvent, VrOcrConfig, VrOverlayConfig};
+use vrcs_core::{PresentationEvent, PresentationEventReceiver, VrOcrConfig, VrOverlayConfig};
 
 use super::backend::BackendKind;
-use super::control_protocol::ControlHub;
+use super::bridge::BridgeCoordinator;
 use super::dashboard::DashboardViewModel;
 use super::ocr_status::OcrStatus;
-use super::placement::{Mode, Placement};
+use super::placement::Mode;
 use super::sync::lock_unpoisoned;
 
 pub const STATUS_EVENT: &str = "vr-overlay-status-changed";
@@ -176,16 +176,17 @@ pub(super) struct PendingControl {
 
 pub struct Manager {
     app: AppHandle,
-    pub(super) controls: Arc<Mutex<ControlHub>>,
-    pub(super) placement: Arc<Mutex<Placement>>,
-    #[cfg(any(windows, linux_vr))]
-    pub(super) layout_edit: Arc<Mutex<super::layout_edit::LayoutEditSession>>,
+    pub(super) bridge: Arc<Mutex<BridgeCoordinator>>,
     status: Arc<Mutex<VrOverlayStatus>>,
     event_sender: Mutex<Option<SyncSender<PresentationEvent>>>,
     pending_control: Arc<Mutex<PendingControl>>,
     latest_config: Arc<Mutex<Option<(VrOverlayConfig, VrOcrConfig)>>>,
     latest_dashboard: Arc<Mutex<Option<Arc<DashboardViewModel>>>>,
     latest_ruby_revision: Arc<AtomicU64>,
+    #[cfg(any(windows, linux_vr))]
+    custom_font: Arc<Mutex<Option<String>>>,
+    #[cfg(any(windows, linux_vr))]
+    custom_font_revision: Arc<AtomicU64>,
     stopping: Mutex<Option<Arc<AtomicBool>>>,
     wakeup: Arc<AtomicBool>,
     worker_thread: Arc<Mutex<Option<std::thread::Thread>>>,
@@ -205,24 +206,22 @@ impl Manager {
             .map(|(overlay, _)| overlay.clone())
     }
     pub fn revoke_controls(&self) {
-        lock_unpoisoned(&self.controls).revoke();
-        lock_unpoisoned(&self.placement).cancel();
-        #[cfg(any(windows, linux_vr))]
-        lock_unpoisoned(&self.layout_edit).cancel();
+        lock_unpoisoned(&self.bridge).revoke();
     }
     pub fn new(app: AppHandle) -> Self {
         Self {
             app,
-            controls: Arc::new(Mutex::new(ControlHub::default())),
-            placement: Arc::new(Mutex::new(Placement::default())),
-            #[cfg(any(windows, linux_vr))]
-            layout_edit: Arc::new(Mutex::new(super::layout_edit::LayoutEditSession::default())),
+            bridge: Arc::new(Mutex::new(BridgeCoordinator::default())),
             status: Arc::new(Mutex::new(VrOverlayStatus::initial())),
             event_sender: Mutex::new(None),
             pending_control: Arc::new(Mutex::new(PendingControl::default())),
             latest_config: Arc::new(Mutex::new(None)),
             latest_dashboard: Arc::new(Mutex::new(None)),
             latest_ruby_revision: Arc::new(AtomicU64::new(0)),
+            #[cfg(any(windows, linux_vr))]
+            custom_font: Arc::new(Mutex::new(None)),
+            #[cfg(any(windows, linux_vr))]
+            custom_font_revision: Arc::new(AtomicU64::new(0)),
             stopping: Mutex::new(None),
             wakeup: Arc::new(AtomicBool::new(false)),
             worker_thread: Arc::new(Mutex::new(None)),
@@ -252,9 +251,17 @@ impl Manager {
         Ok(())
     }
 
+    #[cfg(any(windows, linux_vr))]
+    pub fn set_custom_font(&self, font: Option<String>) {
+        if update_custom_font_slot(&self.custom_font, &self.custom_font_revision, font) {
+            self.wake_worker();
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         &self,
-        mut events: broadcast::Receiver<PresentationEvent>,
+        mut events: PresentationEventReceiver,
         mut config: watch::Receiver<(VrOverlayConfig, VrOcrConfig)>,
         features: watch::Receiver<vrcs_core::FeatureConfig>,
         ocr_service: Option<vrcs_core::ocr::VrOcrService>,
@@ -262,13 +269,6 @@ impl Manager {
         ruby_service: Arc<vrcs_core::ruby::RubyService>,
         mut ruby_config: watch::Receiver<vrcs_core::RubyConfig>,
     ) -> Result<(), String> {
-        #[cfg(any(windows, linux_vr))]
-        {
-            use tauri::Manager as _;
-            self.app
-                .state::<super::surface::SurfaceHub>()
-                .set_ruby_service(Some(Arc::clone(&ruby_service)));
-        }
         #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
         if let Some(live) = super::preview::mode() {
             if live {
@@ -286,13 +286,6 @@ impl Manager {
         }
         tracing::info!("Starting VR Overlay manager");
         self.stop();
-        #[cfg(any(windows, linux_vr))]
-        {
-            use tauri::Manager as _;
-            self.app
-                .state::<super::surface::SurfaceHub>()
-                .set_ruby_service(Some(Arc::clone(&ruby_service)));
-        }
         let mut ruby_revision_rx = ruby_service.subscribe_revision();
         self.latest_ruby_revision
             .store(*ruby_revision_rx.borrow(), Ordering::Release);
@@ -307,10 +300,13 @@ impl Manager {
         let latest_config = self.latest_config.clone();
         let latest_dashboard = self.latest_dashboard.clone();
         let latest_ruby_revision = self.latest_ruby_revision.clone();
-        let controls = self.controls.clone();
-        let placement = self.placement.clone();
         #[cfg(any(windows, linux_vr))]
-        let layout_edit = self.layout_edit.clone();
+        let worker_ruby_service = Arc::clone(&ruby_service);
+        let bridge = self.bridge.clone();
+        #[cfg(any(windows, linux_vr))]
+        let custom_font = self.custom_font.clone();
+        #[cfg(any(windows, linux_vr))]
+        let custom_font_revision = self.custom_font_revision.clone();
         let wakeup = self.wakeup.clone();
         self.wakeup.store(false, Ordering::Release);
         let worker = std::thread::Builder::new()
@@ -324,10 +320,13 @@ impl Manager {
                     latest_config,
                     latest_dashboard,
                     latest_ruby_revision,
-                    controls,
-                    placement,
                     #[cfg(any(windows, linux_vr))]
-                    layout_edit,
+                    worker_ruby_service,
+                    bridge,
+                    #[cfg(any(windows, linux_vr))]
+                    custom_font,
+                    #[cfg(any(windows, linux_vr))]
+                    custom_font_revision,
                     stopping,
                     wakeup,
                     initial_config,
@@ -383,8 +382,6 @@ impl Manager {
         let latest_ruby_revision = self.latest_ruby_revision.clone();
         let wakeup_ruby = self.wakeup.clone();
         let worker_thread_ruby = self.worker_thread.clone();
-        #[cfg(any(windows, linux_vr))]
-        let app_for_ruby = self.app.clone();
         let ruby_bridge = tauri::async_runtime::spawn(async move {
             loop {
                 let changed = tokio::select! {
@@ -396,13 +393,6 @@ impl Manager {
                 }
                 let rev = ruby_service.revision();
                 latest_ruby_revision.store(rev, Ordering::Release);
-                #[cfg(any(windows, linux_vr))]
-                {
-                    use tauri::Manager as _;
-                    app_for_ruby
-                        .state::<super::surface::SurfaceHub>()
-                        .notify_ruby_revision(rev);
-                }
                 wake_worker_thread(&wakeup_ruby, &worker_thread_ruby);
             }
         });
@@ -532,4 +522,19 @@ pub(super) fn unix_timestamp() -> String {
         .duration_since(UNIX_EPOCH)
         .map(|value| value.as_secs().to_string())
         .unwrap_or_else(|_| "0".into())
+}
+
+#[cfg(any(windows, linux_vr))]
+fn update_custom_font_slot(
+    slot: &Mutex<Option<String>>,
+    revision: &AtomicU64,
+    font: Option<String>,
+) -> bool {
+    let mut guard = lock_unpoisoned(slot);
+    if *guard == font {
+        return false;
+    }
+    *guard = font;
+    revision.fetch_add(1, Ordering::Release);
+    true
 }

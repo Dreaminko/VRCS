@@ -1,19 +1,19 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Instant;
-use tauri::AppHandle;
 use vrcs_core::VrOverlayConfig;
 
 use super::UiRuntime;
 use super::pointer::InteractionTargets;
 use super::state::{UiSnapshot, UiTick};
 use crate::vr_overlay::backend::{Backend, OverlayKind, menu_wrist_config};
-use crate::vr_overlay::control_protocol::ControlHub;
 use crate::vr_overlay::dialogue;
 use crate::vr_overlay::layout_edit::{EditDraft, GrabTarget};
 use crate::vr_overlay::placement::{Mode, Pose};
 use crate::vr_overlay::player_display;
 use crate::vr_overlay::pose::{DeviceId, SpaceId};
+use crate::vr_overlay::surface::SurfaceStore;
 use crate::vr_overlay::surface_protocol::SurfaceView;
+use crate::vr_overlay::ui_driver;
 use crate::vr_overlay::wrist_menu;
 
 pub(super) struct TickContext {
@@ -40,18 +40,17 @@ impl UiRuntime {
         &mut self,
         backend: &mut Backend,
         config: &VrOverlayConfig,
-        controls: &Mutex<ControlHub>,
         tick: &UiTick,
     ) -> TickContext {
         if tick.business {
-            let hub = crate::vr_overlay::sync::lock_unpoisoned(controls);
-            let version = hub.ui_version();
+            let bridge = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge);
+            let version = bridge.ui_version();
             if self.snapshot.snapshot_version != Some(version) {
                 self.snapshot.snapshot = Arc::new((
-                    hub.snapshot(),
-                    hub.player_display().clone(),
-                    hub.player_display_revision(),
-                    hub.active(),
+                    bridge.snapshot(),
+                    bridge.player_display().clone(),
+                    bridge.player_display_revision(),
+                    bridge.active(),
                 ));
                 self.snapshot.snapshot_version = Some(version);
             }
@@ -59,7 +58,8 @@ impl UiRuntime {
         let snapshot = self.snapshot.snapshot.clone();
         let (view, _, _, owner_active) = snapshot.as_ref();
         let owner_active = *owner_active
-            && crate::vr_overlay::sync::lock_unpoisoned(controls).owns_epoch(view.owner_epoch);
+            && crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge)
+                .owns_epoch(view.owner_epoch);
         let tracking = backend.ocr_tracking().ok();
         let origin = tracking.as_ref().map(|t| t.2);
         if backend.tracking_reset()
@@ -74,17 +74,6 @@ impl UiRuntime {
         if !owner_changed && (dashboard || tick.content_owns_input) {
             self.suspend_input();
         }
-        {
-            let mut placement = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.placement);
-            if let Some((head, _, _)) = tracking {
-                placement.update_head(head);
-            }
-            placement.sync_mode(Mode::from_config(&config.wrist.anchor_mode));
-            placement.sync_follow_view(config.wrist.follow_view);
-            if let Some((head, _, _)) = tracking {
-                placement.initialize_world(dialogue::in_front(head));
-            }
-        }
         let head = tracking.map(|t| t.0);
         let (
             edit_active,
@@ -94,7 +83,19 @@ impl UiRuntime {
             edit_grabbing_device,
             edit_grabbing_target,
         ) = {
-            let mut edit = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.layout_edit);
+            let mut bridge = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge);
+            {
+                let placement = bridge.placement_mut();
+                if let Some((head, _, _)) = tracking {
+                    placement.update_head(head);
+                }
+                placement.sync_mode(Mode::from_config(&config.wrist.anchor_mode));
+                placement.sync_follow_view(config.wrist.follow_view);
+                if let Some((head, _, _)) = tracking {
+                    placement.initialize_world(dialogue::in_front(head));
+                }
+            }
+            let edit = bridge.layout_edit_mut();
             if edit.is_active() {
                 edit.ensure_toolbar_pose(head);
             }
@@ -170,7 +171,8 @@ impl UiRuntime {
         let (dialogue_device, dialogue_angle) =
             backend.wrist_device_and_angle(active_wrist_cfg, ctx.head);
         let dialogue_angle = dialogue_angle.filter(|angle| angle.is_finite());
-        let placement = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.placement);
+        let bridge = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge);
+        let placement = bridge.placement();
         self.dialogue.available = if ctx.edit_active {
             dialogue_device.is_some()
         } else {
@@ -215,7 +217,7 @@ impl UiRuntime {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn present_menu_surfaces(
         &mut self,
-        app: &AppHandle,
+        surfaces: &mut SurfaceStore,
         backend: &mut Backend,
         config: &VrOverlayConfig,
         ctx: &TickContext,
@@ -247,7 +249,7 @@ impl UiRuntime {
                 }
                 backend.ensure_wrist_menu(active_menu_cfg)?;
                 let ready = self.menu.surface.present(
-                    app,
+                    surfaces,
                     backend,
                     OverlayKind::WristMenu,
                     frame.clone(),
@@ -258,7 +260,7 @@ impl UiRuntime {
                 ready
             } else if self.menu.visible {
                 self.menu.surface.refresh(
-                    app,
+                    surfaces,
                     backend,
                     OverlayKind::WristMenu,
                     Some((hovered, self.menu.pressed, hold_progress)),
@@ -266,11 +268,12 @@ impl UiRuntime {
             } else if self.menu.fade.active() {
                 self.menu
                     .surface
-                    .hold_for_fade(app, backend, OverlayKind::WristMenu)
+                    .hold_for_fade(backend, OverlayKind::WristMenu)
             } else {
                 false
             };
-            let ready = ready && (self.menu.fade.active() || self.menu.surface.current_frame(app));
+            let ready =
+                ready && (self.menu.fade.active() || self.menu.surface.current_frame(surfaces));
             let panel_ready = if panel_visible
                 && (business || menu_ui_changed || self.menu.panel_frame.is_none())
             {
@@ -279,14 +282,12 @@ impl UiRuntime {
                 } else {
                     None
                 }
-                .unwrap_or_else(|| SurfaceView::MenuPanel {
-                    dark: view.dark,
-                    players: players.clone(),
-                    ui: self.menu.ui.clone(),
+                .unwrap_or_else(|| {
+                    ui_driver::build_menu_panel_view(view.dark, players, &self.menu.ui)
                 });
                 backend.ensure_wrist_menu_panel(active_menu_cfg)?;
                 let ready = self.menu.panel_surface.present(
-                    app,
+                    surfaces,
                     backend,
                     OverlayKind::WristMenuPanel,
                     frame.clone(),
@@ -297,7 +298,7 @@ impl UiRuntime {
                 ready
             } else if panel_visible {
                 self.menu.panel_surface.refresh(
-                    app,
+                    surfaces,
                     backend,
                     OverlayKind::WristMenuPanel,
                     Some((menu_panel_hovered, self.menu.panel_pressed, None)),
@@ -308,12 +309,12 @@ impl UiRuntime {
             {
                 self.menu
                     .panel_surface
-                    .hold_for_fade(app, backend, OverlayKind::WristMenuPanel)
+                    .hold_for_fade(backend, OverlayKind::WristMenuPanel)
             } else {
                 false
             };
             let panel_ready = panel_ready
-                && (self.menu.fade.active() || self.menu.panel_surface.current_frame(app));
+                && (self.menu.fade.active() || self.menu.panel_surface.current_frame(surfaces));
             let fade = self.menu.fade.advance(self.menu.visible, ready, now);
             if ready && (ctx.edit_active || fade.factor > 0.0 || fade.animating) {
                 let menu_opacity = active_menu_cfg.opacity.clamp(0.1, 1.0);
@@ -338,12 +339,12 @@ impl UiRuntime {
             if !self.menu.visible && !fade.animating {
                 self.menu
                     .surface
-                    .stop(app, Some(backend), OverlayKind::WristMenu);
+                    .stop(surfaces, Some(backend), OverlayKind::WristMenu);
             }
             if !panel_visible && (self.menu.visible || !fade.animating) {
                 self.menu
                     .panel_surface
-                    .stop(app, Some(backend), OverlayKind::WristMenuPanel);
+                    .stop(surfaces, Some(backend), OverlayKind::WristMenuPanel);
                 self.menu.panel_frame = None;
             }
             Ok(())

@@ -424,9 +424,15 @@ pub fn render_headset(
         })
         .unwrap_or((false, DEFAULT_RUBY_FONT_SCALE));
 
-    let resolved_cards: Vec<(&WristMessage, Vec<(String, Option<Vec<RubyRun>>)>)> = visible
+    type ResolvedCaptionLine = (String, Option<Vec<RubyRun>>);
+    let resolved_cards: Vec<(&WristMessage, Vec<ResolvedCaptionLine>)> = visible
         .iter()
-        .map(|msg| (*msg, resolve_message_lines(msg, ruby, ruby_surface_enabled, Some(4))))
+        .map(|msg| {
+            (
+                *msg,
+                resolve_message_lines(msg, ruby, ruby_surface_enabled, Some(4)),
+            )
+        })
         .collect();
 
     let avail_h = (h as f32 - 32.0 - 32.0 - 4.0 - notice_h).max(1.0);
