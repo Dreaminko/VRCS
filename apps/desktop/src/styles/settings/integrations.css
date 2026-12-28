@@ -290,8 +290,10 @@
 }
 .anki-panel > .settings-feature-toggle,
 .osc-panel > .settings-feature-toggle { margin: 0; }
-.anki-panel .settings-toggle-row,
-.osc-panel .settings-toggle-row { min-height: var(--settings-row-min-height); padding: 8px var(--settings-card-padding); }
+.anki-panel > .settings-toggle-row,
+.anki-panel .settings-toggle-list:not(.settings-toggle-grid) > .settings-toggle-row,
+.osc-panel > .settings-toggle-row,
+.osc-panel .settings-toggle-list:not(.settings-toggle-grid) > .settings-toggle-row { min-height: 40px; padding: 6px var(--settings-card-padding); }
 .osc-strategy-setting {
   display: grid;
   min-height: var(--settings-row-min-height);
@@ -432,7 +434,9 @@
 .connections-settings-group .osc-endpoint-row,
 .connections-settings-group .external-api-address-row,
 .connections-settings-group .external-api-token-section { padding: 0; }
-.connections-settings-group .osc-panel .settings-toggle-row,
-.connections-settings-group .external-api-panel > .settings-toggle-row { padding: 8px 0; }
+.connections-settings-group .osc-panel > .settings-toggle-row,
+.connections-settings-group .osc-panel .settings-toggle-list:not(.settings-toggle-grid) > .settings-toggle-row,
+.connections-settings-group .external-api-panel > .settings-toggle-row { padding: 6px 0; }
+.connections-settings-group .osc-panel .settings-toggle-grid { margin: 4px 0; }
 .connections-settings-group .osc-strategy-setting { padding: 5px 0; }
 .connections-settings-group .anki-mapping-grid { padding: 12px 0 0; background: transparent; }

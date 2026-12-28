@@ -50,6 +50,7 @@ pub(super) fn release_gpu(surfaces: &mut SurfaceStore) {
 #[derive(Default)]
 struct Entry {
     active: bool,
+    ruby_revision: u64,
     state: Option<SurfaceState>,
     layout: Option<Arc<SurfaceLayout>>,
     runtime: SurfaceRuntimeState,
@@ -81,9 +82,29 @@ impl Entry {
         view: SurfaceView,
         hovered: Option<u8>,
         pressed: Option<u8>,
+        ruby_revision: u64,
     ) -> SurfaceKey {
-        let (key, dirty) =
+        let ruby_changed = self.ruby_revision != ruby_revision
+            && matches!(
+                view,
+                SurfaceView::Headset { .. } | SurfaceView::Dialogue { .. }
+            );
+        #[cfg(windows)]
+        let ruby_changed = ruby_changed
+            || (self.ruby_revision != ruby_revision && matches!(view, SurfaceView::Reader { .. }));
+        self.ruby_revision = ruby_revision;
+        let prev_key = self.state.as_ref().map(|state| state.key);
+        let (mut key, mut dirty) =
             ui_driver::update_surface_state(&mut self.state, 1, view, hovered, pressed);
+        if ruby_changed {
+            if let Some(state) = self.state.as_mut()
+                && prev_key == Some(state.key)
+            {
+                state.key.revision = state.key.revision.wrapping_add(1).max(1);
+                key = state.key;
+            }
+            dirty = true;
+        }
         if dirty {
             self.dirty = true;
         }
@@ -119,6 +140,8 @@ pub(crate) struct SurfaceStore {
     driver: Option<ui_driver::VrUiDriver>,
     locale: String,
     custom_font: Option<String>,
+    ruby_service: Option<Arc<vrcs_core::ruby::RubyService>>,
+    ruby_revision: u64,
 }
 
 impl Default for SurfaceStore {
@@ -128,12 +151,18 @@ impl Default for SurfaceStore {
             driver: None,
             locale: String::new(),
             custom_font: None,
+            ruby_service: None,
+            ruby_revision: 0,
         }
     }
 }
 
 #[cfg(any(windows, linux_vr))]
-fn init_driver(locale: &str, custom_font: Option<&str>) -> ui_driver::VrUiDriver {
+fn init_driver(
+    locale: &str,
+    custom_font: Option<&str>,
+    ruby_service: Option<Arc<vrcs_core::ruby::RubyService>>,
+) -> ui_driver::VrUiDriver {
     let mut driver = ui_driver::VrUiDriver::new();
     if !locale.is_empty() {
         let _ = driver.set_locale(locale);
@@ -141,6 +170,7 @@ fn init_driver(locale: &str, custom_font: Option<&str>) -> ui_driver::VrUiDriver
     if let Some(font) = custom_font {
         let _ = driver.set_custom_font(Some(font));
     }
+    driver.set_ruby_service(ruby_service);
     driver
 }
 
@@ -149,8 +179,9 @@ impl SurfaceStore {
     fn driver_mut(&mut self) -> &mut ui_driver::VrUiDriver {
         let locale = &self.locale;
         let custom_font = self.custom_font.as_deref();
+        let ruby_service = self.ruby_service.clone();
         self.driver
-            .get_or_insert_with(|| init_driver(locale, custom_font))
+            .get_or_insert_with(|| init_driver(locale, custom_font, ruby_service))
     }
 
     pub(super) fn needs_fast_tick(&self) -> bool {
@@ -226,6 +257,36 @@ impl SurfaceStore {
         }
     }
 
+    pub(crate) fn set_ruby_service(
+        &mut self,
+        ruby_service: Option<Arc<vrcs_core::ruby::RubyService>>,
+    ) {
+        self.ruby_revision = ruby_service.as_ref().map_or(0, |svc| svc.revision());
+        self.ruby_service = ruby_service.clone();
+        if let Some(driver) = self.driver.as_mut() {
+            driver.set_ruby_service(ruby_service);
+        }
+        for id in [SurfaceId::Headset, SurfaceId::Dialogue, SurfaceId::Reader] {
+            let entry = &mut self.entries[id.index()];
+            if entry.active {
+                entry.dirty = true;
+            }
+        }
+    }
+
+    pub(crate) fn notify_ruby_revision(&mut self, revision: u64) {
+        if self.ruby_revision == revision {
+            return;
+        }
+        self.ruby_revision = revision;
+        for id in [SurfaceId::Headset, SurfaceId::Dialogue, SurfaceId::Reader] {
+            let entry = &mut self.entries[id.index()];
+            if entry.active {
+                entry.dirty = true;
+            }
+        }
+    }
+
     pub(super) fn publish(
         &mut self,
         surface: SurfaceId,
@@ -233,7 +294,8 @@ impl SurfaceStore {
         hovered: Option<u8>,
         pressed: Option<u8>,
     ) -> SurfaceKey {
-        self.entries[surface.index()].set_state(view, hovered, pressed)
+        let ruby_rev = self.ruby_revision;
+        self.entries[surface.index()].set_state(view, hovered, pressed, ruby_rev)
     }
 
     fn set_active(&mut self, surface: SurfaceId, active: bool) {
@@ -254,9 +316,10 @@ impl SurfaceStore {
     ) -> Result<Option<(SurfaceKey, super::gpu_ui::draw::DrawList)>, String> {
         let locale = &self.locale;
         let custom_font = self.custom_font.as_deref();
+        let ruby_service = self.ruby_service.clone();
         let driver = self
             .driver
-            .get_or_insert_with(|| init_driver(locale, custom_font));
+            .get_or_insert_with(|| init_driver(locale, custom_font, ruby_service));
         let entry = &mut self.entries[surface.index()];
         let Some(state) = entry.state.as_ref() else {
             return Ok(None);

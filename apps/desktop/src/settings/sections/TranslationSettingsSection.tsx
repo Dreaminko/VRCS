@@ -10,6 +10,8 @@ import type {
   TranslationSettings,
 } from "../types";
 import type { ApplySettings } from "../settings-types";
+import { DEFAULT_RUBY_SETTINGS } from "../../shared/protocol/ruby";
+import { RubySettingsCard } from "../ruby/RubySettingsCard";
 import { LanguagePresetSettings } from "../translation/LanguagePresetSettings";
 import { TranslationEnhancementSettings } from "../translation/TranslationEnhancementSettings";
 import { TranslationRouteList } from "../translation/TranslationRouteList";
@@ -19,8 +21,9 @@ import {
 } from "../translation/translation-readiness";
 import { translationModelSelection, translationPromptBackend } from "../model-selection";
 
-export function TranslationSettingsSection({ draft, apiProfiles, applySettings, onOpenModelAssignments }: {
+export function TranslationSettingsSection({ draft, locale = "en-US", apiProfiles, applySettings, onOpenModelAssignments }: {
   draft: Settings;
+  locale?: string;
   apiProfiles: ApiProfileView[];
   applySettings: ApplySettings;
   onOpenModelAssignments?: () => void;
@@ -172,6 +175,17 @@ export function TranslationSettingsSection({ draft, apiProfiles, applySettings, 
             })}
           />
         )}
+
+        <RubySettingsCard
+          ruby={draft.ruby}
+          features={draft.features}
+          locale={locale}
+          onChange={(updater) =>
+            applySettings((current) => ({
+              ...current,
+              ruby: updater(current.ruby ?? DEFAULT_RUBY_SETTINGS),
+            }))}
+        />
       </div>
     </div>
   );

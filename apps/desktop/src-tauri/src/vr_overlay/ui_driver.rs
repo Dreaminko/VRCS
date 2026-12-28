@@ -188,6 +188,13 @@ impl VrUiDriver {
         self.engine.text.set_custom_font(custom_font)
     }
 
+    pub(crate) fn set_ruby_service(
+        &mut self,
+        ruby_service: Option<std::sync::Arc<vrcs_core::ruby::RubyService>>,
+    ) {
+        self.engine.set_ruby_service(ruby_service);
+    }
+
     /// Renders `state` into a validated `(SurfaceLayout, DrawList)` pair.
     pub(crate) fn render_surface(
         &mut self,

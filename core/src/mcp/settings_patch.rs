@@ -153,6 +153,8 @@ pub(crate) async fn get_settings_catalog_payload(
             ],
             "vr_overlay_backends": ["auto", "openvr", "openxr"],
             "vr_overlay_translation_displays": ["preferred_only", "all_languages"],
+            "ruby_ja_scripts": ["hiragana", "katakana", "romaji_hepburn"],
+            "ruby_anki_export_modes": ["off", "back_only", "front_and_back"],
         },
         "language_presets": config.language_presets.iter().map(|p| json!({
             "id": p.id,
@@ -287,6 +289,7 @@ fn build_candidate_config(
         vr_overlay: update.vr_overlay,
         ocr: update.ocr,
         vision: update.vision,
+        ruby: update.ruby,
     });
 
     check_protected_app_config(current, &candidate)?;

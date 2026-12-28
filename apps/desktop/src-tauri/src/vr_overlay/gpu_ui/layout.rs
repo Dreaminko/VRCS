@@ -88,6 +88,12 @@ enum NodeContent {
         style: TextStyle,
         shaped: Option<Arc<ShapedText>>,
     },
+    RubyText {
+        runs: Vec<vrcs_core::RubyRun>,
+        style: TextStyle,
+        ruby_scale: f32,
+        shaped: Option<Arc<ShapedText>>,
+    },
     #[cfg(windows)]
     RichText {
         spans: Vec<(String, TextStyle)>,
@@ -314,6 +320,33 @@ impl<'a> UiBuilder<'a> {
         id
     }
 
+    pub fn add_ruby_text(
+        &mut self,
+        parent: NodeId,
+        runs: Vec<vrcs_core::RubyRun>,
+        style: Style,
+        text_style: TextStyle,
+        ruby_scale: f32,
+    ) -> NodeId {
+        let id = self
+            .tree
+            .new_leaf_with_context(
+                style,
+                NodeMeta {
+                    content: NodeContent::RubyText {
+                        runs,
+                        style: text_style,
+                        ruby_scale,
+                        shaped: None,
+                    },
+                    ..Default::default()
+                },
+            )
+            .expect("taffy ruby text");
+        self.tree.add_child(parent, id).expect("add ruby text");
+        id
+    }
+
     #[cfg(windows)]
     pub fn add_rich_text(
         &mut self,
@@ -508,6 +541,26 @@ impl<'a> UiBuilder<'a> {
                                     ..*style
                                 };
                                 let s = text.shape_text_cached(raw, max_w, measure_style);
+                                let w = known.width.unwrap_or(s.width);
+                                let h = known.height.unwrap_or(s.height);
+                                *shaped = Some(s);
+                                Size {
+                                    width: w,
+                                    height: h,
+                                }
+                            }
+                            NodeContent::RubyText {
+                                runs,
+                                style,
+                                ruby_scale,
+                                shaped,
+                            } => {
+                                let measure_style = TextStyle {
+                                    align: cosmic_text::Align::Left,
+                                    ..*style
+                                };
+                                let s =
+                                    text.shape_ruby_cached(runs, max_w, measure_style, *ruby_scale);
                                 let w = known.width.unwrap_or(s.width);
                                 let h = known.height.unwrap_or(s.height);
                                 *shaped = Some(s);
@@ -924,6 +977,39 @@ fn emit_node(
                 );
             }
             NodeContent::Text { shaped: None, .. } => {}
+            NodeContent::RubyText {
+                runs,
+                style,
+                ruby_scale,
+                shaped: Some(shaped),
+            } => {
+                let content_x = draw_x + layout.padding.left + layout.border.left;
+                let content_y = draw_y + layout.padding.top + layout.border.top;
+                let content_w = (draw_w
+                    - layout.padding.left
+                    - layout.padding.right
+                    - layout.border.left
+                    - layout.border.right)
+                    .max(1.0);
+                let reshaper;
+                let final_shaped = if style.align != cosmic_text::Align::Left {
+                    reshaper =
+                        ctx.text
+                            .shape_ruby_cached(runs, Some(content_w), *style, *ruby_scale);
+                    &reshaper
+                } else {
+                    shaped
+                };
+                final_shaped.emit_with_alpha(
+                    ctx.draw,
+                    content_x,
+                    content_y,
+                    alpha,
+                    clip_rect,
+                    clip_radius,
+                );
+            }
+            NodeContent::RubyText { shaped: None, .. } => {}
             #[cfg(windows)]
             NodeContent::RichText { shaped: None, .. } => {}
             NodeContent::Icon {

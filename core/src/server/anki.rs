@@ -33,9 +33,16 @@ pub(crate) async fn anki_add_card(
         .anki
         .clone();
     let mut features = state.config.features_tx.subscribe();
-    let note_id = anki_service::create_card(&state.integrations.http, &card, &config, async move {
-        let _ = features.wait_for(|features| !features.anki).await;
-    })
+    let ruby = Some(std::sync::Arc::clone(&state.config.ruby_service));
+    let note_id = anki_service::create_card_with_ruby(
+        &state.integrations.http,
+        &card,
+        &config,
+        ruby,
+        async move {
+            let _ = features.wait_for(|features| !features.anki).await;
+        },
+    )
     .await
     .map_err(|e| {
         api_error_with_params(

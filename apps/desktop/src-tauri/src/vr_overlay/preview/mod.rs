@@ -237,6 +237,27 @@ impl Preview {
         dashboard.set_interactive(true);
         let mut driver = VrUiDriver::new();
         let _ = driver.set_locale(&view.locale);
+        if let Some(dic_root) =
+            std::env::var_os("VRCS_PREVIEW_RUBY_DIC").map(std::path::PathBuf::from)
+        {
+            let root = if dic_root.is_file() {
+                dic_root
+                    .parent()
+                    .and_then(|p| p.parent())
+                    .map(std::path::Path::to_path_buf)
+                    .unwrap_or(dic_root)
+            } else {
+                dic_root
+            };
+            let ruby_cfg = vrcs_core::RubyConfig {
+                enabled: true,
+                ..Default::default()
+            };
+            let sources = Arc::new(vrcs_core::downloads::DownloadSources::default());
+            let svc = vrcs_core::ruby::RubyService::new(root, sources, ruby_cfg);
+            let _ = svc.annotate_blocking("食べ物を申し込む", Some("ja"), None);
+            driver.set_ruby_service(Some(svc));
+        }
         let edit_config = mock::default_edit_config();
         let mut preview = Self {
             session: 0,
@@ -1768,6 +1789,7 @@ impl Preview {
             vision: &self.vision,
             source: &self.source,
             translation: &self.translation,
+            has_ruby_service: self.driver.engine().ruby.is_some(),
         })
     }
 
@@ -1914,6 +1936,14 @@ pub fn setup(app: &tauri::AppHandle, live: bool) -> Result<(), Box<dyn std::erro
             &preview.players,
         );
         views.push((SurfaceId::MenuPanel, preview.surface_view().unwrap()));
+        preview.view.headset.ruby_enabled = true;
+        preview.view.wrist.ruby_enabled = true;
+        preview.panel = 2;
+        views.push((SurfaceId::Dialogue, preview.surface_view().unwrap()));
+        preview.panel = 3;
+        views.push((SurfaceId::Headset, preview.surface_view().unwrap()));
+        preview.view.headset.ruby_enabled = false;
+        preview.view.wrist.ruby_enabled = false;
         let dark = preview.controls.dark;
         views.extend([
             (

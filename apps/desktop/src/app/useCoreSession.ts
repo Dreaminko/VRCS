@@ -4,6 +4,7 @@ import { resetSubtitleStore } from "../subtitles/subtitle-store";
 import { resetConversationStore } from "../conversations/conversation-store";
 import { resetChatboxStore } from "../chatbox/chatbox-store";
 import { resetLearningStore } from "../learning/learning-store";
+import { syncRubyConfig } from "../ruby/ruby-store";
 import { useCaptureRuntime } from "../capture/useCaptureRuntime";
 import { useDictionaryRuntime } from "../dictionary/useDictionaryRuntime";
 import { useSettingsRuntime } from "../settings/hooks/useSettingsRuntime";
@@ -83,6 +84,10 @@ export function useCoreSession(resourcesActive: boolean) {
   useEffect(() => subscribeCoreLanguageSessionUpdated(() => {
     void runtime.health.refreshQuietly();
   }), []);
+
+  useEffect(() => {
+    syncRubyConfig(settings.value?.ruby, settings.value?.asr);
+  }, [settings.value?.asr, settings.value?.ruby]);
 
   const connection = runtime.startupFailed ? "disconnected" as const : subtitles.connection;
   const vrchatMuteStatus = subtitles.vrchatMuteStatus

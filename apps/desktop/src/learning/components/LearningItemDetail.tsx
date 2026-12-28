@@ -9,6 +9,7 @@ import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { useDropdownMenuMotion } from "../../shared/hooks/use-dropdown-menu-motion";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { RubyText } from "../../ruby/RubyText";
 import { localizedLanguageName } from "../../translation/translation-languages";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import {
@@ -348,8 +349,8 @@ export function LearningItemDetail({
               </>
             ) : <p className="learning-reading-text" lang={item.source_language ?? undefined}>
               {item.kind === "word" && item.selected_text
-                ? renderHighlightedText(workingText, item.selected_text)
-                : workingText}
+                ? renderHighlightedText(workingText, item.selected_text, languages.effectiveSpeakingLanguage ?? item.source_language)
+                : <RubyText text={workingText} language={languages.effectiveSpeakingLanguage ?? item.source_language} />}
             </p>}
             {(item.source_translation || item.kind !== "word") && (
               <div className="learning-source-translation">
@@ -393,14 +394,20 @@ export function LearningItemDetail({
                     )}
                   </div>
                 </div>
-                {item.source_translation && <p>{item.source_translation}</p>}
+                {item.source_translation && (
+                  <p className="learning-reading-text" lang={languages.explainInLanguage}>
+                    <RubyText text={item.source_translation} language={languages.explainInLanguage} />
+                  </p>
+                )}
               </div>
             )}
             {workspace.preferences.showOriginalSource !== false && workingText !== item.source_text && <details className="learning-disclosure">
               <summary>{t("learning.detail.viewSource")}<ChevronDown size={15} aria-hidden="true" /></summary>
               <div className="learning-disclosure-body">
                 <span className="learning-inline-hint">{t("learning.detail.sourceText")}</span>
-                <p className="learning-reading-text" lang={item.source_language ?? undefined}>{item.source_text}</p>
+                <p className="learning-reading-text" lang={item.source_language ?? undefined}>
+                  <RubyText text={item.source_text} language={item.source_language} />
+                </p>
               </div>
             </details>}
             {collapsedEntries.length > 0 && (
@@ -557,15 +564,20 @@ export function LearningItemDetail({
   );
 }
 
-function renderHighlightedText(text: string, term: string) {
+function renderHighlightedText(text: string, term: string, language?: string | null) {
   if (/^[A-Za-z0-9'-]+$/.test(term)) {
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const pattern = new RegExp(`((?<![A-Za-z0-9'])${escaped}(?![A-Za-z0-9']))`, "gi");
     return text.split(pattern).map((part, index) => (
-      index % 2 === 1 ? <mark key={index}>{part}</mark> : <span key={index}>{part}</span>
+      index % 2 === 1
+        ? <mark key={index}><RubyText text={part} language={language} /></mark>
+        : <span key={index}><RubyText text={part} language={language} /></span>
     ));
   }
   return text.split(term).map((part, index) => (
-    <span key={index}>{index > 0 && <mark>{term}</mark>}{part}</span>
+    <span key={index}>
+      {index > 0 && <mark><RubyText text={term} language={language} /></mark>}
+      <RubyText text={part} language={language} />
+    </span>
   ));
 }

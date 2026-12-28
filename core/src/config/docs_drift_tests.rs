@@ -707,3 +707,32 @@ fn configuration_doc_covers_enhanced_capture_mode_security_and_mcp_protection() 
         "docs/CONFIGURATION.md `enhanced_capture_mode` documentation must note that it is protected from MCP settings patches"
     );
 }
+
+#[test]
+fn configuration_doc_covers_ruby_config_keys() {
+    let doc = read_configuration_doc();
+    let ruby_section = configuration_doc_section(&doc, "#### `ruby`");
+    for token in [
+        "enabled",
+        "font_scale",
+        "surfaces",
+        "languages",
+        "desktop",
+        "compact",
+        "vr_headset",
+        "vr_panel",
+        "anki_export",
+        "hiragana",
+        "katakana",
+        "romaji_hepburn",
+        "back_only",
+        "front_and_back",
+    ] {
+        assert!(
+            ruby_section.contains(&format!("`{token}`"))
+                || ruby_section.contains(&format!("\"{token}\""))
+                || ruby_section.contains(&format!("{token}:")),
+            "docs/CONFIGURATION.md `#### `ruby`` section is missing token `{token}`"
+        );
+    }
+}

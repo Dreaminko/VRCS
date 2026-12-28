@@ -9,6 +9,8 @@ import type {
 } from "../settings-types";
 import type { Settings } from "../types";
 import { OcrModelManagerPanel } from "../ocr/OcrModelManagerPanel";
+import { RubyDictionaryManagerPanel } from "../ruby/RubyDictionaryManagerPanel";
+import { useRubyAssets } from "../../ruby/useRubyAssets";
 import { CustomLocalModelsPanel } from "../local-llama/CustomLocalModelsPanel";
 import { LlamaRuntimePanel } from "../local-llama/LlamaRuntimePanel";
 import { ModelDirectorySetting } from "../recognition/ModelDirectorySetting";
@@ -44,13 +46,15 @@ export function LocalModelsSection({
     model.status === "downloading" || model.status === "verifying");
   const runtimeInstalling = models.qwenRuntime?.installation
     && ["downloading", "verifying"].includes(models.qwenRuntime.installation.status);
+  const rubyAssets = useRubyAssets(true);
+  const rubyDownloading = rubyAssets.asset?.state === "downloading";
   return <div className="model-assignments-section local-models-section settings-section-active">
     <div className="local-model-category global-model-directory">
       <ModelDirectorySetting
         directoryText={models.directoryText}
         saveState={saveState}
         disabled={disabled}
-        busy={Boolean(qwenDownloading || runtimeInstalling)}
+        busy={Boolean(qwenDownloading || runtimeInstalling || rubyDownloading)}
         title={t("settings.modelAssignments.globalModelDirectory")}
         description={t("settings.modelAssignments.globalModelDirectoryDescription")}
         onSetDirectoryText={actions.setModelDirectoryText}
@@ -154,6 +158,9 @@ export function LocalModelsSection({
         <OcrModelManagerPanel locale={locale} disabled={disabled} />
       </div>
     )}
+    <div className="local-model-category">
+      <RubyDictionaryManagerPanel locale={locale} disabled={disabled} rubyAssets={rubyAssets} />
+    </div>
     <div className="local-model-category">
       <CapabilitySection capability={core?.inference.local_llama}>
       <CustomLocalModelsPanel

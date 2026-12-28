@@ -21,7 +21,7 @@ use crate::vr_overlay::ocr_wrist::{Reader, View, ViewMode};
 use crate::vr_overlay::placement::{Mode, Placement, Pose};
 use crate::vr_overlay::player_audio_ui;
 use crate::vr_overlay::player_display;
-use crate::vr_overlay::presentation::{MessageSide, WristMessage};
+use crate::vr_overlay::presentation::{CaptionLine, CaptionLineKind, MessageSide, WristMessage};
 use crate::vr_overlay::surface_protocol::SurfaceView;
 use crate::vr_overlay::transform;
 
@@ -108,6 +108,7 @@ pub(super) fn default_vision_view() -> View {
         source: "What does this panel show?".into(),
         translation: String::new(),
         translation_label: "answer".into(),
+        target_language: None,
         title: "visionTitle".into(),
         status: "complete".into(),
         detail: String::new(),
@@ -173,6 +174,7 @@ pub(super) struct FixtureViewContext<'a> {
     pub(super) vision: &'a View,
     pub(super) source: &'a str,
     pub(super) translation: &'a str,
+    pub(super) has_ruby_service: bool,
 }
 
 pub(super) fn build_fixture_panel_view(ctx: FixtureViewContext<'_>) -> Option<SurfaceView> {
@@ -186,20 +188,32 @@ pub(super) fn build_fixture_panel_view(ctx: FixtureViewContext<'_>) -> Option<Su
             let messages = if matches!(ctx.scene, Scene::Empty | Scene::Expired) {
                 Vec::new()
             } else {
+                let src_text = ctx
+                    .source
+                    .repeat(if ctx.scene == Scene::Long { 8 } else { 1 });
+                let lines = if ctx.view.wrist.ruby_enabled {
+                    vec![sample_ruby_caption_line()]
+                } else {
+                    Vec::new()
+                };
                 vec![
                     WristMessage {
                         original: None,
                         speaker: None,
-                        text: ctx
-                            .source
-                            .repeat(if ctx.scene == Scene::Long { 8 } else { 1 }),
+                        text: if ctx.view.wrist.ruby_enabled && !ctx.has_ruby_service {
+                            "東京で食べ物を申し込む。".into()
+                        } else {
+                            src_text
+                        },
                         side: MessageSide::Left,
+                        lines,
                     },
                     WristMessage {
                         original: None,
                         speaker: None,
                         text: ctx.translation.to_owned(),
                         side: MessageSide::Right,
+                        lines: Vec::new(),
                     },
                 ]
             };
@@ -234,6 +248,19 @@ pub(super) fn build_fixture_panel_view(ctx: FixtureViewContext<'_>) -> Option<Su
                     original: None,
                     speaker: Some("Alex".into()),
                     side: MessageSide::Left,
+                    lines: if ctx.view.headset.ruby_enabled {
+                        vec![
+                            sample_ruby_caption_line(),
+                            CaptionLine {
+                                kind: CaptionLineKind::Translation,
+                                text: ctx.translation.to_owned(),
+                                language: Some("en".into()),
+                                preset_ruby: Vec::new(),
+                            },
+                        ]
+                    } else {
+                        Vec::new()
+                    },
                     text: if matches!(ctx.scene, Scene::Empty | Scene::Expired) {
                         String::new()
                     } else if ctx.scene == Scene::Partial {
@@ -884,6 +911,8 @@ pub(super) fn apply_dashboard(view: &mut DashboardViewModel, action: DashboardAc
     };
     match action {
         ToggleMaster => view.enabled = !view.enabled,
+        ToggleHeadsetRuby => view.headset.ruby_enabled = !view.headset.ruby_enabled,
+        ToggleWristRuby => view.wrist.ruby_enabled = !view.wrist.ruby_enabled,
         ToggleWristFollowView => view.wrist.follow_view = !view.wrist.follow_view,
         ToggleWristMenu => view.wrist_menu.enabled = !view.wrist_menu.enabled,
         ToggleOcr => view.ocr.enabled = !view.ocr.enabled,
@@ -1129,4 +1158,40 @@ fn step_number(value: &mut String, delta: f32, unit: &str) {
         .parse::<f32>()
         .unwrap_or(0.);
     *value = format!("{:.2}{unit}", number + delta);
+}
+
+fn sample_ruby_caption_line() -> CaptionLine {
+    use vrcs_core::RubyRun;
+    CaptionLine {
+        kind: CaptionLineKind::Original,
+        text: "東京で食べ物を申し込む。".into(),
+        language: Some("ja".into()),
+        preset_ruby: vec![
+            RubyRun::Ruby {
+                b: "東京".into(),
+                r: "とうきょう".into(),
+            },
+            RubyRun::Plain { t: "で".into() },
+            RubyRun::Ruby {
+                b: "食".into(),
+                r: "た".into(),
+            },
+            RubyRun::Plain { t: "べ".into() },
+            RubyRun::Ruby {
+                b: "物".into(),
+                r: "もの".into(),
+            },
+            RubyRun::Plain { t: "を".into() },
+            RubyRun::Ruby {
+                b: "申".into(),
+                r: "もう".into(),
+            },
+            RubyRun::Plain { t: "し".into() },
+            RubyRun::Ruby {
+                b: "込".into(),
+                r: "こ".into(),
+            },
+            RubyRun::Plain { t: "む。".into() },
+        ],
+    }
 }

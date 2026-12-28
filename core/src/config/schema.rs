@@ -3,11 +3,11 @@ use serde::{Deserialize, Serialize};
 use super::{
     AnkiConfig, AsrConfig, AudioConfig, DictionaryConfig, ExternalApiConfig, FeatureConfig,
     GlossaryConfig, LanServerConfig, LanguagePreset, LocalInferenceConfig, McpConfig, OscConfig,
-    ServerConfig, StorageConfig, TranslationConfig, UniTextConfig, VadConfig, VrOcrConfig,
-    VrOverlayConfig, VrchatChatboxConfig, VrchatContextConfig, VrcxConfig,
+    RubyConfig, ServerConfig, StorageConfig, TranslationConfig, UniTextConfig, VadConfig,
+    VrOcrConfig, VrOverlayConfig, VrchatChatboxConfig, VrchatContextConfig, VrcxConfig,
 };
 
-pub const SCHEMA_VERSION: u32 = 55;
+pub const SCHEMA_VERSION: u32 = 56;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -69,6 +69,8 @@ pub struct AppConfig {
     pub ocr: VrOcrConfig,
     #[serde(default)]
     pub vision: super::ocr::VisionConfig,
+    #[serde(default)]
+    pub ruby: RubyConfig,
 }
 
 fn schema_version() -> u32 {
@@ -106,6 +108,7 @@ impl Default for AppConfig {
             vrcx: VrcxConfig::default(),
             vr_overlay: VrOverlayConfig::default(),
             vision: super::ocr::VisionConfig::default(),
+            ruby: RubyConfig::default(),
             ocr: VrOcrConfig {
                 wrist: Some(super::VrOcrWristConfig::default()),
                 ..Default::default()
@@ -179,6 +182,7 @@ mod tests {
                 "model_defaults",
                 "ocr",
                 "osc",
+                "ruby",
                 "schema_version",
                 "server",
                 "storage",
@@ -528,6 +532,25 @@ mod tests {
         assert_eq!(value["vision"]["image_max_edge"], 2048);
         assert_eq!(value["vision"]["image_max_bytes"], 4_194_304);
         assert_eq!(value["vision"]["wrist"], value["ocr"]["wrist"]);
+        assert_keys(
+            &value["ruby"],
+            ["enabled", "font_scale", "languages", "surfaces"],
+        );
+        assert_keys(
+            &value["ruby"]["surfaces"],
+            [
+                "anki_export",
+                "compact",
+                "desktop",
+                "vr_headset",
+                "vr_panel",
+            ],
+        );
+        assert_keys(&value["ruby"]["languages"], ["ja"]);
+        assert_keys(&value["ruby"]["languages"]["ja"], ["enabled", "script"]);
+        assert_eq!(value["ruby"]["enabled"], false);
+        assert_eq!(value["ruby"]["languages"]["ja"]["script"], "hiragana");
+        assert_eq!(value["ruby"]["surfaces"]["anki_export"], "back_only");
         assert_eq!(value["schema_version"], SCHEMA_VERSION);
 
         let round_trip: AppConfig = serde_json::from_value(value).unwrap();

@@ -1,6 +1,4 @@
-#[cfg(any(windows, linux_vr))]
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -636,6 +634,8 @@ pub(super) fn worker_loop(
     pending_control: Arc<Mutex<PendingControl>>,
     latest_config: Arc<Mutex<Option<(VrOverlayConfig, VrOcrConfig)>>>,
     latest_dashboard: Arc<Mutex<Option<Arc<DashboardViewModel>>>>,
+    latest_ruby_revision: Arc<AtomicU64>,
+    #[cfg(any(windows, linux_vr))] ruby_service: Arc<vrcs_core::ruby::RubyService>,
     bridge: Arc<Mutex<BridgeCoordinator>>,
     #[cfg(any(windows, linux_vr))] custom_font: Arc<Mutex<Option<String>>>,
     #[cfg(any(windows, linux_vr))] custom_font_revision: Arc<AtomicU64>,
@@ -647,10 +647,13 @@ pub(super) fn worker_loop(
     vision_service: vrcs_core::vision::VisionService,
 ) {
     let mut state = init_worker_state(&app, bridge, config, ocr_service, vision_service);
+    #[cfg(any(windows, linux_vr))]
+    state.surfaces.store.set_ruby_service(Some(ruby_service));
     let mut status = VrOverlayStatus::initial();
     status.requested_backend = state.config.backend.clone();
     let mut next_tick = Instant::now();
     let mut business_clock = BusinessClock(next_tick);
+    let mut applied_ruby_revision = latest_ruby_revision.load(Ordering::Acquire);
     #[cfg(any(windows, linux_vr))]
     let mut next_pointer = Instant::now();
     let mut xr_not_ready: Option<Instant> = None;
@@ -712,6 +715,20 @@ pub(super) fn worker_loop(
             business_clock.0 = started + UPDATE_INTERVAL;
         }
         let commands = if business {
+            let next_ruby_rev = latest_ruby_revision.load(Ordering::Acquire);
+            if next_ruby_rev != applied_ruby_revision {
+                applied_ruby_revision = next_ruby_rev;
+                #[cfg(any(windows, linux_vr))]
+                {
+                    state.surfaces.store.notify_ruby_revision(next_ruby_rev);
+                    state.presentation.config_revision =
+                        state.presentation.config_revision.wrapping_add(1);
+                    state.presentation.dialogue_policy =
+                        state.presentation.dialogue_policy.wrapping_add(1);
+                }
+                #[cfg(windows)]
+                state.ocr.invalidate_ruby();
+            }
             apply_business_updates(
                 &mut state,
                 &mut status,

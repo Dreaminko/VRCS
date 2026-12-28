@@ -40,9 +40,11 @@ pub(crate) struct CommittedConfigSnapshot {
 pub(crate) struct ConfigRuntime {
     pub(crate) features_tx: watch::Sender<crate::config::FeatureConfig>,
     pub(crate) vision_config_tx: watch::Sender<crate::config::VisionConfig>,
+    pub(crate) ruby_config_tx: watch::Sender<crate::config::RubyConfig>,
     pub(crate) config_changed: watch::Sender<u64>,
     pub(crate) question_microphone: Arc<AtomicBool>,
     pub(crate) local_ocr: Arc<crate::ocr::LocalOcrRuntime>,
+    pub(crate) ruby_service: Arc<crate::ruby::RubyService>,
     pub(crate) gpu_catalog: Arc<crate::gpu::GpuCatalog>,
     pub(crate) download_sources: Arc<crate::downloads::DownloadSources>,
     pub(crate) config_path: PathBuf,
@@ -69,11 +71,17 @@ impl ConfigRuntime {
             input.config.storage.model_download_source,
         ));
         let ocr_directory = crate::ocr::model_directory(&input.model_directory);
+        let ruby_directory = crate::ruby::model_directory(&input.model_directory);
         let qwen_runtime_dir = input.config_path.with_file_name("runtimes").join("qwen");
         let gpu_catalog = Arc::new(crate::gpu::GpuCatalog::new(
             qwen_runtime_dir,
             input.config.local_inference.gpu_preference.clone(),
         ));
+        let ruby_service = crate::ruby::RubyService::new(
+            ruby_directory,
+            Arc::clone(&download_sources),
+            input.config.ruby.clone(),
+        );
         let mut initial_snapshot = input.config.clone();
         initial_snapshot.resolve_model_assignments();
         Self {
@@ -82,6 +90,7 @@ impl ConfigRuntime {
                 crate::config::apply_feature_gates(&input.config).vision,
             )
             .0,
+            ruby_config_tx: watch::channel(input.config.ruby.clone()).0,
             config_changed: watch::channel(0).0,
             question_microphone: Arc::new(AtomicBool::new(false)),
             local_ocr: Arc::new(
@@ -90,6 +99,7 @@ impl ConfigRuntime {
                     .with_gpu_catalog(Arc::clone(&gpu_catalog))
                     .with_keep_loaded(input.config.ocr.keep_loaded),
             ),
+            ruby_service,
             gpu_catalog,
             download_sources,
             config_path: input.config_path,

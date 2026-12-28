@@ -100,6 +100,8 @@ pub struct DashboardLabels {
     pub attach_dialogue: String,
     pub gesture: String,
     pub preview: String,
+    #[serde(default)]
+    pub ruby: String,
     pub bindings: String,
     pub saving: String,
     pub saved: String,
@@ -313,6 +315,8 @@ pub struct DashboardHeadset {
     pub enabled: bool,
     #[serde(default)]
     pub preview_visible: bool,
+    #[serde(default)]
+    pub ruby_enabled: bool,
     pub width: String,
     pub opacity: String,
     pub position: Vec<DashboardNumberField>,
@@ -330,6 +334,8 @@ pub struct DashboardWrist {
     pub hand: DashboardChoice,
     #[serde(default)]
     pub preview_visible: bool,
+    #[serde(default)]
+    pub ruby_enabled: bool,
     pub width: String,
     pub opacity: String,
     pub position: Vec<DashboardNumberField>,
@@ -453,12 +459,14 @@ pub enum DashboardAction {
     HeadsetOpacityDown,
     HeadsetOpacityUp,
     PreviewHeadset,
+    ToggleHeadsetRuby,
     ToggleWrist,
     WristWidthDown,
     WristWidthUp,
     WristOpacityDown,
     WristOpacityUp,
     PreviewWrist,
+    ToggleWristRuby,
     ToggleWristFollowView,
     ToggleWristMenu,
     ToggleOcr,
@@ -1041,6 +1049,12 @@ impl DashboardState {
                 self.ui.display_editor == Some(DisplayKind::Wrist)
                     && view.wrist.anchor_mode == "world"
             }
+            ToggleHeadsetRuby => {
+                self.ui.display_editor.is_none() && view.enabled && view.headset.enabled
+            }
+            ToggleWristRuby => {
+                self.ui.display_editor.is_none() && view.enabled && view.wrist.enabled
+            }
             EnterLayoutEdit => !self.ui.edit_active && !self.ui.edit_waiting_close,
             _ => true,
         }
@@ -1092,6 +1106,7 @@ mod tests {
             headset: DashboardHeadset {
                 enabled: true,
                 preview_visible: false,
+                ruby_enabled: false,
                 width: "1 m".into(),
                 opacity: "80%".into(),
                 position: vec![DashboardNumberField {
@@ -1115,6 +1130,7 @@ mod tests {
                 follow_view: false,
                 hand: choice.clone(),
                 preview_visible: false,
+                ruby_enabled: false,
                 width: "1 m".into(),
                 opacity: "80%".into(),
                 position: vec![],

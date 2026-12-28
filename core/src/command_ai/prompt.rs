@@ -106,6 +106,8 @@ pub(super) fn build_context_catalog(
             ],
             "vr_overlay_backends": ["auto", "openvr", "openxr"],
             "vr_overlay_translation_displays": ["preferred_only", "all_languages"],
+            "ruby_ja_scripts": ["hiragana", "katakana", "romaji_hepburn"],
+            "ruby_anki_export_modes": ["off", "back_only", "front_and_back"],
         },
         "current_settings": settings_json,
     })

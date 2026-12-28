@@ -11,11 +11,13 @@ pub mod ocr_scene;
 pub mod painter_d3d11;
 #[cfg(all(linux_vr, target_arch = "x86_64"))]
 pub mod painter_vulkan;
+pub mod ruby_layout;
 pub mod text;
 pub mod theme;
 pub mod views;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Instant;
 
 use self::draw::DrawList;
@@ -42,6 +44,7 @@ pub struct SurfaceRuntimeState {
 
 pub struct GpuUiEngine {
     pub text: TextEngine,
+    pub ruby: Option<Arc<vrcs_core::ruby::RubyService>>,
 }
 
 impl Default for GpuUiEngine {
@@ -54,7 +57,12 @@ impl GpuUiEngine {
     pub fn new() -> Self {
         Self {
             text: TextEngine::new(),
+            ruby: None,
         }
+    }
+
+    pub fn set_ruby_service(&mut self, ruby: Option<Arc<vrcs_core::ruby::RubyService>>) {
+        self.ruby = ruby;
     }
 
     pub fn render_surface(
@@ -83,7 +91,7 @@ impl GpuUiEngine {
                 runtime.reader_needs_page_sync = false;
             }
         }
-        views::render_surface(&mut self.text, state, runtime, now)
+        views::render_surface(&mut self.text, self.ruby.as_ref(), state, runtime, now)
     }
 
     pub fn apply_scroll(
@@ -178,6 +186,7 @@ mod tests {
                     translation_sources: vec![],
                     live: false,
                 }),
+                lines: Vec::new(),
             },
             WristMessage {
                 speaker: Some("Me".into()),
@@ -192,6 +201,7 @@ mod tests {
                     translation_sources: vec![],
                     live: true,
                 }),
+                lines: Vec::new(),
             },
         ]
     }
@@ -303,6 +313,7 @@ mod tests {
                         source: "What does this menu say?".into(),
                         translation: "### Settings\n\n- **Audio**: `Enabled`\n\n| Key | Value |\n| --- | --- |\n| Mode | Live |".into(),
                         translation_label: "Answer".into(),
+                        target_language: None,
                         title: "Vision".into(),
                         status: "complete".into(),
                         detail: String::new(),
@@ -657,6 +668,7 @@ mod tests {
                 source: "Source".into(),
                 translation: "Translated".into(),
                 translation_label: "Translation".into(),
+                target_language: None,
                 title: "Reader".into(),
                 status: "complete".into(),
                 detail: "Done".into(),
@@ -705,6 +717,7 @@ mod tests {
                     MessageSide::Right
                 },
                 original: None,
+                lines: Vec::new(),
             })
             .collect();
         let view = SurfaceView::Dialogue {
@@ -844,6 +857,7 @@ mod tests {
                     source: "Source text".into(),
                     translation: long_translation,
                     translation_label: "Translation".into(),
+                    target_language: None,
                     title: "Reader".into(),
                     status: "complete".into(),
                     detail: String::new(),
@@ -1452,6 +1466,7 @@ mod tests {
                 text: "What is this?".into(),
                 side: MessageSide::Left,
                 original: None,
+                lines: Vec::new(),
             }],
             notice: None,
             notice_error: false,
@@ -1506,6 +1521,7 @@ mod tests {
                 source: "What does this menu say?".into(),
                 translation: "It opens the audio settings.".into(),
                 translation_label: "answer".into(),
+                target_language: None,
                 title: "visionTitle".into(),
                 status: "complete".into(),
                 detail: String::new(),
@@ -1560,6 +1576,7 @@ mod tests {
                     source: "What does this say?".into(),
                     translation: long_text.clone(),
                     translation_label: "answer".into(),
+                    target_language: None,
                     title: if mode == ViewMode::Vision {
                         "visionTitle"
                     } else {
@@ -1685,5 +1702,123 @@ mod tests {
                 rect.rect
             );
         }
+    }
+
+    #[test]
+    fn headset_and_dialogue_render_ruby_captions_within_surface_bounds() {
+        use super::draw::InstanceKind;
+        use crate::vr_overlay::presentation::{CaptionLine, CaptionLineKind};
+        use vrcs_core::RubyRun;
+
+        let mut engine = GpuUiEngine::new();
+        let mut rt = SurfaceRuntimeState::default();
+        let now = Instant::now();
+        let ruby_line = CaptionLine {
+            kind: CaptionLineKind::Original,
+            text: "東京で食べ物を申し込む。".into(),
+            language: Some("ja".into()),
+            preset_ruby: vec![
+                RubyRun::Ruby {
+                    b: "東京".into(),
+                    r: "とうきょう".into(),
+                },
+                RubyRun::Plain { t: "で".into() },
+                RubyRun::Ruby {
+                    b: "食".into(),
+                    r: "た".into(),
+                },
+                RubyRun::Plain { t: "べ".into() },
+                RubyRun::Ruby {
+                    b: "物".into(),
+                    r: "もの".into(),
+                },
+                RubyRun::Plain { t: "を".into() },
+                RubyRun::Ruby {
+                    b: "申".into(),
+                    r: "もう".into(),
+                },
+                RubyRun::Plain { t: "し".into() },
+                RubyRun::Ruby {
+                    b: "込".into(),
+                    r: "こ".into(),
+                },
+                RubyRun::Plain { t: "む。".into() },
+            ],
+        };
+        let tr_line = CaptionLine {
+            kind: CaptionLineKind::Translation,
+            text: "在东京预订食物。".into(),
+            language: Some("zh-CN".into()),
+            preset_ruby: Vec::new(),
+        };
+        let msg = WristMessage {
+            speaker: Some("Alice".into()),
+            text: "東京で食べ物を申し込む。\n在东京预订食物。".into(),
+            side: MessageSide::Left,
+            original: None,
+            lines: vec![ruby_line, tr_line],
+        };
+
+        let headset_state = sample_state(SurfaceView::Headset {
+            visibility: CaptionVisibility::default(),
+            max_visible_players: None,
+            dark: true,
+            messages: vec![msg.clone()],
+            notice: None,
+            notice_error: false,
+            labels: CaptionLabels::default(),
+            lines_per_language: 2,
+            font_size: 32,
+            opacity: 0.92,
+            edit_mode: None,
+        });
+        let (h_layout, h_draw) = engine.render_surface(&headset_state, &mut rt, now);
+        h_layout.validate(SurfaceId::Headset).unwrap();
+        let mask_r8 = InstanceKind::MaskR8 as u32;
+        let h_glyphs: Vec<_> = h_draw
+            .instances
+            .iter()
+            .filter(|i| i.kind == mask_r8)
+            .collect();
+        assert!(h_glyphs.len() >= 16);
+        for inst in &h_glyphs {
+            assert!(
+                inst.rect[0] >= 0.0
+                    && inst.rect[1] >= 0.0
+                    && inst.rect[0] + inst.rect[2] <= h_draw.width as f32
+                    && inst.rect[1] + inst.rect[3] <= h_draw.height as f32,
+                "headset ruby glyph out of bounds: {:?}",
+                inst.rect
+            );
+        }
+
+        let dialogue_state = sample_state(SurfaceView::Dialogue {
+            visibility: CaptionVisibility::default(),
+            max_visible_players: None,
+            max_entries: 10,
+            controls: ControlSnapshot::default(),
+            messages: vec![msg],
+            notice: None,
+            notice_error: false,
+            labels: CaptionLabels::default(),
+            mode: Mode::Wrist,
+            follow_view: false,
+            busy: false,
+            error: None,
+            font_size: 26,
+            opacity: 0.94,
+            edit_mode: None,
+        });
+        let (d_layout, d_draw) = engine.render_surface(&dialogue_state, &mut rt, now);
+        d_layout.validate(SurfaceId::Dialogue).unwrap();
+        assert!(
+            d_draw
+                .instances
+                .iter()
+                .filter(|i| i.kind == mask_r8)
+                .count()
+                >= 16,
+            "dialogue should emit ruby and base glyphs"
+        );
     }
 }

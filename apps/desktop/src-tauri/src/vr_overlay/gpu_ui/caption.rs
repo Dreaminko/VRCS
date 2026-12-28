@@ -41,6 +41,16 @@ fn source_language_key(value: Option<&str>) -> Option<String> {
     }
 }
 
+pub fn unanimous_translation_source_language(translation_sources: &[String]) -> Option<String> {
+    let detected_set: HashSet<String> = translation_sources
+        .iter()
+        .filter_map(|s| source_language_key(Some(s.as_str())))
+        .collect();
+    (detected_set.len() == 1)
+        .then(|| detected_set.into_iter().next())
+        .flatten()
+}
+
 fn original_source_language(
     explicit: Option<&str>,
     translation_sources: &[String],
@@ -49,13 +59,16 @@ fn original_source_language(
     if let Some(lang) = source_language_key(explicit) {
         return Some(lang);
     }
-    let detected_set: HashSet<String> = translation_sources
+    if let Some(lang) = unanimous_translation_source_language(translation_sources) {
+        return Some(lang);
+    }
+    let has_multiple = translation_sources
         .iter()
         .filter_map(|s| source_language_key(Some(s.as_str())))
-        .collect();
-    if detected_set.len() == 1 {
-        detected_set.into_iter().next()
-    } else if detected_set.len() > 1 {
+        .collect::<HashSet<_>>()
+        .len()
+        > 1;
+    if has_multiple {
         None
     } else {
         source_language_key(detected)

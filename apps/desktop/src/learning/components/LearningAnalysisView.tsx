@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 
+import { RubyText } from "../../ruby/RubyText";
 import type { LearningAnalysis, PartialLearningAnalysis } from "../types";
 
 export function LearningAnalysisView({
@@ -92,7 +93,7 @@ export function LearningAnalysisView({
           <h4>{t("learning.analysis.examples")}</h4>
           <ul className="learning-analysis-entries learning-analysis-examples">
             {examples.map((example, index) => <li key={index}>
-              {example.source && <p>{example.source}</p>}
+              {example.source && <p className="learning-reading-text"><RubyText text={example.source} /></p>}
               {example.translation && <p className="learning-analysis-note">{example.translation}</p>}
             </li>)}
           </ul>

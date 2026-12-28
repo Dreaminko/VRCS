@@ -4,6 +4,7 @@ impl PresentationContent {
         let (Self::Headset(messages) | Self::Wrist(messages)) = &mut self;
         for message in messages {
             message.original = None;
+            message.lines.clear();
         }
         self
     }
@@ -184,6 +185,7 @@ fn preview_switches_select_original_and_translation_in_previews_and_finals() {
                         .content
                         .without_original(),
                     PresentationContent::Wrist(vec![WristMessage {
+                        lines: Vec::new(),
                         original: None,
                         speaker: None,
                         text: expected.into(),
@@ -477,12 +479,14 @@ fn wrist_idle_deadline_preserves_history_and_new_activity_restores_visibility() 
         frame.content.without_original(),
         PresentationContent::Wrist(vec![
             WristMessage {
+                lines: Vec::new(),
                 original: None,
                 speaker: None,
                 text: "hello".into(),
                 side: MessageSide::Left
             },
             WristMessage {
+                lines: Vec::new(),
                 original: None,
                 speaker: None,
                 text: "again".into(),
@@ -823,6 +827,7 @@ fn multilingual_translation_display_can_show_preferred_or_all_languages() {
             .content
             .without_original(),
         PresentationContent::Wrist(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             speaker: None,
             text: "hello\n你好".into(),
@@ -836,6 +841,7 @@ fn multilingual_translation_display_can_show_preferred_or_all_languages() {
             .content
             .without_original(),
         PresentationContent::Wrist(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             speaker: None,
             text: "hello\n你好\nこんにちは".into(),
@@ -879,6 +885,7 @@ fn interleaved_wrist_translation_partials_keep_each_language_current() {
             .content
             .without_original(),
         PresentationContent::Wrist(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             speaker: None,
             text: "hello\n你好\nこんにちは".into(),
@@ -962,6 +969,7 @@ fn same_language_translation_is_hidden() {
             .content
             .without_original(),
         PresentationContent::Wrist(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             speaker: None,
             text: "hello".into(),
@@ -993,18 +1001,21 @@ fn wrist_keeps_only_configured_recent_finals() {
             .without_original(),
         PresentationContent::Wrist(vec![
             WristMessage {
+                lines: Vec::new(),
                 original: None,
                 speaker: None,
                 text: "line3".into(),
                 side: MessageSide::Left,
             },
             WristMessage {
+                lines: Vec::new(),
                 original: None,
                 speaker: None,
                 text: "line4".into(),
                 side: MessageSide::Left,
             },
             WristMessage {
+                lines: Vec::new(),
                 original: None,
                 speaker: None,
                 text: "line5".into(),
@@ -1118,6 +1129,7 @@ fn recognition_partials_are_visible_only_when_enabled() {
             .content
             .without_original(),
         PresentationContent::Wrist(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             speaker: None,
             text: "hello".into(),
@@ -1269,6 +1281,7 @@ fn recognition_reset_allows_reused_utterance_ids() {
             .content
             .without_original(),
         PresentationContent::Wrist(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             speaker: None,
             text: "new session".into(),
@@ -1303,6 +1316,7 @@ fn recognition_reset_clears_only_matching_wrist_source() {
             .content
             .without_original(),
         PresentationContent::Wrist(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             speaker: None,
             text: "local".into(),
@@ -1428,6 +1442,7 @@ fn qwen_translation_delta_keeps_its_completed_original_in_bilingual_preview() {
             .content
             .without_original(),
         PresentationContent::Wrist(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             speaker: None,
             text: "Hello.\n你好".into(),
@@ -1612,6 +1627,7 @@ fn native_deltas_update_subtitle_previews_without_duplicating_the_stored_origina
             .content
             .without_original(),
         PresentationContent::Wrist(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             speaker: None,
             text: "你好".into(),
@@ -1647,6 +1663,7 @@ fn native_deltas_update_subtitle_previews_without_duplicating_the_stored_origina
             .content
             .without_original(),
         PresentationContent::Wrist(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             speaker: None,
             text: "你好，完整结果。".into(),
@@ -1701,6 +1718,7 @@ fn japanese_live_translation_preview_does_not_require_recognition_preview() {
             .content
             .without_original(),
         PresentationContent::Wrist(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             speaker: None,
             text: "正在播放日语音频。".into(),
@@ -1831,6 +1849,7 @@ fn diarized_final_has_a_speaker_label_with_both_previews_disabled() {
             .content
             .without_original(),
         PresentationContent::Headset(vec![WristMessage {
+            lines: Vec::new(),
             original: None,
             text: "Hello.".into(),
             side: MessageSide::Left,
@@ -1898,6 +1917,7 @@ fn diarized_live_preview_and_completed_translation_label_both_overlays() {
                 .content
                 .without_original(),
             PresentationContent::Headset(vec![WristMessage {
+                lines: Vec::new(),
                 original: None,
                 text: "Hello.\n你好。".into(),
                 side: MessageSide::Left,
@@ -2692,4 +2712,67 @@ fn historical_utterances_keep_headset_and_wrist_bounded_and_constant_scale() {
         grace_elapsed <= max_allowed,
         "1,024 historical captions slowed hot path unexpectedly: grace={grace_elapsed:?}, small={small_elapsed:?}"
     );
+}
+
+#[test]
+fn caption_lines_record_exact_kind_and_language_across_bilingual_and_preview_frames() {
+    let now = Instant::now();
+    let headset_config = VrOverlayHeadsetConfig {
+        show_partials: true,
+        show_translation_partials: true,
+        ..Default::default()
+    };
+    let wrist_config = VrOverlayWristConfig {
+        show_partials: true,
+        show_translation_partials: true,
+        ..Default::default()
+    };
+    let mut headset = HeadsetPresentation::default();
+    let mut wrist = WristPresentation::default();
+
+    let mut sub = subtitle(501, "食べ物を申し込む");
+    sub.language = Some("ja".into());
+    sub.translations.push(SubtitleTranslation {
+        target_language: "zh-CN".into(),
+        text: "预订食物".into(),
+        source_language: Some("ja".into()),
+        source_group: None,
+        provider: String::new(),
+        model: None,
+        created_at: String::new(),
+    });
+    sub.translations.push(SubtitleTranslation {
+        target_language: "en".into(),
+        text: "Order food".into(),
+        source_language: Some("ja".into()),
+        source_group: None,
+        provider: String::new(),
+        model: None,
+        created_at: String::new(),
+    });
+    let event = final_event(sub);
+    headset.apply(event.clone(), now, &headset_config);
+    wrist.apply(event, now, &wrist_config);
+
+    for frame in [
+        headset
+            .frame_with_translation_display(now, &headset_config, "all_languages")
+            .unwrap(),
+        wrist
+            .frame_with_translation_display(now, &wrist_config, "all_languages")
+            .unwrap(),
+    ] {
+        let (PresentationContent::Headset(msgs) | PresentationContent::Wrist(msgs)) = frame.content;
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].lines.len(), 3);
+        assert_eq!(msgs[0].lines[0].kind, CaptionLineKind::Original);
+        assert_eq!(msgs[0].lines[0].text, "食べ物を申し込む");
+        assert_eq!(msgs[0].lines[0].language.as_deref(), Some("ja"));
+        assert_eq!(msgs[0].lines[1].kind, CaptionLineKind::Translation);
+        assert_eq!(msgs[0].lines[1].text, "预订食物");
+        assert_eq!(msgs[0].lines[1].language.as_deref(), Some("zh-CN"));
+        assert_eq!(msgs[0].lines[2].kind, CaptionLineKind::Translation);
+        assert_eq!(msgs[0].lines[2].text, "Order food");
+        assert_eq!(msgs[0].lines[2].language.as_deref(), Some("en"));
+    }
 }

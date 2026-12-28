@@ -12,6 +12,7 @@ mod model_assignment;
 mod ocr;
 mod profile;
 mod recognition;
+mod ruby;
 mod runtime;
 mod schema;
 mod translation;
@@ -85,4 +86,8 @@ pub use vrchat_context::VrchatContextConfig;
 pub use ocr::{
     OcrDevice, OcrVisionModelConfig, VisionConfig, VisionDisplayMode, VrOcrConfig,
     VrOcrDisplayMode, VrOcrWristConfig,
+};
+pub use ruby::{
+    JaRubyLanguageConfig, JaRubyScript, MAX_RUBY_FONT_SCALE, MIN_RUBY_FONT_SCALE,
+    RubyAnkiExportMode, RubyConfig, RubyLanguagesConfig, RubySurfacesConfig,
 };

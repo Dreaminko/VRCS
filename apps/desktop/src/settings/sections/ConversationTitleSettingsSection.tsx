@@ -39,18 +39,21 @@ export function ConversationTitleSettingsSection({ config, profiles, onChange }:
           writeTranscriptionStartBehavior(behavior);
         }} />
     </div>
-    {/* Stay clickable when auto-generate is on but its profile/model became invalid, so it can still be turned off. */}
-    <PreferenceToggle title={t("settings.conversationTitles.autoGenerate")}
-      checked={config.auto_generate} disabled={!configured && !config.auto_generate}
-      onChange={(auto_generate) => onChange({ auto_generate })} />
-    <PreferenceToggle title={t("settings.conversationTitles.autoGenerateSummary")}
-      checked={Boolean(config.auto_generate_summary)}
-      disabled={!configured && !config.auto_generate_summary}
-      onChange={(auto_generate_summary) => onChange({ auto_generate_summary })} />
-    {!configured && <p className="settings-field-note">{t("settings.conversationTitles.configureFirst")}</p>}
-    <PreferenceToggle title={t("settings.conversationTitles.includePlayerNames")}
-      checked={config.include_player_names ?? true} disabled={false}
-      onChange={(include_player_names) => onChange({ include_player_names })} />
+    <div className="settings-toggle-list settings-toggle-grid">
+      {/* Stay clickable when auto-generate is on but its profile/model became invalid, so it can still be turned off. */}
+      <PreferenceToggle title={t("settings.conversationTitles.autoGenerate")}
+        checked={config.auto_generate} disabled={!configured && !config.auto_generate}
+        onChange={(auto_generate) => onChange({ auto_generate })} />
+      <PreferenceToggle title={t("settings.conversationTitles.autoGenerateSummary")}
+        checked={Boolean(config.auto_generate_summary)}
+        disabled={!configured && !config.auto_generate_summary}
+        onChange={(auto_generate_summary) => onChange({ auto_generate_summary })} />
+      {!configured && <p className="settings-field-note settings-toggle-span">{t("settings.conversationTitles.configureFirst")}</p>}
+      <PreferenceToggle title={t("settings.conversationTitles.includePlayerNames")}
+        className="settings-toggle-span"
+        checked={config.include_player_names ?? true} disabled={false}
+        onChange={(include_player_names) => onChange({ include_player_names })} />
+    </div>
     <div className="system-select-setting">
       <div><strong>{t("settings.conversationTitles.language")}</strong></div>
       <Select label={t("settings.conversationTitles.language")} value={config.output_language} hideLabel floating="page"

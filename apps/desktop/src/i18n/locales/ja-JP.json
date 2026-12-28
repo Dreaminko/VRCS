@@ -2733,6 +2733,35 @@
         "testSent": "テスト通知を送信しました。",
         "testFailed": "システム通知を表示できませんでした。OS の通知権限を確認してください。",
         "testFailedDetail": "システム通知の送信に失敗しました: {{detail}}"
+      },
+      "ruby": {
+        "title": "Ruby",
+        "shortLabel": "Ruby",
+        "enable": "ルビ表示を有効にする",
+        "localDictionary": "ルビ辞書",
+        "dictionaryName": "SudachiDict-core（日本語）",
+        "assetFailed": "ルビ辞書を準備できませんでした。",
+        "assetDeleteFailed": "ルビ辞書を削除できませんでした。",
+        "jaScript": "日本語の表記スタイル",
+        "scripts": {
+          "hiragana": "ひらがな（ふりがな）",
+          "katakana": "カタカナ（フリガナ）",
+          "romaji_hepburn": "ローマ字（ヘボン式）"
+        },
+        "fontScale": "ルビ文字サイズ比率",
+        "preview": "プレビュー",
+        "surfaces": {
+          "desktop": "デスクトップウィンドウ（字幕・OCR・学習）",
+          "compact": "コンパクトウィンドウ",
+          "vrHeadset": "VRヘッドセット字幕",
+          "vrPanel": "VRリスト・リーダーパネル",
+          "ankiExport": "Ankiカード出力"
+        },
+        "ankiModes": {
+          "off": "ルビなし（プレーンテキスト）",
+          "back_only": "裏面と例文のみルビ付与（推奨）",
+          "front_and_back": "表面・裏面の両方にルビ付与"
+        }
       }
     },
     "onboarding": {
@@ -3285,6 +3314,14 @@
         "heartbeatTimeout": "VRCX-0 との接続がタイムアウトしました。VRCX-0 が起動しているか確認してください。",
         "connectionClosed": "VRCX-0 との接続が切断されました。",
         "unavailable": "VRCX-0 連携が利用できなくなりました。"
+      },
+      "ruby": {
+        "asset_not_found": "未対応のルビ辞書パッケージです。",
+        "asset_status_failed": "ルビ辞書の状態を確認できませんでした。",
+        "asset_download_failed": "ルビ辞書をダウンロードできませんでした。",
+        "asset_delete_failed": "ルビ辞書を削除できませんでした。",
+        "batch_too_large": "一度のルビ解析リクエストの件数が上限を超えています。",
+        "item_too_long": "ルビ解析対象のテキストが長すぎます。"
       }
     },
     "visionWindow": {
@@ -3528,7 +3565,15 @@
           "featureVrOverlay": "VR オーバーレイ機能",
           "featureUnitext": "UniText 機能",
           "featureAnki": "Anki 連携",
-          "featureVrcx": "VRCX 連携"
+          "featureVrcx": "VRCX 連携",
+          "rubyEnabled": "ルビ表示",
+          "rubyFontScale": "ルビ文字サイズ比率",
+          "rubyJaScript": "日本語ルビスタイル",
+          "rubySurfaceDesktop": "デスクトップのルビ表示",
+          "rubySurfaceCompact": "コンパクトウィンドウのルビ表示",
+          "rubySurfaceVrHeadset": "VRヘッドセットのルビ表示",
+          "rubySurfaceVrPanel": "VRパネルのルビ表示",
+          "rubyAnkiExport": "Ankiルビ出力設定"
         },
         "diffValues": {
           "on": "オン",
@@ -3674,7 +3719,9 @@
         "conn-vrcx": "ワールド, インスタンス, メンバー, 連携",
         "conn-mcp": "サーバー, トークン, 連携",
         "conn-external-api": "外部, トークン, 連携",
-        "sys-notifications": "通知, システム通知, デスクトップ通知, トースト, アラート, オートメーション通知, サイレント"
+        "sys-notifications": "通知, システム通知, デスクトップ通知, トースト, アラート, オートメーション通知, サイレント",
+        "trans-ruby": "ルビ, 注音, ピンイン, ふりがな, 振り仮名, フリガナ, ひらがな, カタカナ, ローマ字, 読み仮名, ruby, furigana, pinyin",
+        "api-local-ruby": "ルビ辞書, 日本語ルビ辞書, ふりがな, sudachi, ローカル辞書, ruby"
       },
       "quickActionKeywords": {
         "newConversation": "新規, 新しい会話, セッション",

@@ -2,15 +2,15 @@
 
 This document is the primary reference for configuring VRCS Core (`vrcs-core`) and the VRCS desktop application (`vrcs-desktop`), including `config.json` settings, environment variable overrides, credential precedence, and command-line modes.
 
-- **Current `config.json` schema version**: `55`
-- **Automatic migration**: VRCS Core automatically migrates older `config.json` files (v1 → v55) on load.
+- **Current `config.json` schema version**: `56`
+- **Automatic migration**: VRCS Core automatically migrates older `config.json` files (v1 → v56) on load.
 - **Credential security**: API keys and integration tokens are never stored in `config.json`. They are resolved from environment variables first, then from the operating system keyring (Windows Credential Manager, Linux Secret Service, or macOS Keychain).
 
 ---
 
 ## Table of Contents
 
-1. [`config.json` Reference (Schema v55)](#configjson-reference-schema-v55)
+1. [`config.json` Reference (Schema v56)](#configjson-reference-schema-v56)
    - [Top-Level Sections Summary](#top-level-sections-summary)
    - [Detailed Section Reference](#detailed-section-reference)
 2. [`custom-local-models.json` Sidecar Reference](#custom-local-modelsjson-sidecar-reference)
@@ -31,7 +31,7 @@ This document is the primary reference for configuring VRCS Core (`vrcs-core`) a
 
 ---
 
-## `config.json` Reference (Schema v55)
+## `config.json` Reference (Schema v56)
 
 By default, standalone `vrcs-core` reads and writes `config.json` in the current working directory (override with `VRCS_CONFIG`). The desktop application stores `config.json` in its platform application data directory.
 
@@ -39,11 +39,11 @@ Relative paths inside `config.json` (such as `storage.database_path` and `storag
 
 ### Top-Level Sections Summary
 
-Schema version: `55` defines 29 top-level keys in `AppConfig`:
+Schema version: `56` defines 30 top-level keys in `AppConfig`:
 
 | Key | Type | Default / Summary |
 |---|---|---|
-| `schema_version` | integer | `55` — configuration schema version used for automatic migrations. |
+| `schema_version` | integer | `56` — configuration schema version used for automatic migrations. |
 | `features` | object | Top-level module enable/disable gates (`glossary`, `learning`, `automation`, `anki`, `vrcx`, `ocr`, `vr_overlay`, `osc_inbound`, `unitext`, `external_api`, `mcp`, `lan_server` default `true`; `visual_question_answering` defaults `false`). |
 | `model_defaults` | object | Shared default model bindings for `text`, `translation`, and `vision` tasks. |
 | `learning_ai` | object | Model and reasoning settings for Ask AI, word breakdown, and sentence analysis. |
@@ -72,14 +72,15 @@ Schema version: `55` defines 29 top-level keys in `AppConfig`:
 | `vr_overlay` | object | SteamVR (OpenXR / OpenVR) headset subtitle overlay, wrist overlay, and wrist quick menu. |
 | `ocr` | object | Local PP-OCRv6 and vision-model OCR settings for desktop and VR. |
 | `vision` | object | Visual Q&A settings for desktop and VR image queries. |
+| `ruby` | object | Offline Japanese phonetic Ruby (furigana / katakana / Hepburn romaji) display settings across desktop, compact, VR, and Anki surfaces. |
 
 ---
 
 ### Detailed Section Reference
 
 #### `schema_version`
-- **Default**: `55`
-- Integer version marker for `config.json`. When loading an older file, Core applies sequential migrations up to `55`.
+- **Default**: `56`
+- Integer version marker for `config.json`. When loading an older file, Core applies sequential migrations up to `56`.
 
 #### `features`
 - **Defaults**: `glossary: true`, `learning: true`, `automation: true`, `anki: true`, `vrcx: true`, `ocr: true`, `visual_question_answering: false`, `vr_overlay: true`, `osc_inbound: true`, `unitext: true`, `external_api: true`, `mcp: true`, `lan_server: true`.
@@ -249,6 +250,10 @@ Regional providers derive their HTTP/WebSocket endpoints from `region` (and `wor
 
 #### `vision`
 - **Defaults**: `enabled: false`, `vr_enabled: true`, `display_mode: "world"` (`"world"` or `"wrist"`), `desktop_enabled: false`, `desktop_shortcut: "Ctrl+Alt+V"`, `use_default_model: true`, `profile_id: null`, `model: ""`, `thinking_enabled: false`, `answer_language: "zh-Hans"`, `system_prompt` (default concise visual Q&A prompt), `max_capture_seconds: 30`, `asr_finalize_timeout_ms: 10000`, `request_timeout_seconds: 60`, `max_output_tokens: 0`, `image_max_edge: 2048`, `image_max_bytes: 4194304`, `display_seconds: 30.0`, `wrist` (`VrOcrWristConfig`).
+
+#### `ruby`
+- **Defaults**: `enabled: false`, `font_scale: 0.55` (`0.40`..=`0.80`), `surfaces: { desktop: true, compact: true, vr_headset: true, vr_panel: true, anki_export: "back_only" }`, `languages: { ja: { enabled: true, script: "hiragana" } }`.
+- Controls local offline Ruby phonetic annotations above Japanese text (`script`: `"hiragana"`, `"katakana"`, or `"romaji_hepburn"`). `surfaces.anki_export` supports `"off"`, `"back_only"`, and `"front_and_back"`. Requires the managed `ja-sudachi` dictionary (`<storage.model_directory>/ruby/ja-sudachi/`).
 
 ---
 

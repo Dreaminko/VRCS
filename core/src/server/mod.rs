@@ -24,6 +24,7 @@ mod osc;
 mod provider_diagnostics;
 mod qwen_models;
 mod routes;
+mod ruby;
 mod runtime;
 pub(crate) mod search;
 mod settings;

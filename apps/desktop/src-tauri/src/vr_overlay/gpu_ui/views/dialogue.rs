@@ -1,9 +1,14 @@
 //! Dialogue wrist/world panel (`768x768`).
 
+use std::sync::Arc;
+
 use cosmic_text::{Align, Wrap};
 use taffy::prelude::*;
+use vrcs_core::ruby::RubyService;
 
-use super::{add_circle_button, single_line_style, surface_size, text_style};
+use super::{
+    add_circle_button, resolve_message_lines, single_line_style, surface_size, text_style,
+};
 use crate::vr_overlay::gpu_ui::SurfaceRuntimeState;
 use crate::vr_overlay::gpu_ui::caption::visible_caption_messages;
 use crate::vr_overlay::gpu_ui::draw::DrawList;
@@ -18,6 +23,7 @@ use crate::vr_overlay::surface_protocol::{SurfaceId, SurfaceLayout, SurfaceState
 
 pub fn render_dialogue(
     text: &mut TextEngine,
+    ruby: Option<&Arc<RubyService>>,
     state: &SurfaceState,
     runtime: &mut SurfaceRuntimeState,
 ) -> (SurfaceLayout, DrawList) {
@@ -55,6 +61,16 @@ pub fn render_dialogue(
     if visible.is_empty() {
         runtime.dialogue_following = true;
     }
+
+    let (ruby_surface_enabled, ruby_scale) = ruby
+        .map(|svc| {
+            let cfg = svc.config();
+            (cfg.enabled && cfg.surfaces.vr_panel, cfg.font_scale)
+        })
+        .unwrap_or((
+            false,
+            crate::vr_overlay::gpu_ui::ruby_layout::DEFAULT_RUBY_FONT_SCALE,
+        ));
 
     let mut ui = UiBuilder::new(text, theme, w, h);
     let root = ui.root();
@@ -490,24 +506,55 @@ pub fn render_dialogue(
                 },
                 single_line_style(font_px, 650, theme.primary_ink, Align::Left),
             );
-            ui.add_text(
-                bubble,
-                &msg.text,
-                Style {
-                    size: Size {
-                        width: percent(1.0),
-                        height: auto(),
+            let resolved = resolve_message_lines(msg, ruby, ruby_surface_enabled, None);
+            if resolved.iter().any(|(_, runs)| runs.is_some()) {
+                for (line_idx, (line_text, maybe_runs)) in resolved.into_iter().enumerate() {
+                    let line_style = Style {
+                        size: Size {
+                            width: percent(1.0),
+                            height: auto(),
+                        },
+                        margin: Rect {
+                            top: length(if line_idx > 0 { 6.0 } else { 0.0 }),
+                            left: length(0.0),
+                            right: length(0.0),
+                            bottom: length(0.0),
+                        },
+                        ..Default::default()
+                    };
+                    let body_text_style = TextStyle {
+                        font_size: font_px,
+                        line_height: (font_px * 1.65).round(),
+                        color: theme.text,
+                        wrap: Wrap::WordOrGlyph,
+                        ..Default::default()
+                    };
+                    if let Some(runs) = maybe_runs {
+                        ui.add_ruby_text(bubble, runs, line_style, body_text_style, ruby_scale);
+                    } else {
+                        ui.add_text(bubble, line_text, line_style, body_text_style);
+                    }
+                }
+            } else {
+                ui.add_text(
+                    bubble,
+                    &msg.text,
+                    Style {
+                        size: Size {
+                            width: percent(1.0),
+                            height: auto(),
+                        },
+                        ..Default::default()
                     },
-                    ..Default::default()
-                },
-                TextStyle {
-                    font_size: font_px,
-                    line_height: (font_px * 1.65).round(),
-                    color: theme.text,
-                    wrap: Wrap::WordOrGlyph,
-                    ..Default::default()
-                },
-            );
+                    TextStyle {
+                        font_size: font_px,
+                        line_height: (font_px * 1.65).round(),
+                        color: theme.text,
+                        wrap: Wrap::WordOrGlyph,
+                        ..Default::default()
+                    },
+                );
+            }
         }
     }
 

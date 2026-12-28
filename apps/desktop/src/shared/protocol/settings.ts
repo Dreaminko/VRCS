@@ -340,8 +340,18 @@ export interface AsrSettings {
 
 export type ModelDownloadSource = "auto" | "official" | "mirror";
 
+export type {
+  JaRubyLanguageSettings,
+  JaRubyScript,
+  RubyAnkiExportMode,
+  RubyLanguagesSettings,
+  RubySettings,
+  RubySurfacesSettings,
+} from "./ruby";
+import type { RubySettings } from "./ruby";
+
 export interface Settings {
-  schema_version: 55;
+  schema_version: 56;
   model_defaults: ModelDefaults;
   learning_ai: LearningAiSettings;
   vrchat_chatbox: VrchatChatboxConfig;
@@ -400,6 +410,7 @@ export interface Settings {
   vr_overlay: VrOverlaySettings;
   ocr: VrOcrSettings;
   vision: VisionSettings;
+  ruby?: RubySettings;
 }
 
 export interface VrchatChatboxConfig {

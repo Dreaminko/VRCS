@@ -137,6 +137,16 @@ export const API_SETTINGS_TARGETS: SettingsSearchTarget[] = [
     keywords: ["plamo"],
   },
   {
+    id: "api-local-ruby",
+    category: "api",
+    apiTab: "local",
+    titleKey: "settings.ruby.localDictionary",
+    pathKeys: ["settings.categories.api", "settings.recognition.localModels"],
+    detail: true,
+    keywordsKey: "globalSearch.settingsKeywords.api-local-ruby",
+    keywords: ["sudachi", "ruby", "furigana"],
+  },
+  {
     id: "api-local-gguf",
     category: "api",
     apiTab: "local",

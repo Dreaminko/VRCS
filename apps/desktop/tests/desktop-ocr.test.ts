@@ -186,12 +186,12 @@ test("OcrWindow retries failed initial load, cleans up prior listener, and enabl
       name: "ocr-window-test-boundaries",
       setup(builder) {
         builder.onResolve(
-          { filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core)$|\.\/api$|\.css$|useAppTheme$/ },
+          { filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core)$|\.\/api$|\.css$|useAppTheme$|RubyText$|ruby-store$/ },
           (args) => ({ path: args.path, namespace: "test" }),
         );
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
           if (args.path === "react") {
-            return { contents: `export const { useState, useRef, useCallback, useEffect } = globalThis.${key}.hooks;` };
+            return { contents: `export const { useState, useRef, useCallback, useEffect } = globalThis.${key}.hooks; export const memo = (c) => c;` };
           }
           if (args.path === "react/jsx-runtime") {
             return { contents: "export const Fragment = 'Fragment'; export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx;" };
@@ -210,6 +210,12 @@ test("OcrWindow retries failed initial load, cleans up prior listener, and enabl
           }
           if (args.path.endsWith("useAppTheme")) {
             return { contents: "export const useAppTheme = () => undefined;" };
+          }
+          if (args.path.endsWith("RubyText")) {
+            return { contents: "export const RubyText = ({ text }) => text;" };
+          }
+          if (args.path.endsWith("ruby-store")) {
+            return { contents: "export const ensureStandaloneRubyConfigLoaded = () => undefined;" };
           }
           return { contents: "" };
         });

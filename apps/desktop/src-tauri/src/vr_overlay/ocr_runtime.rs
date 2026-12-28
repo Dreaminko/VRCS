@@ -346,6 +346,12 @@ impl OcrRuntime {
         }
     }
 
+    pub fn invalidate_ruby(&mut self) {
+        self.wrist_view = None;
+        self.reader_dirty = true;
+        self.vision.invalidate_render();
+    }
+
     pub fn clear(&mut self) {
         self.vision.clear();
         if let Some(task) = self.task.take() {

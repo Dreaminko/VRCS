@@ -284,7 +284,7 @@ export function SystemSettingsSection({
               {t("errors.window.compactLockSave")}
             </InlineAlert>}
           </>}
-          <div className="settings-toggle-list">
+          <div className="settings-toggle-list settings-toggle-grid">
             <PreferenceToggle
               title={t("settings.system.reduceMotion")}
               checked={reducedMotion}

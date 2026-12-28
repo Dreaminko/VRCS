@@ -33,7 +33,17 @@
   box-shadow: var(--shadow-thumb);
   transition: transform 160ms ease;
 }
-.settings-toggle-list { display: grid; gap: 6px; }
+.settings-toggle-list { display: grid; gap: 2px; }
+.settings-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 8px 12px;
+}
+.settings-toggle-span { grid-column: 1 / -1; }
+.system-settings-group > .settings-toggle-grid { margin: 6px 4px; }
+.system-settings-group > .section-heading + .settings-toggle-grid { margin-top: 0; }
+.system-settings-group > .settings-toggle-grid:last-child { margin-bottom: 0; }
 .settings-feature-toggle { margin: 0 0 14px; }
 .system-select-setting,
 .system-font-setting,
@@ -238,25 +248,37 @@
 .system-onboarding-setting .secondary-button { justify-self: end; }
 .settings-toggle-row {
   display: flex;
-  min-height: var(--settings-row-min-height);
+  min-height: 40px;
   align-items: center;
   gap: 16px;
-  padding: 8px 4px;
+  padding: 6px 4px;
   border: 0;
   border-radius: 0;
   background: transparent;
-  cursor: default;
+  cursor: pointer;
+}
+.settings-toggle-grid > .settings-toggle-row {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  transition: border-color 140ms ease-out, background-color 140ms ease-out;
+}
+.settings-toggle-grid > .settings-toggle-row:hover:not(.disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface);
 }
 
-.settings-toggle-row.disabled { opacity: 0.62; }
+.settings-toggle-row.disabled { opacity: 0.62; cursor: default; }
 .settings-toggle-copy { display: grid; min-width: 0; flex: 1; gap: 3px; }
 .settings-toggle-copy strong { color: var(--text); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
-.settings-toggle-copy small { max-width: var(--measure-copy); color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); text-wrap: pretty; }
+.settings-toggle-copy small { max-width: var(--measure-copy); color: var(--text-quiet); font-size: var(--settings-text-body); line-height: var(--settings-leading-copy); text-wrap: pretty; }
 
 .settings-switch-button {
   display: grid;
-  width: var(--settings-control-height);
-  height: var(--settings-control-height);
+  width: 38px;
+  height: 28px;
   flex: 0 0 auto;
   place-items: center;
   padding: 0;

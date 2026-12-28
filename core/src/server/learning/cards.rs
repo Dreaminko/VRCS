@@ -136,11 +136,13 @@ pub(in crate::server) async fn learning_item_export(
     let mut updated_note_id = None;
     if let Some(note_id) = item.anki_note_id {
         let mut features = state.config.features_tx.subscribe();
-        if anki_service::update_card(
+        let ruby = Some(Arc::clone(&state.config.ruby_service));
+        if anki_service::update_card_with_ruby(
             &state.integrations.http,
             &card,
             &anki_config,
             note_id,
+            ruby,
             async move {
                 let _ = features
                     .wait_for(|features| !features.anki || !features.learning)
@@ -157,11 +159,18 @@ pub(in crate::server) async fn learning_item_export(
         Some(note_id) => note_id,
         None => {
             let mut features = state.config.features_tx.subscribe();
-            anki_service::create_card(&state.integrations.http, &card, &anki_config, async move {
-                let _ = features
-                    .wait_for(|features| !features.anki || !features.learning)
-                    .await;
-            })
+            let ruby = Some(Arc::clone(&state.config.ruby_service));
+            anki_service::create_card_with_ruby(
+                &state.integrations.http,
+                &card,
+                &anki_config,
+                ruby,
+                async move {
+                    let _ = features
+                        .wait_for(|features| !features.anki || !features.learning)
+                        .await;
+                },
+            )
             .await
             .map_err(anki_error)?
         }

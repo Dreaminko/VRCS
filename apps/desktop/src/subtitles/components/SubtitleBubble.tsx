@@ -3,7 +3,10 @@ import { Check, LoaderCircle, PlusCircle, Sparkles, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { prefersReducedMotion } from "../../shared/app-motion";
+import { extractSelectionPlainText } from "../../shared/lib/selection-text";
 import { ankiApi } from "../../anki/api";
+import { RubyText } from "../../ruby/RubyText";
+import { resolveSubtitleRubyHint } from "../../ruby/ruby-store";
 import { localizedError, timestamp } from "../../shared/app-utils";
 import type { LookupOrigin } from "../../shared/protocol/lookup";
 import { contentLanguageTag } from "../../shared/ui-language";
@@ -349,7 +352,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   const handleWordClick = (target: InlineHoverTarget) => {
     if (longPress.consumeSuppressedClick()) return;
     if (!ankiEnabled || !inlineBreakdown || ankiSending) return;
-    if (window.getSelection()?.toString().trim()) return;
+    if (extractSelectionPlainText(window.getSelection())) return;
     setAnkiError("");
     setSelectedSegmentIds((current) => toggleBreakdownSelection(current, target, inlineBreakdown));
   };
@@ -448,6 +451,10 @@ export const SubtitleBubble = memo(function SubtitleBubble({
       : null
   ), [analysis, ankiEnabled, ankiError, selectedSegmentIds.size, showActionsBar]);
   const actionsPresence = useAnimatedPresence(actionsSnapshot, 180);
+  const originalRubyHint = useMemo(
+    () => resolveSubtitleRubyHint(source, subtitle.translations),
+    [source, subtitle.translations],
+  );
 
   return (
     <article
@@ -507,8 +514,17 @@ export const SubtitleBubble = memo(function SubtitleBubble({
           }}
         >
           {inlineBreakdown
-            ? inlineBreakdown.originalRuns.map((run) => {
-                if (run.kind === "text") return run.text;
+            ? inlineBreakdown.originalRuns.map((run, runIndex) => {
+                if (run.kind === "text") {
+                  return (
+                    <RubyText
+                      key={`txt-${runIndex}`}
+                      text={run.text}
+                      language={subtitle.language}
+                      languageHint={originalRubyHint}
+                    />
+                  );
+                }
                 const isSelectedWord = selectedSegmentIds.has(run.id);
                 const isSentWord = !isSelectedWord && sentSegmentIds.has(run.id);
                 const isHovered = Boolean(hoverState?.hoveredOriginalIds.has(run.id));
@@ -531,11 +547,22 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                     }}
                     onMouseLeave={() => setHoveredWord(null)}
                   >
-                    {run.text}
+                    <RubyText
+                      text={run.text}
+                      language={subtitle.language}
+                      languageHint={originalRubyHint}
+                      overrideReading={run.segment.reading}
+                    />
                   </span>
                 );
               })
-            : subtitle.text}
+            : (
+                <RubyText
+                  text={subtitle.text}
+                  language={subtitle.language}
+                  languageHint={originalRubyHint}
+                />
+              )}
         </p>
         {visibleTranslations.length > 0 && (
           <>
@@ -562,8 +589,16 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                     </small>
                   )}
                   {useAlignedRuns
-                    ? inlineBreakdown!.translationRuns!.map((run) => {
-                        if (run.kind === "text") return run.text;
+                    ? inlineBreakdown!.translationRuns!.map((run, runIndex) => {
+                        if (run.kind === "text") {
+                          return (
+                            <RubyText
+                              key={`nat-txt-${runIndex}`}
+                              text={run.text}
+                              language={translation.target_language}
+                            />
+                          );
+                        }
                         const isSelectedWord = Boolean(selectedNativeIds?.has(run.tokenId));
                         const isHovered = Boolean(hoverState?.hoveredNativeIds.has(run.tokenId));
                         const isAligned = !isHovered && Boolean(hoverState?.alignedNativeIds.has(run.tokenId));
@@ -585,11 +620,20 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                             }}
                             onMouseLeave={() => setHoveredWord(null)}
                           >
-                            {run.text}
+                            <RubyText
+                              text={run.text}
+                              language={translation.target_language}
+                            />
                           </span>
                         );
                       })
-                    : translation.text}
+                    : (
+                        <RubyText
+                          text={translation.text}
+                          language={translation.target_language}
+                          streaming={streaming}
+                        />
+                      )}
                   {streaming && <span className="streaming-ellipsis" aria-hidden="true">…</span>}
                 </p>
               );
@@ -793,10 +837,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
 });
 
 function selectedTextWithin(root: HTMLElement | null): string {
-  const selection = window.getSelection();
-  if (!root || !selection?.anchorNode || !selection.focusNode) return "";
-  if (!root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) return "";
-  return selection.toString().trim();
+  return extractSelectionPlainText(window.getSelection(), root);
 }
 
 function subtitleContextMenuPosition(clientX: number, clientY: number) {

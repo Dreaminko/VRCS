@@ -266,6 +266,8 @@ pub(crate) fn launch_core(app: &tauri::AppHandle) -> Result<(), String> {
                     core.subscribe_features(),
                     ocr_service,
                     core.vision_service(),
+                    core.ruby_service(),
+                    core.subscribe_ruby_config(),
                 ) {
                     tracing::warn!(%error, "VR Overlay startup failed");
                     diagnostics::record_error(

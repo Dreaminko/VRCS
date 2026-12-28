@@ -8,11 +8,16 @@ import { localizedLanguageName } from "../translation/translation-languages";
 import { localizedError } from "../shared/app-utils";
 import { contentLanguageTag } from "../shared/ui-language";
 import { useAppTheme } from "../shared/useAppTheme";
+import { RubyText } from "../ruby/RubyText";
+import { ensureStandaloneRubyConfigLoaded } from "../ruby/ruby-store";
 import "./ocr-window.css";
 
 export function OcrWindow() {
   const { t, i18n } = useTranslation();
   useAppTheme();
+  useEffect(() => {
+    ensureStandaloneRubyConfigLoaded();
+  }, []);
   const title = t("ocrWindow.title");
   useEffect(() => {
     document.title = title;
@@ -122,7 +127,7 @@ export function OcrWindow() {
         </p>
       </div>}
       {Boolean(status?.blocks.length) && <div className="ocr-result-list">{status?.blocks.map((block) => <article className="ocr-result-block" key={block.source.id}>
-        <p className="ocr-result-source" aria-label={t("ocrWindow.source")}>{block.source.text}</p>
+        <p className="ocr-result-source" aria-label={t("ocrWindow.source")}><RubyText text={block.source.text} /></p>
         {block.translations.map((translation, index) => {
           const pending = translation.text === null && processing && translation.error_code !== "translation.not_configured";
           const failed = translation.text === null && !pending;
@@ -131,7 +136,7 @@ export function OcrWindow() {
             <p className={`ocr-result-translation${pending ? " ocr-result-placeholder" : failed ? " ocr-result-error" : ""}`}
               role={failed ? "alert" : undefined}
               lang={contentLanguageTag(translation.target_language)}>
-              {translation.text ?? t(pending ? "ocrWindow.translationPending" : "ocrWindow.translationFailed")}
+              {translation.text ? <RubyText text={translation.text} language={translation.target_language} /> : t(pending ? "ocrWindow.translationPending" : "ocrWindow.translationFailed")}
             </p>
           </div>;
         })}

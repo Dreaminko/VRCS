@@ -13,8 +13,10 @@ import {
 import { latestCaptionsByTrack } from "./player-previews";
 import {
   allocateLatestLines, compactFontMetrics, fitRecentGroups,
+  type CompactRubyLineFlags,
   type CompactTextBudget,
 } from "./compact-layout";
+import { resolveSubtitleRubyHint, shouldReserveRubyLine, useRubyConfig } from "../ruby/ruby-store";
 
 export interface CompactGroup {
   speaker?: SpeakerIdentity | null;
@@ -24,6 +26,7 @@ export interface CompactGroup {
   context: string;
   text: string;
   language?: string | null;
+  languageHint?: string | null;
   translation: string;
   targetLanguage?: string | null;
   streaming: boolean;
@@ -102,6 +105,7 @@ function useCandidateGroups(subtitles: Subtitle[], previews: LiveTranscription[]
         context: subtitle.text,
         text: compactPreviewText(subtitle.text),
         language: subtitle.language,
+        languageHint: resolveSubtitleRubyHint(subtitle.source, subtitle.translations),
         translation: compactPreviewText(translation?.text ?? ""),
         targetLanguage: translation?.target_language,
         streaming: Boolean(preview),
@@ -125,6 +129,7 @@ function useCandidateGroups(subtitles: Subtitle[], previews: LiveTranscription[]
         context: live.text,
         text: compactPreviewText(live.text),
         language: live.language,
+        languageHint: resolveSubtitleRubyHint(live.source),
         translation: compactPreviewText(live.translation ?? ""),
         targetLanguage: live.target_language,
         streaming: false,
@@ -158,14 +163,26 @@ export function useCompactLayout({ subtitles, previews, fontSize, selectionTarge
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
-  const preset = compactFontMetrics(fontSize);
-  const minLineHeight = Math.min(preset.originalLine, preset.translationLine);
+  const rubyConfig = useRubyConfig();
+  const compactRubyEnabled = rubyConfig.enabled && rubyConfig.languages.ja.enabled && rubyConfig.surfaces.compact;
+  const jaScript = rubyConfig.languages.ja.script;
+  const basePreset = compactFontMetrics(fontSize);
+  const minLineHeight = Math.min(basePreset.originalLine, basePreset.translationLine);
   // A nonempty group takes at least one line. This only bounds DOM work.
   const [viewportLimit, setViewportLimit] = useState(() => Math.ceil(window.innerHeight / minLineHeight) + 1);
   const viewportLimitRef = useRef(viewportLimit);
   viewportLimitRef.current = viewportLimit;
   const limit = scrollStream ? Math.max(viewportLimit, COMPACT_SCROLL_HISTORY_LIMIT) : viewportLimit;
   const candidates = useCandidateGroups(subtitles, previews, limit, perPlayer);
+  const rubyFlags = useMemo<CompactRubyLineFlags>(() => {
+    if (!compactRubyEnabled) return {};
+    return {
+      originalRuby: candidates.some((g) => shouldReserveRubyLine(g.text, jaScript, g.language, g.languageHint)),
+      translationRuby: candidates.some((g) => shouldReserveRubyLine(g.translation, jaScript, g.targetLanguage)),
+      rubyScale: rubyConfig.font_scale,
+    };
+  }, [candidates, compactRubyEnabled, jaScript, rubyConfig.font_scale]);
+  const preset = compactFontMetrics(fontSize, rubyFlags);
   const [selectionFrozen, setSelectionFrozen] = useState(false);
   const frozen = Boolean(selectionTarget) || selectionFrozen;
   const frozenGroups = useRef<CompactGroup[] | null>(null);
@@ -238,8 +255,8 @@ export function useCompactLayout({ subtitles, previews, fontSize, selectionTarge
     };
   }, [freezeSelection]);
 
-  const layoutInputsRef = useRef({ groups, fontSize, preset, frozen, selectionTarget, transparentBackground, perPlayer, scrollStream });
-  layoutInputsRef.current = { groups, fontSize, preset, frozen, selectionTarget, transparentBackground, perPlayer, scrollStream };
+  const layoutInputsRef = useRef({ groups, fontSize, preset, rubyFlags, frozen, selectionTarget, transparentBackground, perPlayer, scrollStream });
+  layoutInputsRef.current = { groups, fontSize, preset, rubyFlags, frozen, selectionTarget, transparentBackground, perPlayer, scrollStream };
 
   const reflow = useCallback(() => {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
@@ -250,6 +267,7 @@ export function useCompactLayout({ subtitles, previews, fontSize, selectionTarge
       groups: currentGroups,
       fontSize: currentFontSize,
       preset: currentPreset,
+      rubyFlags: currentRubyFlags,
       frozen: currentFrozen,
       selectionTarget: currentSelectionTarget,
       transparentBackground: currentTransparentBackground,
@@ -263,7 +281,7 @@ export function useCompactLayout({ subtitles, previews, fontSize, selectionTarge
     if (nextViewportLimit !== viewportLimitRef.current) {
       setViewportLimit(nextViewportLimit);
     }
-    const geometry = `${width}:${height}:${currentFontSize}:${currentTransparentBackground}:${currentPerPlayer}:${currentScrollStream}`;
+    const geometry = `${width}:${height}:${currentFontSize}:${Boolean(currentRubyFlags.originalRuby)}:${Boolean(currentRubyFlags.translationRuby)}:${currentRubyFlags.rubyScale ?? ""}:${currentTransparentBackground}:${currentPerPlayer}:${currentScrollStream}`;
     if ((currentFrozen || freezeRef.current) && geometryRef.current === geometry
       && measuredSelectionRef.current === currentSelectionTarget) return;
     const chatboxStart = currentGroups.findIndex(group => group.source === "chatbox");
@@ -317,7 +335,7 @@ export function useCompactLayout({ subtitles, previews, fontSize, selectionTarge
       latestBudget = allocateLatestLines({
         original: original?.getBoundingClientRect().height ?? 0,
         translation: translation?.getBoundingClientRect().height ?? 0,
-      }, Math.max(0, height - (latest.querySelector<HTMLElement>(".compact-speaker")?.getBoundingClientRect().height ?? 0) - 4), currentFontSize);
+      }, Math.max(0, height - (latest.querySelector<HTMLElement>(".compact-speaker")?.getBoundingClientRect().height ?? 0) - 4), currentFontSize, currentRubyFlags);
       count = 1;
     }
     // Keep bounded Chatbox history in the scroll viewport, even when only part
@@ -367,10 +385,10 @@ export function useCompactLayout({ subtitles, previews, fontSize, selectionTarge
   useLayoutEffect(() => {
     // Commit measured layout before paint instead of lagging behind measurement by a frame.
     reflow();
-  }, [groups, fontSize, frozen, selectionTarget, transparentBackground, perPlayer, scrollStream, reflow]);
+  }, [groups, fontSize, rubyFlags, frozen, selectionTarget, transparentBackground, perPlayer, scrollStream, reflow]);
 
   return {
     contentRef, measureRef, measurementGroups: needsMeasurement ? groups : [],
-    visibleGroups: layout.groups, parallel: layout.parallel, scrollable: layout.scrollable, latestBudget: layout.latestBudget, frozen,
+    visibleGroups: layout.groups, parallel: layout.parallel, scrollable: layout.scrollable, latestBudget: layout.latestBudget, frozen, rubyFlags,
   };
 }

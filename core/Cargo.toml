@@ -55,6 +55,7 @@ flate2 = "=1.1.11"
 tar = { version = "0.4.47", default-features = false }
 whatlang = "0.18"
 ferrous-opencc = { version = "0.4", default-features = false, features = ["s2t-conversion"] }
+sudachi = { git = "https://github.com/WorksApplications/sudachi.rs.git", tag = "v0.7.0" }
 png.workspace = true
 vrchat-output-log = "0.1"
 
@@ -111,6 +112,7 @@ windows = { workspace = true, features = [
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3"
 hound = "3.5"
+memmap2 = "0.9"
 
 [target.'cfg(windows)'.dev-dependencies]
 # Matches `wasapi = "0.28"` for constructing `WasapiError::Windows` in unit tests.

@@ -38,6 +38,7 @@ mod procfs;
 mod providers;
 mod proxy;
 mod room_context;
+pub mod ruby;
 mod runtime;
 mod server;
 mod smart_turn;
@@ -67,10 +68,11 @@ use crate::runtime::AppState;
 use crate::startup::{RuntimeAssembly, RuntimeTasks, StartupPlan};
 
 pub use crate::config::{
-    DEFAULT_WRIST_MENU_ITEMS, FeatureConfig, FeatureKey, MAX_WRIST_MENU_ITEMS,
-    OcrVisionModelConfig, VisionConfig, VisionDisplayMode, VrOcrConfig, VrOcrDisplayMode,
-    VrOcrWristConfig, VrOverlayConfig, VrOverlayHeadsetConfig, VrOverlayWristConfig,
-    VrOverlayWristMenuConfig, WristMenuItemId,
+    DEFAULT_WRIST_MENU_ITEMS, FeatureConfig, FeatureKey, JaRubyLanguageConfig, JaRubyScript,
+    MAX_WRIST_MENU_ITEMS, OcrVisionModelConfig, RubyAnkiExportMode, RubyConfig,
+    RubyLanguagesConfig, RubySurfacesConfig, VisionConfig, VisionDisplayMode, VrOcrConfig,
+    VrOcrDisplayMode, VrOcrWristConfig, VrOverlayConfig, VrOverlayHeadsetConfig,
+    VrOverlayWristConfig, VrOverlayWristMenuConfig, WristMenuItemId,
 };
 pub use crate::language_detect::{
     attach_detected_language_json, detect_language, has_explicit_language,
@@ -79,6 +81,7 @@ pub use crate::models::{
     LiveTranslation, LiveTranslationPreview, SpeakerIdentity, Subtitle, SubtitleTranslation,
     TranslationSourceGroup,
 };
+pub use crate::ruby::{RubyAnnotation, RubyRun, RubyService};
 pub use crate::subtitle_output::{PresentationEvent, PresentationEventReceiver};
 pub use crate::translation::same_translation_language;
 
@@ -203,6 +206,14 @@ impl CoreHandle {
         self.state.config.vision_config_tx.subscribe()
     }
 
+    pub fn ruby_service(&self) -> Arc<ruby::RubyService> {
+        Arc::clone(&self.state.config.ruby_service)
+    }
+
+    pub fn subscribe_ruby_config(&self) -> watch::Receiver<RubyConfig> {
+        self.state.config.ruby_config_tx.subscribe()
+    }
+
     pub fn vision_service(&self) -> vision::VisionService {
         vision::VisionService::new(vision::VisionDeps {
             config: Arc::clone(&self.state.config.config),
@@ -278,6 +289,7 @@ impl CoreHandle {
         self.state.capture.microphone_pipeline.stop().await;
         self.state.capture.microphone_monitor.stop().await;
         self.state.content.local_translation_models.cancel().await;
+        self.state.config.ruby_service.cancel_download().await;
         let plamo_stop = self.state.content.plamo_runtime.stop().await;
         let local_llama_stop = self.state.content.local_llama_runtime.stop().await;
         let qwen_stop = self.state.capture.qwen_runtime.force_stop().await;

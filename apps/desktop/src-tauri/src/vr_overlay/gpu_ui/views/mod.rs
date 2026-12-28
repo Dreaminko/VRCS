@@ -8,24 +8,92 @@ pub mod passive;
 pub mod reader;
 pub(super) mod widgets;
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use cosmic_text::{Align, Wrap};
 use taffy::prelude::*;
+use vrcs_core::RubyRun;
+use vrcs_core::ruby::RubyService;
 
 use super::SurfaceRuntimeState;
+use super::caption::unanimous_translation_source_language;
 use super::draw::DrawList;
 use super::icons::IconId;
 pub(super) use super::layout::length;
 use super::layout::{BoxPaint, RegionPayload, UiBuilder};
+use super::ruby_layout::has_ruby_runs;
 use super::text::{TextEngine, TextStyle};
 use super::theme::Color;
+use crate::vr_overlay::presentation::{CaptionLineKind, WristMessage};
 use crate::vr_overlay::surface_protocol::{
     EditSurfaceOverlay, SurfaceId, SurfaceLayout, SurfaceState, SurfaceView,
 };
 
+pub(super) fn resolve_message_lines(
+    msg: &WristMessage,
+    ruby: Option<&Arc<RubyService>>,
+    surface_enabled: bool,
+    max_lines_split: Option<usize>,
+) -> Vec<(String, Option<Vec<RubyRun>>)> {
+    let orig_hint = msg
+        .original
+        .as_ref()
+        .and_then(|o| unanimous_translation_source_language(&o.translation_sources));
+    let orig_explicit = msg.original.as_ref().and_then(|o| o.language.as_deref());
+
+    if !msg.lines.is_empty() {
+        let cap = max_lines_split
+            .unwrap_or(msg.lines.len())
+            .min(msg.lines.len());
+        let mut out = Vec::with_capacity(cap);
+        for line in msg.lines.iter().take(cap) {
+            if !line.preset_ruby.is_empty() && has_ruby_runs(&line.preset_ruby) {
+                out.push((line.text.clone(), Some(line.preset_ruby.clone())));
+                continue;
+            }
+            if surface_enabled && let Some(svc) = ruby {
+                let (explicit, hint) = match line.kind {
+                    CaptionLineKind::Original => (
+                        line.language.as_deref().or(orig_explicit),
+                        orig_hint.as_deref(),
+                    ),
+                    CaptionLineKind::Translation => (line.language.as_deref(), None),
+                };
+                if let Some(ann) = svc.annotate_if_ready(&line.text, explicit, hint)
+                    && ann.has_ruby
+                {
+                    out.push((line.text.clone(), Some(ann.runs.clone())));
+                    continue;
+                }
+            }
+            out.push((line.text.clone(), None));
+        }
+        return out;
+    }
+
+    let raw_lines: Vec<&str> = match max_lines_split {
+        Some(n) => msg.text.splitn(n, '\n').collect(),
+        None => msg.text.split('\n').collect(),
+    };
+    let mut out = Vec::with_capacity(raw_lines.len());
+    for raw in raw_lines {
+        if surface_enabled
+            && let Some(svc) = ruby
+            && let Some(ann) = svc.annotate_if_ready(raw, None, None)
+            && ann.has_ruby
+        {
+            out.push((raw.to_owned(), Some(ann.runs.clone())));
+        } else {
+            out.push((raw.to_owned(), None));
+        }
+    }
+    out
+}
+
 pub fn render_surface(
     text: &mut TextEngine,
+    ruby: Option<&Arc<RubyService>>,
     state: &SurfaceState,
     runtime: &mut SurfaceRuntimeState,
     now: Instant,
@@ -55,6 +123,7 @@ pub fn render_surface(
             edit_mode,
         } => passive::render_headset(
             text,
+            ruby,
             state,
             *dark,
             messages,
@@ -88,9 +157,9 @@ pub fn render_surface(
         SurfaceView::OcrResult { dark, scene } => {
             passive::render_ocr_result(text, state.key, *dark, scene)
         }
-        SurfaceView::Dialogue { .. } => dialogue::render_dialogue(text, state, runtime),
+        SurfaceView::Dialogue { .. } => dialogue::render_dialogue(text, ruby, state, runtime),
         #[cfg(windows)]
-        SurfaceView::Reader { .. } => reader::render_reader(text, state, runtime),
+        SurfaceView::Reader { .. } => reader::render_reader(text, ruby, state, runtime),
         SurfaceView::PlayerAudio { dark, notice } => {
             reader::render_player_audio_standalone(text, state, *dark, notice, runtime)
         }

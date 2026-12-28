@@ -277,6 +277,7 @@ export function SettingsPanel({
       {activeCategory === "translation" && (
         <TranslationSettingsSection
           draft={draft}
+          locale={locale}
           apiProfiles={apiProfileCatalog.profiles}
           applySettings={applySettings}
           onOpenModelAssignments={openModelAssignments}

@@ -8,9 +8,7 @@ mod tick;
 mod worker;
 mod wrist;
 
-#[cfg(any(windows, linux_vr))]
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -184,6 +182,7 @@ pub struct Manager {
     pending_control: Arc<Mutex<PendingControl>>,
     latest_config: Arc<Mutex<Option<(VrOverlayConfig, VrOcrConfig)>>>,
     latest_dashboard: Arc<Mutex<Option<Arc<DashboardViewModel>>>>,
+    latest_ruby_revision: Arc<AtomicU64>,
     #[cfg(any(windows, linux_vr))]
     custom_font: Arc<Mutex<Option<String>>>,
     #[cfg(any(windows, linux_vr))]
@@ -218,6 +217,7 @@ impl Manager {
             pending_control: Arc::new(Mutex::new(PendingControl::default())),
             latest_config: Arc::new(Mutex::new(None)),
             latest_dashboard: Arc::new(Mutex::new(None)),
+            latest_ruby_revision: Arc::new(AtomicU64::new(0)),
             #[cfg(any(windows, linux_vr))]
             custom_font: Arc::new(Mutex::new(None)),
             #[cfg(any(windows, linux_vr))]
@@ -258,6 +258,7 @@ impl Manager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         &self,
         mut events: PresentationEventReceiver,
@@ -265,6 +266,8 @@ impl Manager {
         features: watch::Receiver<vrcs_core::FeatureConfig>,
         ocr_service: Option<vrcs_core::ocr::VrOcrService>,
         vision_service: vrcs_core::vision::VisionService,
+        ruby_service: Arc<vrcs_core::ruby::RubyService>,
+        mut ruby_config: watch::Receiver<vrcs_core::RubyConfig>,
     ) -> Result<(), String> {
         #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
         if let Some(live) = super::preview::mode() {
@@ -283,6 +286,9 @@ impl Manager {
         }
         tracing::info!("Starting VR Overlay manager");
         self.stop();
+        let mut ruby_revision_rx = ruby_service.subscribe_revision();
+        self.latest_ruby_revision
+            .store(*ruby_revision_rx.borrow(), Ordering::Release);
         let initial_config = config.borrow().clone();
         let (event_sender, event_receiver) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
         let stopping = Arc::new(AtomicBool::new(false));
@@ -293,6 +299,9 @@ impl Manager {
         let pending_control = self.pending_control.clone();
         let latest_config = self.latest_config.clone();
         let latest_dashboard = self.latest_dashboard.clone();
+        let latest_ruby_revision = self.latest_ruby_revision.clone();
+        #[cfg(any(windows, linux_vr))]
+        let worker_ruby_service = Arc::clone(&ruby_service);
         let bridge = self.bridge.clone();
         #[cfg(any(windows, linux_vr))]
         let custom_font = self.custom_font.clone();
@@ -310,6 +319,9 @@ impl Manager {
                     pending_control,
                     latest_config,
                     latest_dashboard,
+                    latest_ruby_revision,
+                    #[cfg(any(windows, linux_vr))]
+                    worker_ruby_service,
                     bridge,
                     #[cfg(any(windows, linux_vr))]
                     custom_font,
@@ -367,7 +379,24 @@ impl Manager {
                 wake_worker_thread(&wakeup, &worker_thread);
             }
         });
-        *lock_unpoisoned(&self.bridges) = vec![event_bridge, config_bridge];
+        let latest_ruby_revision = self.latest_ruby_revision.clone();
+        let wakeup_ruby = self.wakeup.clone();
+        let worker_thread_ruby = self.worker_thread.clone();
+        let ruby_bridge = tauri::async_runtime::spawn(async move {
+            loop {
+                let changed = tokio::select! {
+                    res = ruby_config.changed() => res.is_ok(),
+                    res = ruby_revision_rx.changed() => res.is_ok(),
+                };
+                if !changed {
+                    break;
+                }
+                let rev = ruby_service.revision();
+                latest_ruby_revision.store(rev, Ordering::Release);
+                wake_worker_thread(&wakeup_ruby, &worker_thread_ruby);
+            }
+        });
+        *lock_unpoisoned(&self.bridges) = vec![event_bridge, config_bridge, ruby_bridge];
         Ok(())
     }
 

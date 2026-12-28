@@ -136,6 +136,14 @@ const PATH_LABEL_KEYS: Record<string, string> = {
   "features.unitext": "globalSearch.ai.diffLabels.featureUnitext",
   "features.anki": "globalSearch.ai.diffLabels.featureAnki",
   "features.vrcx": "globalSearch.ai.diffLabels.featureVrcx",
+  "ruby.enabled": "globalSearch.ai.diffLabels.rubyEnabled",
+  "ruby.font_scale": "globalSearch.ai.diffLabels.rubyFontScale",
+  "ruby.languages.ja.script": "globalSearch.ai.diffLabels.rubyJaScript",
+  "ruby.surfaces.desktop": "globalSearch.ai.diffLabels.rubySurfaceDesktop",
+  "ruby.surfaces.compact": "globalSearch.ai.diffLabels.rubySurfaceCompact",
+  "ruby.surfaces.vr_headset": "globalSearch.ai.diffLabels.rubySurfaceVrHeadset",
+  "ruby.surfaces.vr_panel": "globalSearch.ai.diffLabels.rubySurfaceVrPanel",
+  "ruby.surfaces.anki_export": "globalSearch.ai.diffLabels.rubyAnkiExport",
 };
 
 const SECTION_CATEGORY_KEYS: Record<string, string> = {
@@ -158,6 +166,7 @@ const SECTION_CATEGORY_KEYS: Record<string, string> = {
   model_defaults: "settings.categories.api",
   conversation_titles: "settings.categories.system",
   features: "settings.categories.system",
+  ruby: "settings.categories.system",
 };
 
 function translateOrUndefined(t: TranslateFn, key: string): string | undefined {
@@ -245,6 +254,12 @@ function formatEnumValue(normalizedPath: string, value: string, t: TranslateFn):
   }
   if (normalizedPath === "vr_overlay.translation_display") {
     return translateOrUndefined(t, `globalSearch.ai.diffValues.overlayDisplay.${value}`);
+  }
+  if (normalizedPath === "ruby.languages.ja.script") {
+    return translateOrUndefined(t, `settings.ruby.scripts.${value}`);
+  }
+  if (normalizedPath === "ruby.surfaces.anki_export") {
+    return translateOrUndefined(t, `settings.ruby.ankiModes.${value}`);
   }
   return undefined;
 }

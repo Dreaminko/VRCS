@@ -141,12 +141,13 @@ fn build_display_cards(ui: &mut UiBuilder<'_>, main: NodeId, ctx: &mut Dashboard
     );
     for kind in [DisplayKind::Headset, DisplayKind::Wrist] {
         let wrist = kind == DisplayKind::Wrist;
-        let (disp_en, disp_w, disp_op, disp_prev, appearance) = if wrist {
+        let (disp_en, disp_w, disp_op, disp_prev, disp_ruby, appearance) = if wrist {
             (
                 view.wrist.enabled,
                 &view.wrist.width,
                 &view.wrist.opacity,
                 view.wrist.preview_visible,
+                view.wrist.ruby_enabled,
                 &view.wrist.appearance,
             )
         } else {
@@ -155,6 +156,7 @@ fn build_display_cards(ui: &mut UiBuilder<'_>, main: NodeId, ctx: &mut Dashboard
                 &view.headset.width,
                 &view.headset.opacity,
                 view.headset.preview_visible,
+                view.headset.ruby_enabled,
                 &view.headset.appearance,
             )
         };
@@ -542,6 +544,47 @@ fn build_display_cards(ui: &mut UiBuilder<'_>, main: NodeId, ctx: &mut Dashboard
             Style::default(),
             single_line_style(20.0, 400, prev_fg, Align::Center),
         );
+        let (ruby_btn, ruby_fg) = ctx.add_btn(
+            ui,
+            actions,
+            DashboardCommand::Action(if wrist {
+                DashboardAction::ToggleWristRuby
+            } else {
+                DashboardAction::ToggleHeadsetRuby
+            }),
+            Style {
+                flex_grow: 1.0,
+                flex_basis: length(0.0),
+                min_size: Size {
+                    width: length(0.0),
+                    height: length(52.0),
+                },
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
+                gap: Size {
+                    width: length(10.0),
+                    height: length(0.0),
+                },
+                ..Default::default()
+            },
+            BtnOpts {
+                active: disp_ruby,
+                disabled: !view.enabled || !disp_en,
+                ..Default::default()
+            },
+        );
+        ui.add_icon(ruby_btn, IconId::Languages, 22.0, 1.9, ruby_fg);
+        ui.add_text(
+            ruby_btn,
+            if labels.ruby.is_empty() {
+                "Ruby"
+            } else {
+                &labels.ruby
+            },
+            Style::default(),
+            single_line_style(20.0, 400, ruby_fg, Align::Center),
+        );
     }
 }
 
@@ -567,6 +610,8 @@ mod tests {
             DashboardCommand::Action(DashboardAction::EnterLayoutEdit),
             DashboardCommand::Position(DisplayKind::Headset),
             DashboardCommand::Position(DisplayKind::Wrist),
+            DashboardCommand::Action(DashboardAction::ToggleHeadsetRuby),
+            DashboardCommand::Action(DashboardAction::ToggleWristRuby),
             DashboardCommand::Action(DashboardAction::ToggleWristMenu),
         ] {
             assert!(

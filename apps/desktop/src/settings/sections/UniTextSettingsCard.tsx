@@ -246,18 +246,20 @@ export function UniTextSettingsCard({
                 onChange={(tier) => onChange({ tier: tier as UniTextTier })}
               />
             </div>
-            <PreferenceToggle
-              title={t("settings.unitext.includeMicrophone")}
-              checked={config.include_microphone}
-              disabled={false}
-              onChange={(include_microphone) => onChange({ include_microphone })}
-            />
-            <PreferenceToggle
-              title={t("settings.unitext.muteSync")}
-              checked={config.mute_sync_enabled}
-              disabled={false}
-              onChange={(mute_sync_enabled) => onChange({ mute_sync_enabled })}
-            />
+            <div className="settings-toggle-list settings-toggle-grid">
+              <PreferenceToggle
+                title={t("settings.unitext.includeMicrophone")}
+                checked={config.include_microphone}
+                disabled={false}
+                onChange={(include_microphone) => onChange({ include_microphone })}
+              />
+              <PreferenceToggle
+                title={t("settings.unitext.muteSync")}
+                checked={config.mute_sync_enabled}
+                disabled={false}
+                onChange={(mute_sync_enabled) => onChange({ mute_sync_enabled })}
+              />
+            </div>
             <PreferenceToggle
               title={t("settings.unitext.includeSpeaker")}
               description={t("settings.unitext.includeSpeakerDescription")}
