@@ -15,6 +15,7 @@ import { localizedError } from "../shared/app-utils";
 import type { UiLanguagePreference } from "../shared/ui-language";
 import { changeUiLanguage, currentUiLanguagePreference } from "../i18n";
 import type { AudioDevice } from "../capture/types";
+import { usePlatformCapabilities } from "../core-client/capabilities";
 import type { Health } from "../core-client/types";
 import { areFeatureSettingsEqual } from "../settings/feature-presets";
 import { InlineAlert } from "../shared/ui/InlineAlert";
@@ -22,7 +23,10 @@ import type { FeatureSettings, Settings } from "../settings/types";
 import { useOnboardingAudio } from "./hooks/useOnboardingAudio";
 import { useOnboardingMicrophone } from "./hooks/useOnboardingMicrophone";
 import { useOnboardingRecognition } from "./hooks/useOnboardingRecognition";
-import { canContinueCloudRecognition } from "./onboarding-helpers";
+import {
+  canContinueCloudRecognition,
+  canContinueMicrophoneStep,
+} from "./onboarding-helpers";
 import { AudioStep } from "./steps/AudioStep";
 import { CompleteStep } from "./steps/CompleteStep";
 import { MicrophoneStep } from "./steps/MicrophoneStep";
@@ -68,6 +72,7 @@ export function OnboardingWizard({
   onComplete: (startCapture: boolean) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
+  const { core } = usePlatformCapabilities();
   const locale = i18n.resolvedLanguage ?? "en-US";
   const [step, setStep] = useState(Math.min(STEP_COUNT - 1, Math.max(0, initialStep)));
   const [message, setMessage] = useState("");
@@ -293,9 +298,12 @@ export function OnboardingWizard({
       : step === 2
         ? audio.ready && !operationBusy
         : step === 3
-          ? audio.ready
-            && (settings.audio.microphone.mode === "disabled" || microphone.reviewed)
-            && !operationBusy
+          ? canContinueMicrophoneStep({
+            audioReady: audio.ready,
+            microphoneMode: settings.audio.microphone.mode,
+            microphoneReviewed: microphone.reviewed,
+            microphoneSupported: core?.audio.microphone.supported,
+          }) && !operationBusy
           : !operationBusy;
 
   return (

@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   canContinueCloudRecognition,
+  canContinueMicrophoneStep,
   hasRecognitionProfileCredential,
   runGuardedDeviceRefresh,
 } from "../src/onboarding/onboarding-helpers.ts";
@@ -139,4 +140,52 @@ test("runGuardedDeviceRefresh reports errors and clears refreshing state so retr
   assert.equal(retried, true);
   assert.equal(pendingRef.current, false);
   assert.deepEqual(states, [true, false, true, false]);
+});
+
+test("canContinueMicrophoneStep requires review when microphone is supported and enabled", () => {
+  assert.equal(canContinueMicrophoneStep({
+    audioReady: true,
+    microphoneMode: "default",
+    microphoneReviewed: false,
+    microphoneSupported: true,
+  }), false);
+  assert.equal(canContinueMicrophoneStep({
+    audioReady: true,
+    microphoneMode: "device",
+    microphoneReviewed: true,
+    microphoneSupported: true,
+  }), true);
+  assert.equal(canContinueMicrophoneStep({
+    audioReady: true,
+    microphoneMode: "default",
+    microphoneReviewed: false,
+    microphoneSupported: undefined,
+  }), false);
+});
+
+test("canContinueMicrophoneStep allows advancing when microphone is unsupported or disabled if audio is ready", () => {
+  assert.equal(canContinueMicrophoneStep({
+    audioReady: true,
+    microphoneMode: "default",
+    microphoneReviewed: false,
+    microphoneSupported: false,
+  }), true);
+  assert.equal(canContinueMicrophoneStep({
+    audioReady: true,
+    microphoneMode: "disabled",
+    microphoneReviewed: false,
+    microphoneSupported: true,
+  }), true);
+  assert.equal(canContinueMicrophoneStep({
+    audioReady: false,
+    microphoneMode: "default",
+    microphoneReviewed: true,
+    microphoneSupported: false,
+  }), false);
+  assert.equal(canContinueMicrophoneStep({
+    audioReady: false,
+    microphoneMode: "disabled",
+    microphoneReviewed: true,
+    microphoneSupported: true,
+  }), false);
 });
