@@ -8,6 +8,50 @@
 
 # Changelog
 
+## [0.7.2] - 2026-12-28
+
+#### Features & Improvements
+
+- **Japanese Ruby annotations**: Added offline Japanese Ruby (furigana) annotations across desktop subtitles, VR headset and wrist overlays, and exported Anki cards, with dictionary management in settings.
+- **Automation editor**: Added unsaved-change confirmation prompts, editor undo history, and persistent AI chat state.
+- **Desktop UI & interaction**: Refined popconfirm dialogs, text truncation, AI streaming output, and settings layout and scrollbars.
+
+#### Bug Fixes & Reliability
+
+- **Model switching & connection diagnostics**: Rejected invalid model switches atomically, prevented API connection tests from silently falling back to other models, and displayed the tested model ([@icrazt](https://github.com/icrazt), [#190](https://github.com/Dreaminko/VRCS/pull/190), [#191](https://github.com/Dreaminko/VRCS/pull/191)).
+- **Linux D-Bus dependencies**: Updated Linux D-Bus dependencies to address a security advisory ([@icrazt](https://github.com/icrazt), [#190](https://github.com/Dreaminko/VRCS/pull/190)).
+- **Architecture & maintenance**: Streamlined core, desktop, and VR overlay state management, and improved CI and dependency checks.
+
+---
+
+#### 新功能与体验优化
+
+- **日语假名注音（Ruby）**：新增离线日语假名注音功能，支持桌面端字幕、VR 头显与腕部面板显示、Anki 导卡注音及设置内词典管理。
+- **自动化编辑器**：新增未保存更改确认提示、编辑器撤销历史与 AI 对话状态保留。
+- **桌面界面与交互优化**：优化气泡确认框、文本省略显示、AI 流式输出及设置界面排版与滚动条体验。
+
+#### 问题修复与稳定性
+
+- **模型切换与连接诊断**：拦截无效的模型切换，防止 API 连接测试静默回退至其他模型，并展示通过测试的模型（[@icrazt](https://github.com/icrazt)，[#190](https://github.com/Dreaminko/VRCS/pull/190)、[#191](https://github.com/Dreaminko/VRCS/pull/191)）。
+- **Linux D-Bus 依赖更新**：更新 Linux D-Bus 相关依赖以修复安全通告问题（[@icrazt](https://github.com/icrazt)，[#190](https://github.com/Dreaminko/VRCS/pull/190)）。
+- **架构与稳定性维护**：精简核心服务、桌面端与 VR 覆盖层的状态管理，并完善 CI 与依赖检查。
+
+---
+
+#### 新機能と改善
+
+- **日本語ルビ（ふりがな）表示**: オフラインの日本語ルビ注音機能を追加し、デスクトップ字幕、VR ヘッドセット／リストパネル表示、Anki カード出力、および設定内の辞書管理に対応しました。
+- **オートメーションエディター**: 未保存変更の確認プロンプト、編集の元に戻す（Undo）履歴、および AI チャット履歴の保持を追加しました。
+- **デスクトップ UI と操作性**: ポップコンファーム、テキスト省略表示、AI ストリーミング出力、および設定画面のレイアウトとスクロールバーを改善しました。
+
+#### 不具合修正と安定性
+
+- **モデル切り替えと接続診断**: 無効なモデル切り替えを拒否し、API 接続テスト時の別モデルへの暗黙的なフォールバックを防止するとともに、テストを通過したモデルを表示するようにしました（[@icrazt](https://github.com/icrazt)、[#190](https://github.com/Dreaminko/VRCS/pull/190)、[#191](https://github.com/Dreaminko/VRCS/pull/191)）。
+- **Linux D-Bus 依存関係の更新**: セキュリティ勧告に対応するため Linux D-Bus 関連の依存関係を更新しました（[@icrazt](https://github.com/icrazt)、[#190](https://github.com/Dreaminko/VRCS/pull/190)）。
+- **内部設計と保守性の改善**: コア、デスクトップ、および VR オーバーレイの状態管理を整理し、CI と依存関係チェックを改善しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.7.1...0.7.2](https://github.com/Dreaminko/VRCS/compare/0.7.1...0.7.2)
+
 ## [0.7.1] - 2026-12-26
 
 #### Bug Fixes & Reliability
