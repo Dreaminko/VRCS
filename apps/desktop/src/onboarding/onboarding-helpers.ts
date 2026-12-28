@@ -1,4 +1,5 @@
 import type { ApiProfileView } from "../providers/types";
+import type { Settings } from "../settings/types";
 
 type RecognitionCredentialProfile = Pick<ApiProfileView, "capabilities" | "credential">;
 
@@ -14,6 +15,23 @@ export function canContinueCloudRecognition(
   cloudReady: boolean,
 ): boolean {
   return hasRecognitionProfileCredential(profile) && cloudReady;
+}
+
+export function canContinueMicrophoneStep({
+  audioReady,
+  microphoneMode,
+  microphoneReviewed,
+  microphoneSupported,
+}: {
+  audioReady: boolean;
+  microphoneMode: Settings["audio"]["microphone"]["mode"];
+  microphoneReviewed: boolean;
+  microphoneSupported?: boolean;
+}): boolean {
+  if (!audioReady) return false;
+  return microphoneMode === "disabled"
+    || microphoneReviewed
+    || microphoneSupported === false;
 }
 
 export async function runGuardedDeviceRefresh(

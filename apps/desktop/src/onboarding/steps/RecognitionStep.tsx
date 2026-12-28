@@ -8,6 +8,7 @@ import type { SettingsDraftController } from "../../settings/hooks/useSettingsDr
 import { ManagedQwenSettings } from "../../settings/recognition/ManagedQwenSettings";
 import { ModelManagerPanel } from "../../settings/recognition/ModelManagerPanel";
 import { Select } from "../../settings/SettingsControls";
+import { ALIBABA_FREE_TIER_ERROR, AlibabaQuotaHelp } from "../../providers/AlibabaQuotaHelp";
 import { ProviderIconBadge } from "../../providers/ProviderIconBadge";
 import type { useApiProfiles } from "../../settings/useApiProfiles";
 import type {
@@ -79,6 +80,13 @@ export function RecognitionStep({
     ? `${selectedProfile.id}:${selectedService.id}`
     : "";
   const connectionReady = Boolean(selectionId && testedSelectionId === selectionId);
+  const selectedFeedback = selectedProfile ? apiProfiles.rowFeedback[selectedProfile.id] : undefined;
+  const showSelectedFeedback = Boolean(
+    !apiEditor
+    && selectedFeedback?.message
+    && selectedFeedback.message !== apiProfiles.message,
+  );
+  const showCatalogRetry = !apiProfiles.loading && Boolean(apiProfiles.catalogError);
 
   return (
     <div className="onboarding-step-content">
@@ -160,9 +168,42 @@ export function RecognitionStep({
               </div>
             </>
           )}
-          {apiProfiles.message && (
+          {showSelectedFeedback && selectedFeedback && (
+            selectedFeedback.failed ? (
+              <InlineAlert tone="error" compact>
+                {selectedFeedback.message}
+              </InlineAlert>
+            ) : (
+              <p className="onboarding-feedback" role="status">
+                {selectedFeedback.message}
+              </p>
+            )
+          )}
+          {selectedProfile && !apiEditor && selectedFeedback?.code === ALIBABA_FREE_TIER_ERROR && (
+            <AlibabaQuotaHelp
+              detail={selectedFeedback.detail}
+              region={selectedProfile.region}
+              provider={selectedProfile.provider}
+              onChangeSource={() => (
+                core?.inference.qwen_cpu.supported
+                  ? onSetRecognitionMode("local")
+                  : onAddApiProfile()
+              )}
+            />
+          )}
+          {showCatalogRetry && (
+            <InlineAlert
+              tone="error"
+              compact
+              actionLabel={t("common.retry")}
+              onAction={() => void apiProfiles.retryCatalog()}
+            >
+              {apiProfiles.catalogError}
+            </InlineAlert>
+          )}
+          {apiProfiles.message && !(apiProfiles.messageIsError && showCatalogRetry) && (
             apiProfiles.messageIsError ? (
-              <InlineAlert tone="error" compact className="onboarding-message error">
+              <InlineAlert tone="error" compact>
                 {apiProfiles.message}
               </InlineAlert>
             ) : (
