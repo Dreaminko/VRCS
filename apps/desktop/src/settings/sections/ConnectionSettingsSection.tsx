@@ -3,7 +3,8 @@ import { ChevronsDownUp, ChevronsUpDown, Link, RadioTower, Send } from "lucide-r
 import { useTranslation } from "react-i18next";
 
 import type { AnkiStatus } from "../../anki/types";
-import type { Health } from "../../core-client/types";
+import { useHealthSelector } from "../../core-client/health-store";
+import { shallowEqual } from "../../shared/external-store";
 import type { Settings } from "../types";
 import type { ApplySettings, SaveState, SettingOption } from "../settings-types";
 import type { ChatboxMessageFormat } from "../../chatbox/types";
@@ -34,7 +35,6 @@ import { UniTextSettingsCard } from "./UniTextSettingsCard";
 export function ConnectionSettingsSection({
   draft,
   features,
-  health,
   saveState,
   applySettings,
   onTest,
@@ -43,7 +43,6 @@ export function ConnectionSettingsSection({
 }: {
   draft: Settings;
   features: Settings["features"];
-  health: Health | null;
   saveState: SaveState;
   applySettings: ApplySettings;
   onTest: () => Promise<void>;
@@ -137,7 +136,18 @@ export function ConnectionSettingsSection({
     }
   };
 
-  const runtime = health?.osc;
+  const connectionHealth = useHealthSelector(
+    (health) => ({
+      osc: health?.osc,
+      unitext: health?.unitext,
+      vrchatMuteLastError: health?.vrchat_mute_sync?.last_error ?? null,
+    }),
+    (previous, next) =>
+      previous.vrchatMuteLastError === next.vrchatMuteLastError
+      && shallowEqual(previous.osc, next.osc)
+      && shallowEqual(previous.unitext, next.unitext),
+  );
+  const runtime = connectionHealth.osc;
   const state = !draft.osc.enabled
     ? "disabled"
     : testFailed || runtime?.status === "error"
@@ -151,7 +161,7 @@ export function ConnectionSettingsSection({
         ? "unknown"
         : state;
   const statusDetail = runtime?.last_error
-    || (runtime?.send_gate === "blocked_mute_unknown" ? health?.vrchat_mute_sync?.last_error : null)
+    || (runtime?.send_gate === "blocked_mute_unknown" ? connectionHealth.vrchatMuteLastError : null)
     || message
     || t("settings.osc.statusHint");
   const updateExternalApi = (patch: Partial<Settings["external_api"]>) => {
@@ -562,7 +572,6 @@ export function ConnectionSettingsSection({
         return (
           <OscInboundSettingsCard
             config={draft.osc.inbound}
-            runtime={health?.osc_inbound}
             oscEnabled={draft.osc.enabled}
             oscPort={draft.osc.port}
             unitextEnabled={unitextEnabled}
@@ -576,7 +585,7 @@ export function ConnectionSettingsSection({
         return (
           <UniTextSettingsCard
             config={draft.unitext}
-            runtime={health?.unitext}
+            runtime={connectionHealth.unitext}
             saveState={saveState}
             oscInboundEnabled={oscInboundEnabled}
             oscInboundPort={draft.osc.inbound?.port ?? 9002}

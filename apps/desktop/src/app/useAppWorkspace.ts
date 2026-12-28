@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { sameLanguageSession, useHealthSelector } from "../core-client/health-store";
 import type { Page } from "../shared/protocol/lookup";
 import { useChatboxWorkspace } from "../chatbox/useChatboxWorkspace";
 import { useConversationWorkspace } from "../conversations/useConversationWorkspace";
@@ -45,7 +46,12 @@ export function useAppWorkspace({
       runtime.clearError();
     }
   }, [onboardingFlow.status, runtime.clearError]);
-  const playerDisplay = usePlayerHistoryPreferences(settings.value?.translation, runtime.health?.language_session);
+  const roomScopeId = useHealthSelector((health) => health?.room_context?.scope_id ?? null);
+  const activeLanguageSession = useHealthSelector(
+    (health) => health?.language_session,
+    sameLanguageSession,
+  );
+  const playerDisplay = usePlayerHistoryPreferences(settings.value?.translation, activeLanguageSession);
   const learningAvailable = settings.value?.features.learning ?? false;
   const automationAvailable = settings.value?.features.automation ?? false;
   useEffect(() => {
@@ -77,8 +83,8 @@ export function useAppWorkspace({
   });
   const chatbox = useChatboxWorkspace(
     settings.value,
-    runtime.health?.room_context?.scope_id ?? null,
-    runtime.health?.language_session,
+    roomScopeId,
+    activeLanguageSession,
   );
   const conversation = useConversationWorkspace({
     coreReady: runtime.ready,
@@ -125,7 +131,6 @@ export function useAppWorkspace({
     }
   }, [captureRuntime.playerAudioStart.resumeAction, runtime.ready, settings.value, onboardingFlow.status, captureControl.setCaptureRunning, captureControl.setNetworkCaptureRunning]);
   const { interfaceScale, setInterfaceScale } = useInterfaceScale(compactWindow.compact);
-  const activeLanguageSession = runtime.health?.language_session;
   const chatboxRoute = (activeLanguageSession && activeLanguageSession.kind !== "global"
     ? activeLanguageSession.translation
     : settings.value?.translation)?.microphone_targets[0];
@@ -185,14 +190,6 @@ export function useAppWorkspace({
     selectionPanelOpen,
     overlayOpen,
   }), [compactWindow, overlayOpen, selectionPanelOpen]);
-  const conversationsGroup = useMemo(() => ({
-    ...conversation,
-    selectedLoading: selectedConversationLoading,
-  }), [conversation, selectedConversationLoading]);
-  const subtitlesGroup = useMemo(() => ({
-    ...subtitles,
-    translationHandler,
-  }), [subtitles, translationHandler]);
   const learning = useMemo(() => ({
     workspace: learningWorkspace,
     actions: learningActions,
@@ -217,7 +214,6 @@ export function useAppWorkspace({
     translationLanguageCodes,
     allowCustomTranslationLanguage,
   }), [allowCustomTranslationLanguage, providerCatalog, translationLanguageCodes, translationProfile]);
-  const integrations = useMemo(() => ({ updater }), [updater]);
 
   return useMemo(() => ({
     locale,
@@ -226,31 +222,39 @@ export function useAppWorkspace({
     playerDisplay,
     capture,
     compact,
-    conversations: conversationsGroup,
-    subtitles: subtitlesGroup,
+    conversations: {
+      ...conversation,
+      selectedLoading: selectedConversationLoading,
+    },
+    subtitles: {
+      ...subtitles,
+      translationHandler,
+    },
     learning,
     selection: selectionGroup,
     settings: settingsGroup,
     providers,
     chatbox,
-    integrations,
+    integrations: { updater },
     dictionary,
   }), [
     capture,
     chatbox,
     compact,
-    conversationsGroup,
+    conversation,
     dictionary,
-    integrations,
     learning,
     locale,
     onboarding,
     playerDisplay,
     providers,
     runtime,
+    selectedConversationLoading,
     selectionGroup,
     settingsGroup,
-    subtitlesGroup,
+    subtitles,
+    translationHandler,
+    updater,
   ]);
 }
 

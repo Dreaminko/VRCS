@@ -1,12 +1,11 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { subscribeCoreAutomationExecuted } from "../core-client/useCoreEventStream";
 import {
-  currentSystemNotificationPreferences,
   planAutomationNotifications,
   sendSystemNotification,
-  subscribeSystemNotificationPreferences,
+  useSystemNotificationPreferences,
 } from "../shared/system-notifications";
 import { useUndoToast } from "../shared/ui/UndoToast";
 import { automationApi } from "./api";
@@ -14,10 +13,7 @@ import { automationApi } from "./api";
 export function AutomationToastBridge({ enabled }: { enabled: boolean }) {
   const { t } = useTranslation();
   const { showUndoToast } = useUndoToast();
-  const notificationPrefs = useSyncExternalStore(
-    subscribeSystemNotificationPreferences,
-    currentSystemNotificationPreferences,
-  );
+  const notificationPrefs = useSystemNotificationPreferences();
 
   useEffect(() => {
     if (!enabled) return;

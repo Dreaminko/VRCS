@@ -38,6 +38,7 @@ for (const systemReduced of [false, true]) {
           import { initReactI18next } from 'react-i18next';
           import en from './src/i18n/locales/en-US.json';
           import { GlobalSearchPopover } from './src/search/GlobalSearchPopover';
+          import { publishConversationCatalog } from './src/conversations/conversation-store';
           import { initializeMotionPreference } from './src/shared/app-motion';
           import './src/styles.css';
           import './src/styles/app-shell.css';
@@ -94,9 +95,12 @@ for (const systemReduced of [false, true]) {
           };
 
           const noop = () => {};
-          const conversations = [
-            { id: 'conv-1', title: 'Session One', startedAt: '2026-12-20T07:00:00.000Z', subtitleCount: 12 },
-          ];
+          publishConversationCatalog({
+            activeConversationId: 'conv-1',
+            conversations: [
+              { id: 'conv-1', title: 'Session One', startedAt: '2026-12-20T07:00:00.000Z', subtitleCount: 12 },
+            ],
+          });
 
           const root = createRoot(document.getElementById('root'));
           flushSync(() => {
@@ -106,7 +110,6 @@ for (const systemReduced of [false, true]) {
                   enabled={true}
                   coreReady={true}
                   page="live"
-                  conversations={conversations}
                   selectedConversationId="conv-1"
                   learningAvailable={false}
                   onSelectConversation={noop}
