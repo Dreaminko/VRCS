@@ -25,6 +25,7 @@ impl Mode {
     }
 }
 
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Request {
     pub id: u64,
@@ -73,11 +74,11 @@ impl Placement {
     pub fn error(&self) -> Option<&str> {
         self.tracker.error()
     }
-    #[cfg(any(windows, linux_vr, test))]
+    #[cfg(any(windows, linux_vr))]
     pub fn error_cloned(&self) -> Option<String> {
         self.error().map(str::to_owned)
     }
-    #[cfg(any(windows, linux_vr, test))]
+    #[cfg(any(windows, linux_vr))]
     pub fn set_error(&mut self, error: Option<String>) {
         self.tracker.set_error(error);
     }

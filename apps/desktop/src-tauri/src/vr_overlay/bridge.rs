@@ -61,7 +61,7 @@ impl BridgeCoordinator {
         self.controls.owns_epoch(epoch)
     }
 
-    #[cfg(any(windows, linux_vr, test))]
+    #[cfg(any(windows, linux_vr))]
     pub fn ui_version(&self) -> u64 {
         self.controls.ui_version()
     }
@@ -106,7 +106,7 @@ impl BridgeCoordinator {
         self.controls.player_display()
     }
 
-    #[cfg(any(windows, linux_vr, test))]
+    #[cfg(any(windows, linux_vr))]
     pub fn player_display_revision(&self) -> u32 {
         self.controls.player_display_revision()
     }

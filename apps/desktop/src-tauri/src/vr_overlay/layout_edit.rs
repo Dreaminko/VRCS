@@ -251,7 +251,7 @@ impl LayoutEditSession {
         self.tracker.revision()
     }
 
-    #[cfg(any(test, all(windows, debug_assertions, feature = "vr-preview")))]
+    #[cfg(test)]
     pub fn error(&self) -> Option<&str> {
         self.tracker.error()
     }

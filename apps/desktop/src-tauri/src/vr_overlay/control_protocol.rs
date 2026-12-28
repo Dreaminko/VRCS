@@ -277,11 +277,11 @@ impl ControlHub {
         )
     }
 
+    #[cfg(any(windows, linux_vr, test))]
     pub fn active(&self) -> bool {
         self.active
     }
 
-    #[cfg(any(windows, linux_vr, test))]
     pub(super) fn owns_epoch(&self, epoch: u32) -> bool {
         self.active && self.snapshot.owner_epoch == epoch
     }
