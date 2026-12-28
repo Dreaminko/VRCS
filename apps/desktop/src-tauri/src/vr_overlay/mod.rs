@@ -67,6 +67,9 @@ mod sync;
 #[cfg(any(windows, linux_vr, test))]
 #[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 mod transform;
+#[cfg(any(windows, linux_vr, test))]
+#[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
+pub(crate) mod ui_driver;
 #[cfg(any(windows, linux_vr))]
 mod ui_runtime;
 #[cfg(any(windows, linux_vr, test))]
