@@ -116,4 +116,4 @@ memmap2 = "0.9"
 
 [target.'cfg(windows)'.dev-dependencies]
 # Matches `wasapi = "0.28"` for constructing `WasapiError::Windows` in unit tests.
-windows-core = "0.62"
+windows-core = "0.101"

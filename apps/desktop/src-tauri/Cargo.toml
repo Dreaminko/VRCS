@@ -99,7 +99,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.39.1"
 # Matches `webview2-com = "=0.39.1"` for `Interface::cast` on `ICoreWebView2`.
-windows-core = "0.62"
+windows-core = "0.101"
 windows = { workspace = true, features = [
     "Data_Xml_Dom",
     "UI_Notifications",
