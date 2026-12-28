@@ -19,14 +19,6 @@ pub(super) async fn commit_profile_config(
     Ok(())
 }
 
-pub(super) fn bump_config_revision(state: &SettingsContext) {
-    state.config.bump_committed_revision();
-    state
-        .config
-        .config_changed
-        .send_modify(|revision| *revision = revision.wrapping_add(1));
-}
-
 pub(super) async fn reload_after_credential_change(
     state: &SettingsContext,
     config: &AppConfig,
@@ -39,7 +31,9 @@ pub(super) async fn reload_after_credential_change(
         .load(std::sync::atomic::Ordering::SeqCst)
         || !capture::uses_asr_profile(config, &profile.id)
     {
-        notify_vision_if_matching(state, config, &profile.id);
+        state
+            .config
+            .publish_committed(config.clone(), Some(&profile.id));
         return Ok(());
     }
     if let Err(error) = capture::validate_capture_config(state, config).await {
@@ -79,19 +73,10 @@ pub(super) async fn reload_after_credential_change(
         }
         return Err(error);
     }
-    notify_vision_if_matching(state, config, &profile.id);
+    state
+        .config
+        .publish_committed(config.clone(), Some(&profile.id));
     Ok(())
-}
-
-fn notify_vision_if_matching(state: &SettingsContext, config: &AppConfig, profile_id: &str) {
-    let mut resolved = config.clone();
-    resolved.resolve_model_assignments();
-    if resolved.vision.profile_id.as_deref() == Some(profile_id) {
-        state
-            .config
-            .vision_config_tx
-            .send_replace(crate::config::apply_feature_gates(&resolved).vision);
-    }
 }
 
 pub(crate) async fn restore_credential(

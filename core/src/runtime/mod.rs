@@ -5,7 +5,7 @@ pub(crate) mod model_cache;
 
 use std::ops::Deref;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 
 use tokio::sync::{Mutex as AsyncMutex, Semaphore, broadcast, watch};
@@ -41,7 +41,8 @@ pub(crate) struct ConfigRuntime {
     pub(crate) features_tx: watch::Sender<crate::config::FeatureConfig>,
     pub(crate) vision_config_tx: watch::Sender<crate::config::VisionConfig>,
     pub(crate) ruby_config_tx: watch::Sender<crate::config::RubyConfig>,
-    pub(crate) config_changed: watch::Sender<u64>,
+    pub(crate) vr_overlay_config_tx: watch::Sender<(VrOverlayConfig, VrOcrConfig)>,
+    committed_tx: watch::Sender<CommittedConfigSnapshot>,
     pub(crate) question_microphone: Arc<AtomicBool>,
     pub(crate) local_ocr: Arc<crate::ocr::LocalOcrRuntime>,
     pub(crate) ruby_service: Arc<crate::ruby::RubyService>,
@@ -50,11 +51,9 @@ pub(crate) struct ConfigRuntime {
     pub(crate) config_path: PathBuf,
     pub(crate) asr_model_dir_override: Option<PathBuf>,
     pub(crate) config: Arc<RwLock<AppConfig>>,
-    pub(crate) committed_snapshot: RwLock<CommittedConfigSnapshot>,
     pub(crate) language_session: Arc<RwLock<crate::language_session::ActiveLanguageSession>>,
     pub(crate) prefer_traditional_chinese_asr: Arc<AtomicBool>,
     pub(crate) config_epoch: String,
-    pub(crate) config_revision: AtomicU64,
     pub(crate) config_control: AsyncMutex<()>,
 }
 
@@ -84,14 +83,21 @@ impl ConfigRuntime {
         );
         let mut initial_snapshot = input.config.clone();
         initial_snapshot.resolve_model_assignments();
+        let initial_effective = crate::config::apply_feature_gates(&initial_snapshot);
         Self {
             features_tx: watch::channel(input.config.features.clone()).0,
-            vision_config_tx: watch::channel(
-                crate::config::apply_feature_gates(&input.config).vision,
-            )
-            .0,
+            vision_config_tx: watch::channel(initial_effective.vision).0,
             ruby_config_tx: watch::channel(input.config.ruby.clone()).0,
-            config_changed: watch::channel(0).0,
+            vr_overlay_config_tx: watch::channel((
+                initial_effective.vr_overlay,
+                initial_effective.ocr,
+            ))
+            .0,
+            committed_tx: watch::channel(CommittedConfigSnapshot {
+                config: Arc::new(initial_snapshot),
+                revision: 0,
+            })
+            .0,
             question_microphone: Arc::new(AtomicBool::new(false)),
             local_ocr: Arc::new(
                 crate::ocr::LocalOcrRuntime::new(ocr_directory)
@@ -105,54 +111,102 @@ impl ConfigRuntime {
             config_path: input.config_path,
             asr_model_dir_override: input.asr_model_dir_override,
             config: Arc::new(RwLock::new(input.config)),
-            committed_snapshot: RwLock::new(CommittedConfigSnapshot {
-                config: Arc::new(initial_snapshot),
-                revision: 0,
-            }),
             language_session: Arc::new(RwLock::new(
                 crate::language_session::ActiveLanguageSession::Global,
             )),
             prefer_traditional_chinese_asr: Arc::new(AtomicBool::new(false)),
             config_epoch: uuid::Uuid::new_v4().to_string(),
-            config_revision: AtomicU64::new(0),
             config_control: AsyncMutex::new(()),
         }
     }
 
     pub(crate) fn committed_snapshot(&self) -> CommittedConfigSnapshot {
-        self.committed_snapshot
-            .read()
-            .expect("committed config snapshot lock")
-            .clone()
+        self.committed_tx.borrow().clone()
     }
 
-    pub(crate) fn publish_committed_config(&self, mut config: AppConfig) -> u64 {
+    pub(crate) fn committed_revision(&self) -> u64 {
+        self.committed_tx.borrow().revision
+    }
+
+    pub(crate) fn subscribe_committed(&self) -> watch::Receiver<CommittedConfigSnapshot> {
+        self.committed_tx.subscribe()
+    }
+
+    pub(crate) fn publish_committed(
+        &self,
+        mut config: AppConfig,
+        changed_profile_id: Option<&str>,
+    ) -> u64 {
         config.resolve_model_assignments();
-        let config = Arc::new(config);
-        let mut guard = self
-            .committed_snapshot
-            .write()
-            .expect("committed config snapshot lock");
-        let revision = self.config_revision.fetch_add(1, Ordering::SeqCst) + 1;
-        *guard = CommittedConfigSnapshot { config, revision };
+        let next_config = Arc::new(config);
+        let mut previous_config: Option<Arc<AppConfig>> = None;
+        let mut revision = 0;
+        self.committed_tx.send_modify(|snapshot| {
+            previous_config = Some(Arc::clone(&snapshot.config));
+            snapshot.revision = snapshot.revision.wrapping_add(1);
+            snapshot.config = Arc::clone(&next_config);
+            revision = snapshot.revision;
+        });
+        let previous_config = previous_config.expect("committed snapshot update");
+        let prev_effective = crate::config::apply_feature_gates(&previous_config);
+        let next_effective = crate::config::apply_feature_gates(&next_config);
+
+        let vision_changed =
+            vision_config_changed(&prev_effective, &next_effective, changed_profile_id);
+        let vr_overlay_changed = vr_overlay_config_changed(&prev_effective, &next_effective);
+
+        self.features_tx.send_if_modified(|features| {
+            if *features == next_config.features {
+                return false;
+            }
+            *features = next_config.features.clone();
+            true
+        });
+        if vision_changed {
+            self.vision_config_tx.send_replace(next_effective.vision);
+        }
+        self.ruby_config_tx.send_if_modified(|ruby| {
+            if *ruby == next_config.ruby {
+                return false;
+            }
+            *ruby = next_config.ruby.clone();
+            true
+        });
+        if vr_overlay_changed {
+            self.vr_overlay_config_tx
+                .send_replace((next_effective.vr_overlay, next_effective.ocr));
+        }
         revision
     }
+}
 
-    pub(crate) fn bump_committed_revision(&self) -> u64 {
-        let current = self.config.read().expect("config lock").clone();
-        self.publish_committed_config(current)
-    }
+fn vision_config_changed(
+    prev_effective: &AppConfig,
+    next_effective: &AppConfig,
+    changed_profile_id: Option<&str>,
+) -> bool {
+    changed_profile_id.is_some_and(|id| next_effective.vision.profile_id.as_deref() == Some(id))
+        || next_effective.vision != prev_effective.vision
+        || next_effective.features != prev_effective.features
+        || prev_effective.vision.profile_id.as_ref().is_some_and(|id| {
+            prev_effective
+                .asr
+                .api_profiles
+                .iter()
+                .find(|profile| &profile.id == id)
+                != next_effective
+                    .asr
+                    .api_profiles
+                    .iter()
+                    .find(|profile| &profile.id == id)
+        })
+}
 
-    #[cfg(all(test, target_os = "linux"))]
-    pub(crate) fn refresh_committed_snapshot_for_test(&self) {
-        let mut current = self.config.read().expect("config lock").clone();
-        current.resolve_model_assignments();
-        let mut guard = self
-            .committed_snapshot
-            .write()
-            .expect("committed config snapshot lock");
-        guard.config = Arc::new(current);
-    }
+fn vr_overlay_config_changed(prev_effective: &AppConfig, next_effective: &AppConfig) -> bool {
+    next_effective.vr_overlay != prev_effective.vr_overlay
+        || !next_effective
+            .ocr
+            .same_runtime_settings(&prev_effective.ocr)
 }
 
 pub(crate) struct CaptureRuntime {
@@ -340,7 +394,6 @@ impl ContentServices {
 }
 
 pub(crate) struct IntegrationRuntime {
-    pub(crate) vr_overlay_config_tx: watch::Sender<(VrOverlayConfig, VrOcrConfig)>,
     pub(crate) osc: OscChatboxDispatcher,
     pub(crate) osc_inbound_server: AsyncMutex<Option<crate::osc::OscInboundServer>>,
     pub(crate) osc_inbound_status: Arc<RwLock<crate::osc::OscInboundRuntimeStatus>>,
@@ -365,7 +418,6 @@ pub(crate) struct IntegrationRuntime {
 }
 
 pub(crate) struct IntegrationRuntimeInput {
-    pub(crate) vr_overlay_config_tx: watch::Sender<(VrOverlayConfig, VrOcrConfig)>,
     pub(crate) osc: OscChatboxDispatcher,
     pub(crate) unitext: UniTextDispatcher,
     pub(crate) session_token: String,
@@ -380,7 +432,6 @@ pub(crate) struct IntegrationRuntimeInput {
 impl IntegrationRuntime {
     pub(crate) fn new(input: IntegrationRuntimeInput) -> Self {
         Self {
-            vr_overlay_config_tx: input.vr_overlay_config_tx,
             osc: input.osc,
             osc_inbound_server: AsyncMutex::new(None),
             osc_inbound_status: Arc::new(RwLock::new(
@@ -581,5 +632,107 @@ impl HealthContext {
             capture: Arc::clone(&state.capture),
             integrations: Arc::clone(&state.integrations),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_config_runtime(config: AppConfig) -> (tempfile::TempDir, ConfigRuntime) {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = ConfigRuntime::new(ConfigRuntimeInput {
+            config_path: dir.path().join("config.json"),
+            model_directory: dir.path().join("models"),
+            asr_model_dir_override: None,
+            config,
+        });
+        (dir, runtime)
+    }
+
+    #[test]
+    fn selected_profile_metadata_changes_notify_vision() {
+        let mut current = AppConfig::default();
+        current.vision.profile_id = Some("images".into());
+        current.asr.api_profiles.push(crate::config::ApiProfile {
+            id: "images".into(),
+            name: "Images".into(),
+            ..Default::default()
+        });
+        let mut candidate = current.clone();
+        candidate.asr.api_profiles[0].name = "Renamed images".into();
+        assert_eq!(candidate.vision, current.vision);
+        assert!(vision_config_changed(&current, &candidate, None));
+
+        candidate = current.clone();
+        candidate.asr.api_profiles.clear();
+        assert!(vision_config_changed(&current, &candidate, None));
+
+        candidate = current.clone();
+        candidate.asr.api_profiles.push(crate::config::ApiProfile {
+            id: "unrelated".into(),
+            name: "Other service".into(),
+            ..Default::default()
+        });
+        assert!(!vision_config_changed(&current, &candidate, None));
+    }
+
+    #[test]
+    fn publish_committed_fans_out_slices_and_preserves_ephemeral_overlay_override() {
+        let mut initial = AppConfig::default();
+        initial.vision.use_default_model = false;
+        initial.vision.profile_id = Some("vision-prof".into());
+        initial.asr.api_profiles.push(crate::config::ApiProfile {
+            id: "vision-prof".into(),
+            name: "Vision".into(),
+            ..Default::default()
+        });
+        let (_dir, runtime) = test_config_runtime(initial.clone());
+
+        let mut committed_rx = runtime.subscribe_committed();
+        let features_rx = runtime.features_tx.subscribe();
+        let mut vision_rx = runtime.vision_config_tx.subscribe();
+        let mut overlay_rx = runtime.vr_overlay_config_tx.subscribe();
+
+        // Simulate ephemeral automation override on vr_overlay_config_tx.
+        let (mut ephemeral_overlay, ocr_cfg) = runtime.vr_overlay_config_tx.borrow().clone();
+        ephemeral_overlay.headset.enabled = !ephemeral_overlay.headset.enabled;
+        let expected_ephemeral = ephemeral_overlay.headset.enabled;
+        runtime
+            .vr_overlay_config_tx
+            .send_replace((ephemeral_overlay, ocr_cfg));
+        let _ = overlay_rx.borrow_and_update();
+
+        // Credential change for matching vision profile with no AppConfig diff must bump revision
+        // and notify vision_config_tx, without clobbering vr_overlay_config_tx or notifying features_tx.
+        let rev1 = runtime.publish_committed(initial.clone(), Some("vision-prof"));
+        assert_eq!(rev1, 1);
+        assert_eq!(runtime.committed_revision(), 1);
+        assert_eq!(runtime.committed_snapshot().revision, 1);
+        assert!(committed_rx.has_changed().unwrap());
+        assert_eq!(committed_rx.borrow_and_update().revision, 1);
+        assert!(vision_rx.has_changed().unwrap());
+        let _ = vision_rx.borrow_and_update();
+        assert!(!features_rx.has_changed().unwrap());
+        assert!(!overlay_rx.has_changed().unwrap());
+        assert_eq!(
+            runtime.vr_overlay_config_tx.borrow().0.headset.enabled,
+            expected_ephemeral
+        );
+
+        // Changing ocr.keep_loaded only does not change overlay runtime settings.
+        let mut keep_loaded = initial.clone();
+        keep_loaded.ocr.keep_loaded = !keep_loaded.ocr.keep_loaded;
+        let rev2 = runtime.publish_committed(keep_loaded.clone(), None);
+        assert_eq!(rev2, 2);
+        assert!(!overlay_rx.has_changed().unwrap());
+        assert!(!vision_rx.has_changed().unwrap());
+
+        // Changing vr_overlay settings updates vr_overlay_config_tx.
+        let mut overlay_update = keep_loaded;
+        overlay_update.vr_overlay.enabled = !overlay_update.vr_overlay.enabled;
+        let rev3 = runtime.publish_committed(overlay_update, None);
+        assert_eq!(rev3, 3);
+        assert!(overlay_rx.has_changed().unwrap());
     }
 }

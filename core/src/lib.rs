@@ -188,7 +188,7 @@ impl CoreHandle {
     }
 
     pub fn subscribe_vr_overlay_config(&self) -> watch::Receiver<(VrOverlayConfig, VrOcrConfig)> {
-        self.state.integrations.vr_overlay_config_tx.subscribe()
+        self.state.config.vr_overlay_config_tx.subscribe()
     }
 
     pub fn vr_ocr_service(&self) -> ocr::VrOcrService {
@@ -198,7 +198,7 @@ impl CoreHandle {
             self.state.config.local_ocr.clone(),
         )
         .with_local_llama(Arc::clone(&self.state.content.local_llama_runtime))
-        .with_config_changed(self.state.config.config_changed.subscribe())
+        .with_config_changed(self.state.config.subscribe_committed())
     }
 
     /// Common effective settings; query `configuration_for` for mode availability.

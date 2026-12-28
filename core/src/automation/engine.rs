@@ -129,7 +129,7 @@ pub(crate) fn live_context(
     let capture_running = state.capture.capture_requested.load(Ordering::SeqCst);
     let osc_enabled = state.integrations.osc.is_enabled();
     let unitext_enabled = state.integrations.unitext.is_enabled();
-    let (vr_overlay, _) = state.integrations.vr_overlay_config_tx.borrow().clone();
+    let (vr_overlay, _) = state.config.vr_overlay_config_tx.borrow().clone();
     let global = state.config.config.read().expect("config lock").clone();
     let session = state
         .config
@@ -708,12 +708,8 @@ impl ActionExecutor for LiveExecutor {
                             notification: None,
                         });
                     }
-                    let (current_overlay, ocr_cfg) = self
-                        .state
-                        .integrations
-                        .vr_overlay_config_tx
-                        .borrow()
-                        .clone();
+                    let (current_overlay, ocr_cfg) =
+                        self.state.config.vr_overlay_config_tx.borrow().clone();
                     let mut next_overlay = current_overlay.clone();
                     match target {
                         VrOverlayTarget::Headset => next_overlay.headset.enabled = *visible,
@@ -724,7 +720,7 @@ impl ActionExecutor for LiveExecutor {
                         }
                     }
                     self.state
-                        .integrations
+                        .config
                         .vr_overlay_config_tx
                         .send_replace((next_overlay, ocr_cfg));
                     let mut undo = self.undo_vr_overlay.lock().unwrap();
@@ -974,9 +970,9 @@ pub(crate) async fn undo_last(state: &CaptureContext) -> AppOpResult<Option<Stri
             .await;
     }
     if let Some(previous_overlay) = snapshot.previous_vr_overlay {
-        let (_, ocr_cfg) = state.integrations.vr_overlay_config_tx.borrow().clone();
+        let (_, ocr_cfg) = state.config.vr_overlay_config_tx.borrow().clone();
         state
-            .integrations
+            .config
             .vr_overlay_config_tx
             .send_replace((previous_overlay, ocr_cfg));
     }
@@ -1221,7 +1217,7 @@ pub(crate) fn spawn_automation_engine(
     let mut log_rx = state.capture.vrchat_log.subscribe();
     let mut mute_rx = state.integrations.vrchat_mute_sync.subscribe();
     let mut capture_rx = state.capture.subscribe_capture_requested();
-    let mut overlay_rx = state.integrations.vr_overlay_config_tx.subscribe();
+    let mut overlay_rx = state.config.vr_overlay_config_tx.subscribe();
     let mut lifecycle_rx = state.content.subtitle_output.subscribe();
 
     tokio::spawn(async move {

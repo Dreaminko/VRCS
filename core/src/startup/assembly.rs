@@ -204,8 +204,6 @@ impl RuntimeAssembly {
             shutdown_rx.clone(),
             oscquery_discovery,
         );
-        let (vr_overlay_config_tx, _) =
-            watch::channel((effective.vr_overlay.clone(), effective.ocr.clone()));
 
         let capture_runtime = CaptureRuntime::new(CaptureRuntimeInput {
             qwen_runtime_dir,
@@ -239,7 +237,6 @@ impl RuntimeAssembly {
             room_context: room_context.reader(),
         });
         let integration_runtime = IntegrationRuntime::new(IntegrationRuntimeInput {
-            vr_overlay_config_tx,
             osc,
             unitext,
             session_token: plan.session_token.clone(),

@@ -11,8 +11,6 @@ use crate::runtime::SettingsContext;
 pub(super) struct PostCommitUpdates {
     storage_quota_changed: bool,
     vrcx_changed: bool,
-    vr_overlay_changed: bool,
-    vision_changed: bool,
     ruby_changed: bool,
     local_inference_changed: bool,
     local_translation_changed: bool,
@@ -25,27 +23,11 @@ impl PostCommitUpdates {
             storage_quota_changed: candidate.storage.subtitle_history_max_bytes
                 != current.storage.subtitle_history_max_bytes,
             vrcx_changed: candidate.vrcx != current.vrcx,
-            vr_overlay_changed: candidate.vr_overlay != current.vr_overlay
-                || !candidate.ocr.same_runtime_settings(&current.ocr),
             local_inference_changed: candidate.local_inference != current.local_inference,
             local_translation_changed: candidate.local_translation != current.local_translation,
             ocr_device_changed: candidate.ocr.device != current.ocr.device
                 || candidate.ocr.gpu_device != current.ocr.gpu_device,
             ruby_changed: candidate.ruby != current.ruby,
-            vision_changed: candidate.vision != current.vision
-                || candidate.features != current.features
-                || current.vision.profile_id.as_ref().is_some_and(|id| {
-                    current
-                        .asr
-                        .api_profiles
-                        .iter()
-                        .find(|profile| &profile.id == id)
-                        != candidate
-                            .asr
-                            .api_profiles
-                            .iter()
-                            .find(|profile| &profile.id == id)
-                }),
         }
     }
 
@@ -60,10 +42,6 @@ impl PostCommitUpdates {
             .glossary
             .set_config_async(effective_candidate.glossary.clone())
             .await;
-        state
-            .config
-            .config_changed
-            .send_modify(|revision| *revision = revision.wrapping_add(1));
         state
             .config
             .download_sources
@@ -92,28 +70,11 @@ impl PostCommitUpdates {
         {
             tracing::warn!(%error, "Failed to stop local llama runtime after GPU setting update");
         }
-        state.config.features_tx.send_if_modified(|features| {
-            if *features == candidate.features {
-                return false;
-            }
-            *features = candidate.features.clone();
-            true
-        });
-        if self.vision_changed {
-            state
-                .config
-                .vision_config_tx
-                .send_replace(crate::config::apply_feature_gates(candidate).vision);
-        }
         if self.ruby_changed {
             state
                 .config
                 .ruby_service
                 .update_config(candidate.ruby.clone());
-            state
-                .config
-                .ruby_config_tx
-                .send_replace(candidate.ruby.clone());
         }
         if !candidate.features.ocr {
             state.config.local_ocr.cancel_download().await;
@@ -167,12 +128,6 @@ impl PostCommitUpdates {
                 .await;
         }
         refresh_glossaries(state, glossary_refresh_ids);
-        if self.vr_overlay_changed {
-            state.integrations.vr_overlay_config_tx.send_replace((
-                effective_candidate.vr_overlay.clone(),
-                effective_candidate.ocr.clone(),
-            ));
-        }
         if capture::has_audio_sources(effective_candidate)
             && crate::providers::requires_local_vad(&effective_candidate.asr.backend)
             && !state.capture.vad_preparer.is_ready()
@@ -234,33 +189,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selected_profile_metadata_changes_notify_vision() {
-        let mut current = AppConfig::default();
-        current.vision.profile_id = Some("images".into());
-        current.asr.api_profiles.push(crate::config::ApiProfile {
-            id: "images".into(),
-            name: "Images".into(),
-            ..Default::default()
-        });
-        let mut candidate = current.clone();
-        candidate.asr.api_profiles[0].name = "Renamed images".into();
-        assert_eq!(candidate.vision, current.vision);
-        assert!(PostCommitUpdates::between(&current, &candidate).vision_changed);
-
-        candidate = current.clone();
-        candidate.asr.api_profiles.clear();
-        assert!(PostCommitUpdates::between(&current, &candidate).vision_changed);
-
-        candidate = current.clone();
-        candidate.asr.api_profiles.push(crate::config::ApiProfile {
-            id: "unrelated".into(),
-            name: "Other service".into(),
-            ..Default::default()
-        });
-        assert!(!PostCommitUpdates::between(&current, &candidate).vision_changed);
-    }
-
-    #[test]
     fn only_changed_runtime_notifications_are_marked() {
         let current = AppConfig::default();
         let mut candidate = current.clone();
@@ -271,13 +199,11 @@ mod tests {
 
         assert!(updates.storage_quota_changed);
         assert!(updates.vrcx_changed);
-        assert!(!updates.vr_overlay_changed);
-        assert!(!updates.vision_changed);
+        assert!(!updates.ocr_device_changed);
 
         let mut ocr_keep_loaded = current.clone();
         ocr_keep_loaded.ocr.keep_loaded = true;
         let ocr_updates = PostCommitUpdates::between(&current, &ocr_keep_loaded);
-        assert!(!ocr_updates.vr_overlay_changed);
         assert!(!ocr_updates.ocr_device_changed);
     }
 }

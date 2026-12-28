@@ -496,7 +496,9 @@ fn parse_marked_items(
     out
 }
 
-async fn wait_config_change(rx: &mut Option<tokio::sync::watch::Receiver<u64>>) -> bool {
+async fn wait_config_change(
+    rx: &mut Option<tokio::sync::watch::Receiver<crate::runtime::CommittedConfigSnapshot>>,
+) -> bool {
     match rx {
         Some(rx) => rx.changed().await.is_ok(),
         None => std::future::pending().await,
