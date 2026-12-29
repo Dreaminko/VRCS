@@ -290,7 +290,7 @@ export const CONNECTIONS_SETTINGS_TARGETS: SettingsSearchTarget[] = [
     pathKeys: ["settings.categories.connections"],
     detail: true,
     keywordsKey: "globalSearch.settingsKeywords.conn-lan-display",
-    keywords: ["lan", "qr", "mobile", "phone", "display"],
+    keywords: ["lan", "qr", "display", "browser", "companion"],
     feature: "lan_display",
   },
 ];

@@ -1,10 +1,13 @@
 import {
   Check,
   Copy,
+  Info,
+  Languages,
   Layers,
   Link2,
   MonitorSmartphone,
   RotateCcw,
+  Send,
   ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -16,6 +19,7 @@ import {
 } from "../../core-client/useCoreEventStream";
 import { integrationsApi } from "../../integrations/api";
 import type {
+  LanDisplayPermissionsSettings,
   LanDisplayRuntimeStatus,
   LanDisplaySettings,
 } from "../../integrations/types";
@@ -47,6 +51,26 @@ export const DEFAULT_LAN_DISPLAY_SETTINGS: LanDisplaySettings = {
     allow_translation_control: true,
   },
 };
+
+const PERMISSION_ITEMS: readonly {
+  key: keyof LanDisplayPermissionsSettings;
+  titleKey: string;
+  descKey: string;
+  Icon: typeof Send;
+}[] = [
+  {
+    key: "allow_chatbox_send",
+    titleKey: "settings.system.lanDisplay.permissions.allow_chatbox_send",
+    descKey: "settings.system.lanDisplay.permissions.allow_chatbox_send_desc",
+    Icon: Send,
+  },
+  {
+    key: "allow_translation_control",
+    titleKey: "settings.system.lanDisplay.permissions.allow_translation_control",
+    descKey: "settings.system.lanDisplay.permissions.allow_translation_control_desc",
+    Icon: Languages,
+  },
+];
 
 function formatUrlHost(host: string): string {
   return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
@@ -346,8 +370,8 @@ export function LanDisplaySettingsCard({
                   </div>
                 )}
 
-                <div className="lan-display-url-bar">
-                  <code className="osc-address-value">{baseUrl.replace(/\/$/, "")}</code>
+                <div className="external-api-generated-token lan-display-url-bar">
+                  <code>{baseUrl.replace(/\/$/, "")}</code>
                   <button
                     className="secondary-button"
                     type="button"
@@ -406,102 +430,25 @@ export function LanDisplaySettingsCard({
                   </div>
                 )}
 
-                <small className="lan-display-firewall-note">{t("settings.system.lanDisplay.firewallHint")}</small>
+                <p className="lan-display-firewall-note">
+                  <Info size={13} aria-hidden="true" />
+                  <span>{t("settings.system.lanDisplay.firewallHint")}</span>
+                </p>
+
+                {feedback && (
+                  feedbackError ? (
+                    <InlineAlert tone="error" compact className="external-api-feedback is-error">
+                      {feedback}
+                    </InlineAlert>
+                  ) : (
+                    <p className="external-api-feedback" role="status" aria-live="polite">{feedback}</p>
+                  )
+                )}
               </div>
             </div>
           </SettingsDisclosure>
 
-          {feedback && (
-            <div className="lan-display-feedback-wrap">
-              {feedbackError ? (
-                <InlineAlert tone="error" compact className="external-api-feedback is-error">
-                  {feedback}
-                </InlineAlert>
-              ) : (
-                <p className="external-api-feedback" role="status" aria-live="polite">{feedback}</p>
-              )}
-            </div>
-          )}
-
-          <div className="external-api-token-section lan-display-section-divider" role="group" aria-labelledby="lan-display-permissions-title">
-            <span className="external-api-token-title" id="lan-display-permissions-title">
-              <ShieldCheck size={15} aria-hidden="true" />
-              <strong>{t("settings.system.lanDisplay.permissionsTitle")}</strong>
-            </span>
-            {permissionsLockedReadOnly && (
-              <InlineAlert tone="info" compact>
-                {t("settings.system.lanDisplay.readOnlyWithoutAuth")}
-              </InlineAlert>
-            )}
-          </div>
-          <PreferenceToggle
-            title={t("settings.system.lanDisplay.permissions.allow_chatbox_send")}
-            description={t("settings.system.lanDisplay.permissions.allow_chatbox_send_desc")}
-            checked={!permissionsLockedReadOnly && effective.permissions.allow_chatbox_send}
-            disabled={permissionsLockedReadOnly}
-            onChange={(allow_chatbox_send) => onChange({
-              permissions: { ...effective.permissions, allow_chatbox_send },
-            })}
-          />
-          <PreferenceToggle
-            title={t("settings.system.lanDisplay.permissions.allow_translation_control")}
-            description={t("settings.system.lanDisplay.permissions.allow_translation_control_desc")}
-            checked={!permissionsLockedReadOnly && effective.permissions.allow_translation_control}
-            disabled={permissionsLockedReadOnly}
-            onChange={(allow_translation_control) => onChange({
-              permissions: { ...effective.permissions, allow_translation_control },
-            })}
-          />
-
-          <div className="external-api-token-section lan-display-section-divider" role="group" aria-labelledby="lan-display-content-title">
-            <span className="external-api-token-title" id="lan-display-content-title">
-              <Layers size={15} aria-hidden="true" />
-              <strong>{t("settings.system.lanDisplay.contentTitle")}</strong>
-            </span>
-          </div>
-          <PreferenceToggle
-            title={t("settings.system.lanDisplay.includeSpeaker")}
-            checked={effective.include_speaker}
-            disabled={false}
-            onChange={(include_speaker) => onChange({ include_speaker })}
-          />
-          <PreferenceToggle
-            title={t("settings.system.lanDisplay.includeMicrophone")}
-            checked={effective.include_microphone}
-            disabled={false}
-            onChange={(include_microphone) => onChange({ include_microphone })}
-          />
-          <PreferenceToggle
-            title={t("settings.system.lanDisplay.includeChatbox")}
-            checked={effective.include_chatbox}
-            disabled={false}
-            onChange={(include_chatbox) => onChange({ include_chatbox })}
-          />
-          <PreferenceToggle
-            title={t("settings.system.lanDisplay.showPartials")}
-            checked={effective.show_partials}
-            disabled={false}
-            onChange={(show_partials) => onChange({ show_partials })}
-          />
-          <PreferenceToggle
-            title={t("settings.system.lanDisplay.showTranslationPartials")}
-            checked={effective.show_translation_partials}
-            disabled={false}
-            onChange={(show_translation_partials) => onChange({ show_translation_partials })}
-          />
-          <div className="osc-strategy-setting lan-display-stepper-row">
-            <strong>{t("settings.system.lanDisplay.historyLimit")}</strong>
-            <NumericStepperInput
-              label={t("settings.system.lanDisplay.historyLimit")}
-              value={effective.history_limit}
-              min={10}
-              max={500}
-              step={10}
-              onChange={(history_limit) => onChange({ history_limit })}
-            />
-          </div>
-
-          <div className="external-api-address-row lan-display-section-divider">
+          <div className="external-api-address-row">
             <div className="external-api-address-grid">
               <label className="field">
                 <span>{t("settings.system.lanDisplay.host")}</span>
@@ -531,7 +478,6 @@ export function LanDisplaySettingsCard({
                     }
                   }}
                 />
-                {hostError && <small className="error" role="alert">{hostError}</small>}
               </label>
               <label className="field">
                 <span>{t("settings.system.lanDisplay.port")}</span>
@@ -540,7 +486,10 @@ export function LanDisplaySettingsCard({
                   inputMode="numeric"
                   value={portText}
                   aria-invalid={Boolean(portError)}
-                  onChange={(event) => setPortText(event.target.value.replace(/\D/g, "").slice(0, 5))}
+                  onChange={(event) => {
+                    setPortText(event.target.value.replace(/\D/g, "").slice(0, 5));
+                    if (portError) setPortError("");
+                  }}
                   onBlur={commitPort}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
@@ -549,24 +498,135 @@ export function LanDisplaySettingsCard({
                     }
                   }}
                 />
-                {portError && <small className="error" role="alert">{portError}</small>}
               </label>
             </div>
+            {hostError && <small className="error" role="alert">{hostError}</small>}
+            {portError && <small className="error" role="alert">{portError}</small>}
           </div>
-          <PreferenceToggle
-            title={t("settings.system.lanDisplay.requireAuth")}
-            description={t("settings.system.lanDisplay.requireAuthDescription")}
-            checked={effective.require_auth}
-            disabled={false}
-            onChange={(require_auth) => onChange({ require_auth })}
-          />
-          <PreferenceToggle
-            title={t("settings.system.lanDisplay.privateOnly")}
-            description={t("settings.system.lanDisplay.privateOnlyDescription")}
-            checked={effective.allow_private_networks_only}
-            disabled={false}
-            onChange={(allow_private_networks_only) => onChange({ allow_private_networks_only })}
-          />
+
+          <div className="settings-toggle-list settings-toggle-grid">
+            <PreferenceToggle
+              title={t("settings.system.lanDisplay.requireAuth")}
+              description={t("settings.system.lanDisplay.requireAuthDescription")}
+              checked={effective.require_auth}
+              disabled={false}
+              onChange={(require_auth) => onChange({ require_auth })}
+            />
+            <PreferenceToggle
+              title={t("settings.system.lanDisplay.privateOnly")}
+              description={t("settings.system.lanDisplay.privateOnlyDescription")}
+              checked={effective.allow_private_networks_only}
+              disabled={false}
+              onChange={(allow_private_networks_only) => onChange({ allow_private_networks_only })}
+            />
+          </div>
+
+          <div className="external-api-token-section" role="group" aria-labelledby="lan-display-permissions-title">
+            <span className="external-api-token-title" id="lan-display-permissions-title">
+              <ShieldCheck size={15} aria-hidden="true" />
+              <strong>{t("settings.system.lanDisplay.permissionsTitle")}</strong>
+            </span>
+            {permissionsLockedReadOnly && (
+              <InlineAlert tone="info" compact>
+                {t("settings.system.lanDisplay.readOnlyWithoutAuth")}
+              </InlineAlert>
+            )}
+            <div className="api-profile-capability-list">
+              {PERMISSION_ITEMS.map(({ key, titleKey, descKey, Icon }) => {
+                const title = t(titleKey);
+                const checked = !permissionsLockedReadOnly && effective.permissions[key];
+                return (
+                  <div
+                    key={key}
+                    className={`api-profile-capability-row${permissionsLockedReadOnly ? " is-disabled" : ""}`}
+                    onClick={!permissionsLockedReadOnly ? (event) => {
+                      if (event.target instanceof Element && event.target.closest("button")) return;
+                      onChange({
+                        permissions: { ...effective.permissions, [key]: !checked },
+                      });
+                    } : undefined}
+                  >
+                    <span className="api-profile-capability-icon" aria-hidden="true">
+                      <Icon size={16} />
+                    </span>
+                    <span className="api-profile-capability-copy">
+                      <strong>{title}</strong>
+                      <small>{t(descKey)}</small>
+                    </span>
+                    <button
+                      className="settings-switch-button api-profile-capability-switch"
+                      type="button"
+                      role="switch"
+                      aria-checked={checked}
+                      aria-label={title}
+                      disabled={permissionsLockedReadOnly}
+                      onClick={() => onChange({
+                        permissions: { ...effective.permissions, [key]: !checked },
+                      })}
+                    >
+                      <span className="switch-track" aria-hidden="true"><span /></span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="external-api-token-section" role="group" aria-labelledby="lan-display-content-title">
+            <span className="external-api-token-title" id="lan-display-content-title">
+              <Layers size={15} aria-hidden="true" />
+              <strong>{t("settings.system.lanDisplay.contentTitle")}</strong>
+            </span>
+            <div className="vr-overlay-toggle-columns">
+              <fieldset className="vr-overlay-toggle-group">
+                <legend>{t("settings.system.lanDisplay.sourcesGroup")}</legend>
+                <PreferenceToggle
+                  title={t("settings.system.lanDisplay.includeSpeaker")}
+                  checked={effective.include_speaker}
+                  disabled={false}
+                  onChange={(include_speaker) => onChange({ include_speaker })}
+                />
+                <PreferenceToggle
+                  title={t("settings.system.lanDisplay.includeMicrophone")}
+                  checked={effective.include_microphone}
+                  disabled={false}
+                  onChange={(include_microphone) => onChange({ include_microphone })}
+                />
+                <PreferenceToggle
+                  title={t("settings.system.lanDisplay.includeChatbox")}
+                  checked={effective.include_chatbox}
+                  disabled={false}
+                  onChange={(include_chatbox) => onChange({ include_chatbox })}
+                />
+              </fieldset>
+              <fieldset className="vr-overlay-toggle-group">
+                <legend>{t("settings.system.lanDisplay.liveUpdatesGroup")}</legend>
+                <PreferenceToggle
+                  title={t("settings.system.lanDisplay.showPartials")}
+                  checked={effective.show_partials}
+                  disabled={false}
+                  onChange={(show_partials) => onChange({ show_partials })}
+                />
+                <PreferenceToggle
+                  title={t("settings.system.lanDisplay.showTranslationPartials")}
+                  checked={effective.show_translation_partials}
+                  disabled={false}
+                  onChange={(show_translation_partials) => onChange({ show_translation_partials })}
+                />
+              </fieldset>
+            </div>
+            <div className="lan-display-history-bar">
+              <strong>{t("settings.system.lanDisplay.historyLimit")}</strong>
+              <NumericStepperInput
+                label={t("settings.system.lanDisplay.historyLimit")}
+                value={effective.history_limit}
+                min={10}
+                max={500}
+                step={10}
+                onChange={(history_limit) => onChange({ history_limit })}
+              />
+            </div>
+          </div>
         </div>
       </SettingsDisclosure>
       {confirmAction.dialog}

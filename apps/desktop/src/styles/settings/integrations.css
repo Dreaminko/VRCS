@@ -275,7 +275,8 @@
 .anki-section .anki-connection,
 .osc-section .osc-connection,
 .mcp-settings .osc-connection,
-.lan-server-settings .osc-connection { min-height: auto; margin-bottom: 12px; padding: 10px 14px; border-radius: var(--radius-sm); }
+.lan-server-settings .osc-connection,
+.lan-display-settings .osc-connection { min-height: auto; margin-bottom: 12px; padding: 10px 14px; border-radius: var(--radius-sm); }
 .osc-connection.checking .osc-connection-dot { animation: external-api-pulse 1.3s ease-in-out infinite; }
 .osc-connection.error { align-items: start; border: 1px solid var(--error-border); background: var(--error-soft); }
 .osc-connection.error .osc-connection-dot { margin-top: 6px; }

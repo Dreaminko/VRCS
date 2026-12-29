@@ -107,8 +107,14 @@
 .external-api-settings .secondary-button:active:not(:disabled) { transform: scale(0.97); }
 @media (hover: hover) {
   .external-api-delete-button:hover:not(:disabled) { border-color: var(--error-border); color: var(--error); background: var(--error-soft); }
-  .lan-server-settings .api-profile-capability-row:hover {
+  .lan-server-settings .api-profile-capability-row:hover,
+  .lan-display-settings .api-profile-capability-row:not(.is-disabled):hover {
     background: var(--surface-elevated);
+  }
+  .lan-display-nic-pill:not(.is-active):hover {
+    border-color: var(--border-strong);
+    color: var(--text);
+    background: var(--surface-subtle);
   }
   .vrcx-title-link:hover { color: var(--primary-ink); text-decoration: underline; text-underline-offset: 3px; }
   .vrcx-title-link:hover svg { color: currentColor; }
@@ -143,17 +149,24 @@
 .lan-server-addresses .osc-address-value {
   animation: vrcs-fade-in var(--motion-duration-normal) var(--motion-ease-enter);
 }
-.lan-server-settings .api-profile-capability-row {
+.lan-server-settings .api-profile-capability-row,
+.lan-display-settings .api-profile-capability-row {
   transition: background-color var(--motion-duration-fast) var(--motion-ease-standard);
 }
-.lan-server-settings .external-api-feedback {
+.lan-display-settings .api-profile-capability-row:not(.is-disabled) {
+  cursor: pointer;
+}
+.lan-server-settings .external-api-feedback,
+.lan-display-settings .external-api-feedback {
   animation: vrcs-fade-in var(--motion-duration-fast) var(--motion-ease-enter);
 }
 @media (prefers-reduced-motion: reduce) {
   .lan-pair-pin-code,
   .lan-server-addresses .osc-address-value,
   .lan-server-settings .api-profile-capability-row,
-  .lan-server-settings .external-api-feedback {
+  .lan-display-settings .api-profile-capability-row,
+  .lan-server-settings .external-api-feedback,
+  .lan-display-settings .external-api-feedback {
     animation: none;
     transition: none;
   }
@@ -168,29 +181,28 @@
 .vrcx-port-grid input[aria-invalid="true"] { border-color: var(--error); }
 .vrcx-port-grid .field > small.error { color: var(--error); }
 .vrcx-settings .spin { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
+.connections-settings-group.lan-display-settings .external-api-panel {
+  gap: 14px;
+}
 .lan-display-pairing-card {
   display: grid;
-  grid-template-columns: 152px minmax(0, 1fr);
-  align-items: start;
+  grid-template-columns: 148px minmax(0, 1fr);
+  align-items: center;
   gap: 16px;
-  padding: var(--settings-card-padding);
-  border-bottom: 1px solid var(--border);
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   background: var(--surface-elevated);
-}
-@media (max-width: 680px) {
-  .lan-display-pairing-card {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 .lan-display-qr-frame {
   display: flex;
-  width: 152px;
-  height: 152px;
+  width: 148px;
+  height: 148px;
   align-items: center;
   justify-content: center;
-  padding: 6px;
+  padding: 8px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-md-sm);
   color: var(--brand-plate-text);
   background: var(--brand-plate-surface);
   box-shadow: var(--control-shadow);
@@ -215,11 +227,23 @@
   font-weight: var(--settings-weight-heading);
   line-height: var(--settings-leading-label);
 }
-.lan-display-pairing-header small,
+.lan-display-pairing-header small {
+  color: var(--text-secondary);
+  font-size: var(--settings-text-caption);
+  line-height: var(--settings-leading-copy);
+}
 .lan-display-firewall-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
   color: var(--text-quiet);
   font-size: var(--settings-text-caption);
   line-height: var(--settings-leading-copy);
+}
+.lan-display-firewall-note > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
 }
 .lan-display-nic-list {
   display: flex;
@@ -237,35 +261,51 @@
   cursor: pointer;
   transition: border-color 140ms ease-out, background-color 140ms ease-out, color 140ms ease-out;
 }
+.lan-display-nic-pill:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 .lan-display-nic-pill.is-active {
   border-color: var(--primary-border);
   color: var(--primary-ink);
   background: var(--primary-soft);
 }
-.lan-display-url-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.lan-display-url-bar .osc-address-value {
-  min-width: 0;
-  flex: 1 1 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.lan-display-url-bar code {
+  background: var(--surface);
   user-select: all;
 }
 .lan-display-pin-row {
   padding: 10px 12px;
 }
-.lan-display-section-divider {
-  border-top: 1px solid var(--border);
+.lan-display-history-bar {
+  display: flex;
+  min-height: var(--settings-row-min-height);
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
 }
-.lan-display-stepper-row {
-  padding: 8px var(--settings-card-padding) 12px;
+.lan-display-history-bar > strong {
+  color: var(--text);
+  font-size: var(--settings-text-label);
+  font-weight: var(--settings-weight-heading);
+  line-height: var(--settings-leading-label);
 }
-.lan-display-feedback-wrap {
-  padding: 10px var(--settings-card-padding) 0;
+@media (max-width: 680px) {
+  .lan-display-pairing-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lan-display-qr-frame {
+    justify-self: center;
+  }
+  .lan-display-history-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding-block: 10px;
+  }
 }
 @keyframes external-api-pulse { 50% { opacity: 0.35; transform: scale(0.82); } }
