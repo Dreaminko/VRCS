@@ -8,6 +8,44 @@
 
 # Changelog
 
+## [0.7.5] - 2026-12-29
+
+#### Features & Improvements
+
+- **Performance & memory**: Reduced memory footprint and improved rendering smoothness across desktop views, conversation lists, and the LAN secondary display.
+- **Desktop UI & interactions**: Refined local model management, settings controls, button feedback, live subtitle scrolling, and added right-click long-press quick analysis.
+
+#### Bug Fixes & Reliability
+
+- **Local ASR & translation**: Updated the local runtime to improve Qwen3-ASR language selection and refined Index-Translate behavior.
+- **Player audio & stability**: Improved Windows pagefile discovery and scanning, and fixed issues in VR overlay layout, Ruby annotations, learning tools, and automation feedback.
+
+---
+
+#### 新功能与体验优化
+
+- **性能与内存优化**：降低桌面端、对话列表与局域网副屏的内存占用，并提升整体渲染流畅度。
+- **界面与交互体验**：优化本地模型管理、设置控件、按钮反馈与实时字幕滚动体验，并新增右键长按快速解析交互。
+
+#### 问题修复与稳定性
+
+- **本地识别与翻译**：更新本地推理运行时以改进 Qwen3-ASR 语言选择，并优化 Index-Translate 翻译表现。
+- **玩家音频与稳定性**：改进 Windows 页面文件发现与扫描兼容性，修复 VR 覆盖层排版、日语假名注音、语言学习与自动化提示等相关问题。
+
+---
+
+#### 新機能と改善
+
+- **パフォーマンスとメモリ最適化**: デスクトップ画面、会話リスト、および LAN サブディスプレイのメモリ使用量を抑え、描画の滑らかさを向上しました。
+- **UI と操作性の改善**: ローカルモデル管理、設定コントロール、ボタンの操作感、リアルタイム字幕のスクロールを改善し、右クリック長押しによるクイック解析を追加しました。
+
+#### 不具合修正と安定性
+
+- **ローカル音声認識と翻訳**: ローカルランタイムを更新して Qwen3-ASR の言語選択を改善し、Index-Translate の挙動を調整しました。
+- **プレイヤー音声と安定性**: Windows のページファイル検出・スキャン互換性を向上させ、VR オーバーレイのレイアウト、ルビ表示、学習機能、オートメーションの通知に関する不具合を修正しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.7.4...0.7.5](https://github.com/Dreaminko/VRCS/compare/0.7.4...0.7.5)
+
 ## [0.7.4] - 2026-12-29
 
 #### Bug Fixes & Reliability
