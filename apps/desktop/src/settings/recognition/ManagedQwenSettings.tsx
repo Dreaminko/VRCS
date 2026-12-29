@@ -62,12 +62,9 @@ export function QwenRuntimePanel({
     <div className="model-row-body">
       <div className="model-row-title">
         <strong>{t("settings.recognition.qwenRuntimeComponents")}</strong>
-        {updateAvailable && installation.installed_version && <span className="model-size">
+        {updateAvailable && installation.installed_version && <span className="model-selection-badge">
           {installation.installed_version} → {installation.version}
         </span>}
-        <span className="model-size">
-          {formatBytes(installation.total_bytes, i18n.resolvedLanguage ?? i18n.language)}
-        </span>
       </div>
       <p role="status">{installing
         ? t(`settings.recognition.qwenStatus.${installation.status}`)
@@ -94,6 +91,9 @@ export function QwenRuntimePanel({
         </InlineAlert>
       )}
     </div>
+    <span className="model-size">
+      {formatBytes(installation.total_bytes, i18n.resolvedLanguage ?? i18n.language)}
+    </span>
     <div className="model-row-action">
       {installing
         ? <button className="secondary-button" type="button" disabled={disabled || busy}

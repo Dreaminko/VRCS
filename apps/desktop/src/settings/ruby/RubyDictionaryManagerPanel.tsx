@@ -42,7 +42,14 @@ export function RubyDictionaryRow({
         <div className="model-row-body">
           <div className="model-row-title">
             <strong>{t("settings.ruby.dictionaryName")}</strong>
-            <span className="model-size">{formatBytes(displayedBytes, locale)}</span>
+            {state !== "ready" && (
+              <span
+                className={`model-status-chip${state === "downloading" ? " is-progress" : state === "error" ? " is-error" : ""}`}
+                role="status"
+              >
+                {t(`settings.recognition.qwenStatus.${state === "missing" ? "not_downloaded" : state}`)}
+              </span>
+            )}
           </div>
           {state === "downloading" && (
             <div className="model-progress-wrap">
@@ -66,6 +73,7 @@ export function RubyDictionaryRow({
             </InlineAlert>
           )}
         </div>
+        <span className="model-size">{formatBytes(displayedBytes, locale)}</span>
         <div className="model-row-action">
           {state === "ready" ? (
             <button

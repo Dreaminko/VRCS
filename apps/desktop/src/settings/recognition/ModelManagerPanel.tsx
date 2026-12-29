@@ -6,7 +6,6 @@ import { localizedError } from "../../shared/app-utils";
 import { Popconfirm } from "../../shared/ui/Popconfirm";
 import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
-import { MiddleTruncate } from "../../shared/ui/MiddleTruncate";
 import type { QwenModelRecord, QwenRuntimeStatus } from "../../providers/types";
 import { managedQwenModelLabel } from "../../providers/recognition-services";
 import { formatBytes } from "../settings-derived";
@@ -141,10 +140,19 @@ export function ModelManagerPanel({
                 <div className="model-row-title">
                   <strong>{managedQwenModelLabel(model.id)}</strong>
                   {selectedModel && <span className="model-active-chip">{t("settings.recognition.inUse")}</span>}
-                  <span className="model-size">{formatBytes(model.total_bytes, locale)}</span>
+                  {model.status !== "installed" && (
+                    <span
+                      className={`model-status-chip${busy ? " is-progress" : model.status === "error" || model.status === "corrupt" ? " is-error" : ""}`}
+                      role="status"
+                    >
+                      {t(model.status === "corrupt"
+                        ? "settings.translation.localStatus.corrupt"
+                        : `settings.recognition.qwenStatus.${model.status}`)}
+                    </span>
+                  )}
                 </div>
-                {model.status !== "installed" && <p>{t(`settings.recognition.qwenStatus.${model.status}`)}</p>}
-                <code><MiddleTruncate text={model.repository} /></code>
+                {model.status === "corrupt" && <p>{t("settings.recognition.qwenStatus.corrupt")}</p>}
+                <code>{model.repository}</code>
                 {busy && <div className="model-progress-wrap">
                   <div className="model-progress-track" role="progressbar" aria-label={t("settings.recognition.downloadProgress", { name: model.id })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(model.progress * 100)}>
                     <span style={{ width: `${Math.max(0.02, model.progress) * 100}%` }} />
@@ -158,6 +166,7 @@ export function ModelManagerPanel({
                   </InlineAlert>
                 )}
               </div>
+              <span className="model-size">{formatBytes(model.total_bytes, locale)}</span>
               <div className="model-row-action">
                 {busy ? <button className="secondary-button" type="button" disabled={disabled || actionBusy} onClick={() => void runModelAction(model.id, () => qwen.onCancel(model))}>{t("common.cancel")}</button>
                   : model.status === "installed" || model.status === "corrupt" ? (

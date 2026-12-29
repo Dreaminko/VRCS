@@ -402,5 +402,5 @@
   line-height: var(--settings-leading-copy);
   text-wrap: pretty;
 }
-.capability-notice { max-width: var(--measure-copy); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); text-wrap: pretty; }
+.capability-notice { font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); text-wrap: pretty; }
 .settings-disclosure { display: grid; grid-auto-rows: max-content; min-width: 0; align-content: start; gap: inherit; }

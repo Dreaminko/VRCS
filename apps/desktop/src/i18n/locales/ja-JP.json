@@ -1284,7 +1284,7 @@
         "activeDevice": "最後に使用したデバイス：{{device}}",
         "cpuFallback": "DirectML に失敗したため、OCR は CPU に切り替わりました。",
         "modelStates": {
-          "missing": "ダウンロードが必要",
+          "missing": "未ダウンロード",
           "downloading": "ダウンロード中",
           "ready": "準備完了",
           "error": "ダウンロード失敗"

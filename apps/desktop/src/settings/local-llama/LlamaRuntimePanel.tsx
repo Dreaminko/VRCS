@@ -16,6 +16,7 @@ export function LlamaRuntimePanel({
   onRetry,
   locale,
   disabled,
+  compact = false,
   onDownload,
   onCancelDownload,
 }: {
@@ -25,6 +26,7 @@ export function LlamaRuntimePanel({
   onRetry?: () => Promise<unknown> | void;
   locale: string;
   disabled: boolean;
+  compact?: boolean;
   onDownload: () => Promise<void>;
   onCancelDownload: () => Promise<void>;
 }) {
@@ -46,15 +48,23 @@ export function LlamaRuntimePanel({
   const resolvedLoading = loading ?? (!ready && !error);
   const installing = installation?.status === "downloading" || installation?.status === "verifying";
   const updateAvailable = Boolean(installation?.update_available);
+  const sectionTitle = t("settings.localLlama.runtimeSectionTitle");
+  const rowTitle = compact ? sectionTitle : "llama.cpp";
 
   return (
-    <section className="model-section" aria-labelledby="llama-runtime-heading">
-      <div className="section-heading">
-        <div>
-          <Box size={18} />
-          <h3 id="llama-runtime-heading">{t("settings.localLlama.runtimeSectionTitle")}</h3>
+    <section
+      className={compact ? "model-section local-runtime-compact" : "model-section"}
+      aria-labelledby={compact ? undefined : "llama-runtime-heading"}
+      aria-label={compact ? sectionTitle : undefined}
+    >
+      {!compact && (
+        <div className="section-heading">
+          <div>
+            <Box size={18} />
+            <h3 id="llama-runtime-heading">{sectionTitle}</h3>
+          </div>
         </div>
-      </div>
+      )}
 
       <LocalPanelStatusGate
         ready={ready}
@@ -69,7 +79,8 @@ export function LlamaRuntimePanel({
             <article className="model-row model-status-error">
               <div className="model-row-body">
                 <div className="model-row-title">
-                  <strong>llama.cpp</strong>
+                  {compact && <Box size={16} className="local-runtime-icon" aria-hidden="true" />}
+                  <strong>{rowTitle}</strong>
                 </div>
                 <p role="status">{t("platform.local_llama_unavailable")}</p>
               </div>
@@ -80,10 +91,18 @@ export function LlamaRuntimePanel({
           <article className={`model-row model-status-${runtime.available ? "installed" : installation.status}`}>
             <div className="model-row-body">
               <div className="model-row-title">
-                <strong>llama.cpp</strong>
-                {runtime.available && (
+                {compact && <Box size={16} className="local-runtime-icon" aria-hidden="true" />}
+                <strong>{rowTitle}</strong>
+                {runtime.available ? (
                   <span className="model-active-chip">
                     {t("settings.recognition.qwenStatus.installed")}
+                  </span>
+                ) : (
+                  <span
+                    className={`model-status-chip${installing ? " is-progress" : installation.status === "error" ? " is-error" : ""}`}
+                    role="status"
+                  >
+                    {t(`settings.recognition.qwenStatus.${installing || installation.status === "error" ? installation.status : "not_downloaded"}`)}
                   </span>
                 )}
                 {installation.version && (
@@ -93,20 +112,15 @@ export function LlamaRuntimePanel({
                       : installation.version}
                   </span>
                 )}
-                {installation.total_bytes > 0 && (
-                  <span className="model-size">{formatBytes(installation.total_bytes, locale)}</span>
-                )}
               </div>
-              {!runtime.available && (
+              {!runtime.available && !installing && (
                 <p role="status">
-                  {installing
-                    ? t(`settings.recognition.qwenStatus.${installation.status}`)
-                    : updateAvailable
-                      ? t("settings.recognition.qwenRuntimeUpdateAvailable", {
-                        current: installation.installed_version ?? "",
-                        next: installation.version,
-                      })
-                      : t("settings.localLlama.runtimeSharedMissing")}
+                  {updateAvailable
+                    ? t("settings.recognition.qwenRuntimeUpdateAvailable", {
+                      current: installation.installed_version ?? "",
+                      next: installation.version,
+                    })
+                    : t("settings.localLlama.runtimeSharedMissing")}
                 </p>
               )}
               {installing && (
@@ -131,6 +145,9 @@ export function LlamaRuntimePanel({
                 </InlineAlert>
               )}
             </div>
+            {installation.total_bytes > 0 && (
+              <span className="model-size">{formatBytes(installation.total_bytes, locale)}</span>
+            )}
             {!runtime.available && (
               <div className="model-row-action">
                 {installing ? (

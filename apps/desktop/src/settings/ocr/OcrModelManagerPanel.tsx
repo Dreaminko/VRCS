@@ -43,11 +43,17 @@ export function OcrModelManagerPanel({ locale, disabled }: {
           <div className="model-row-body">
             <div className="model-row-title">
               <strong>PP-OCRv6 small</strong>
-              <span className="model-size">
-                {formatBytes(models.total_bytes, locale)}
+              <span
+                className={
+                  state === "ready"
+                    ? "model-active-chip"
+                    : `model-status-chip${state === "downloading" ? " is-progress" : state === "error" ? " is-error" : ""}`
+                }
+                role="status"
+              >
+                {t(`settings.vrOcr.modelStates.${state}`)}
               </span>
             </div>
-            <p role="status">{t(`settings.vrOcr.modelStates.${state}`)}</p>
             {state === "downloading" && <div className="model-progress-wrap">
               <div className="model-progress-track" role="progressbar"
                 aria-label={t("settings.recognition.downloadProgress", { name: "PP-OCRv6" })}
@@ -63,6 +69,9 @@ export function OcrModelManagerPanel({ locale, disabled }: {
               </InlineAlert>
             )}
           </div>
+          <span className="model-size">
+            {formatBytes(models.total_bytes, locale)}
+          </span>
           <div className="model-row-action">
             {state === "ready"
               ? <button ref={deleteButtonRef} className="model-delete-button" type="button"

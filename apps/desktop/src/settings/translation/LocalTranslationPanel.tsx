@@ -7,7 +7,6 @@ import { IS_MACOS } from "../../shared/app-environment";
 import { localizedError } from "../../shared/app-utils";
 import { Popconfirm } from "../../shared/ui/Popconfirm";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
-import { MiddleTruncate } from "../../shared/ui/MiddleTruncate";
 import { providersApi } from "../../providers/api";
 import { localTranslationApi } from "../local-translation-api";
 import { formatBytes } from "../settings-derived";
@@ -149,7 +148,6 @@ export function LocalTranslationPanel({
           <div className="model-row-body">
             <div className="model-row-title">
               <strong>{t("settings.translation.localRuntimeTitle")}</strong>
-              <span className="model-size">{runtime.device.toUpperCase()}</span>
             </div>
             <p role="status">{runtime.runtime_available
               ? t(`settings.translation.localStatus.${runtime.status}`)
@@ -165,6 +163,7 @@ export function LocalTranslationPanel({
               </InlineAlert>
             )}
           </div>
+          <span className="model-size">{runtime.device.toUpperCase()}</span>
           <div className="model-row-action">
             {!runtime.runtime_available
               && <button className="model-download-button" type="button" disabled={disabled || busy}
@@ -185,10 +184,16 @@ export function LocalTranslationPanel({
                 {t("settings.recognition.inUse")} · {runtime.device.toUpperCase()}
                 {runtime.device === "gpu" && runtime.device_name ? ` · ${runtime.device_name}` : ""}
               </span>}
-              <span className="model-size">{formatBytes(model!.total_bytes, locale)}</span>
+              {model.status !== "installed" && (
+                <span
+                  className={`model-status-chip${downloading ? " is-progress" : model.status === "error" || model.status === "corrupt" ? " is-error" : ""}`}
+                  role="status"
+                >
+                  {t(`settings.translation.localStatus.${model.status}`)}
+                </span>
+              )}
             </div>
-            {model.status !== "installed" && <p>{t(`settings.translation.localStatus.${model.status}`)}</p>}
-            <code><MiddleTruncate text={`${model.id}@${model.revision}`} /></code>
+            <code>{`${model.id}@${model.revision}`}</code>
             {downloading && <div className="model-progress-wrap">
               <div className="model-progress-track" role="progressbar"
                 aria-label={t("settings.translation.localDownloadProgress")}
@@ -206,6 +211,7 @@ export function LocalTranslationPanel({
               </InlineAlert>
             )}
           </div>
+          <span className="model-size">{formatBytes(model!.total_bytes, locale)}</span>
           <div className="model-row-action">
             {downloading
               ? <button className="secondary-button" type="button" disabled={disabled || busy}
@@ -285,9 +291,6 @@ export function LocalTranslationPanel({
     {runtime?.fallback && (
       <p className="model-manager-feedback" role="status">{t("settings.recognition.qwenCpuFallback")}</p>
     )}
-    {license && <p className="local-model-license-note">
-      {license.attribution}
-    </p>}
     {((ready && statusError) || actionMessage || (hideRuntimeRow && runtime?.error)) && (
       <InlineAlert tone="error" compact className="model-manager-feedback is-error">
         {(ready ? statusError : "") || actionMessage || localizedError({

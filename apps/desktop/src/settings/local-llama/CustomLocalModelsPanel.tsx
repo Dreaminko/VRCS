@@ -279,9 +279,6 @@ export function CustomLocalModelsPanel({
                   {runtime.device && (
                     <span className="model-selection-badge">{runtime.device.toUpperCase()}</span>
                   )}
-                  {runtime.installation.total_bytes > 0 && (
-                    <span className="model-size">{formatBytes(runtime.installation.total_bytes, locale)}</span>
-                  )}
                 </div>
                 <p role="status">
                   {installing
@@ -314,6 +311,9 @@ export function CustomLocalModelsPanel({
                   </InlineAlert>
                 )}
               </div>
+              {runtime.installation.total_bytes > 0 && (
+                <span className="model-size">{formatBytes(runtime.installation.total_bytes, locale)}</span>
+              )}
               <div className="model-row-action">
                 {!runtime.runtime_available && (
                   installing ? (
@@ -347,10 +347,14 @@ export function CustomLocalModelsPanel({
           )}
 
           {models.length === 0 ? (
-            <div className="api-profile-empty">
-              <Cpu size={20} aria-hidden="true" />
-              <strong>{t("settings.localLlama.emptyTitle")}</strong>
-              <small>{t("settings.localLlama.emptyDescription")}</small>
+            <div className="api-profile-empty custom-llama-empty">
+              <span className="custom-llama-empty-icon" aria-hidden="true">
+                <Cpu size={16} />
+              </span>
+              <div className="custom-llama-empty-copy">
+                <strong>{t("settings.localLlama.emptyTitle")}</strong>
+                <small>{t("settings.localLlama.emptyDescription")}</small>
+              </div>
             </div>
           ) : (
             models.map((model) => {
@@ -397,7 +401,6 @@ export function CustomLocalModelsPanel({
                           {t("settings.localLlama.missingBadge")}
                         </span>
                       )}
-                      <span className="model-size">{formatBytes(model.total_bytes, locale)}</span>
                     </div>
                     <div className="model-selection-badges custom-llama-row-badges">
                       {badgeItems.map((badge, index) => (
@@ -438,6 +441,7 @@ export function CustomLocalModelsPanel({
                       </InlineAlert>
                     )}
                   </div>
+                  <span className="model-size">{formatBytes(model.total_bytes, locale)}</span>
                   <div className="model-row-action">
                     <button
                       className="api-row-icon-button"

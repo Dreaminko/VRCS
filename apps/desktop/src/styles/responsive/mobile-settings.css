@@ -63,10 +63,10 @@
   .api-profile-editor-actions > div:last-child { justify-content: flex-end; }
 
 
-  .model-row { grid-template-columns: minmax(0, 1fr); }
-  .model-row-action { grid-column: 1; justify-content: flex-start; }
+  .model-row { flex-wrap: wrap; row-gap: 8px; }
+  .model-row-body { flex-basis: 100%; }
+  .model-row-action { margin-left: auto; }
   .model-row-title { flex-wrap: wrap; }
-  .model-row-title .model-size { width: 100%; margin-left: 0; }
   .model-directory-setting > div { align-items: stretch; flex-direction: column; }
   .device-group-title { display: grid; grid-template-columns: 20px minmax(0, 1fr); }
   .microphone-test-control { align-items: stretch; flex-direction: column; gap: 8px; }

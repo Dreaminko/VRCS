@@ -1284,7 +1284,7 @@
         "activeDevice": "Last used device: {{device}}",
         "cpuFallback": "DirectML failed. OCR has switched to CPU.",
         "modelStates": {
-          "missing": "Download required",
+          "missing": "Not downloaded",
           "downloading": "Downloading",
           "ready": "Ready",
           "error": "Download failed"
