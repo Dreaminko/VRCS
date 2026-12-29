@@ -147,9 +147,11 @@ export function useRubyAssets(active = true) {
       const next = await cancelRubyAssetDownload(JA_SUDACHI_ASSET_ID);
       stateRef.current = next.state;
       setAsset(next);
+      if (next.state === "downloading") schedulePollRef.current(1_000);
       return true;
     } catch (reason) {
       setError(localizedError(reason, t, "settings.ruby.assetFailed"));
+      if (stateRef.current === "downloading") schedulePollRef.current(3_000);
       return false;
     } finally {
       setCancelling(false);

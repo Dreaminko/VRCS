@@ -2804,6 +2804,7 @@
         "dictionaryName": "SudachiDict-core (Japanese)",
         "assetFailed": "Could not prepare the Ruby dictionary.",
         "assetDeleteFailed": "Could not delete the Ruby dictionary.",
+        "confirmDelete": "Delete the local {{name}} Ruby dictionary?",
         "jaScript": "Japanese style",
         "scripts": {
           "hiragana": "Hiragana (ふりがな)",
