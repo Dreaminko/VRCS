@@ -7,9 +7,19 @@ import test from "node:test";
 import { build } from "esbuild";
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
-const browser = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]
-  .filter(Boolean).flatMap(root => [join(root, "Google/Chrome/Application/chrome.exe"), join(root, "Microsoft/Edge/Application/msedge.exe")])
-  .find(existsSync);
+const browser = [
+  process.env.VRCS_BROWSER_PATH,
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  ...[process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]
+    .filter(Boolean)
+    .flatMap(root => [
+      join(root, "Google/Chrome/Application/chrome.exe"),
+      join(root, "Microsoft/Edge/Application/msedge.exe"),
+    ]),
+].find(path => path && existsSync(path));
 
 for (const width of [1100, 380]) {
   test(`model assignments share tasks and defaults at ${width}px`, {
@@ -24,13 +34,15 @@ for (const width of [1100, 380]) {
         import en from './src/i18n/locales/en-US.json';
         import { ApiSettingsSection } from './src/settings/sections/ApiSettingsSection';
         import { applyModelDefaults } from './src/settings/model-selection';
+        import { ConfirmDialog } from './src/shared/ui/ConfirmDialog';
         import { ControlTooltip } from './src/shared/ui/ControlTooltip';
         import { WindowsCapabilities } from './tests/fixtures/platform-capabilities';
         import './src/styles.css';
+        import './src/styles/app-shell.css';
         document.documentElement.dataset.reducedMotion = 'true';
         await i18next.use(initReactI18next).init({ lng: 'en-US', resources: { 'en-US': en } });
         const binding = (model, use_default_model = true) => ({ profile_id: 'shared', model, use_default_model });
-        const profiles = [
+        const initialProfiles = [
           { id: 'shared', name: 'Shared API', provider: 'openai_compatible', provider_display_name: 'Custom API',
             enabled_capabilities: ['text_generation','text_translation','image_understanding'], credential: { configured: true },
             capabilities: { supports_model_listing: true, supports_text_generation: true, supported_languages: [] } },
@@ -39,6 +51,12 @@ for (const width of [1100, 380]) {
             capabilities: { supports_model_listing: true, supports_text_generation: true, supported_languages: [] } },
           { id: 'manual', name: 'Manual API', provider: 'openai_compatible', provider_display_name: 'Custom API',
             enabled_capabilities: ['text_generation'], credential: { configured: true },
+            capabilities: { supports_model_listing: true, supports_text_generation: true, supported_languages: [] } },
+          { id: 'vision-verified', name: 'Vision Verified API', provider: 'openai', provider_display_name: 'OpenAI',
+            enabled_capabilities: ['image_understanding'], credential: { configured: true },
+            capabilities: { supports_model_listing: true, supports_text_generation: true, supported_languages: [] } },
+          { id: 'vision-unverified', name: 'Vision Unverified API', provider: 'openai_compatible', provider_display_name: 'Custom API',
+            enabled_capabilities: ['image_understanding'], credential: { configured: true },
             capabilities: { supports_model_listing: true, supports_text_generation: true, supported_languages: [] } },
         ];
         const catalogResponse = { models: ['translation-one', 'text-one', 'text-two', 'image-one'], model_details: {
@@ -51,24 +69,45 @@ for (const width of [1100, 380]) {
           shared: catalogResponse,
           alternate: { models: ['alt-text'], model_details: { 'alt-text': { input_modalities: ['text'], output_modalities: ['text'] } } },
           manual: { models: [], model_details: {} },
+          'vision-verified': {
+            models: ['text-only-first', 'vision-verified-model'],
+            model_details: {
+              'text-only-first': { input_modalities: ['text'], output_modalities: ['text'] },
+              'vision-verified-model': { input_modalities: ['text', 'image'], output_modalities: ['text'] },
+            },
+          },
+          'vision-unverified': { models: ['unverified-plain-llm'], model_details: {} },
         };
         let holdCatalog = false;
         let catalogHeld = false;
         let releaseCatalog;
         let catalogRequestCount = 0;
         window.fetch = async (url) => {
+          const path = String(url);
+          if (path.includes('/api/local-models/llama')) {
+            return Response.json({ models: [] });
+          }
           catalogRequestCount++;
           if (holdCatalog) {
             catalogHeld = true;
             await new Promise(resolve => { releaseCatalog = resolve; });
           }
-          const profileId = String(url).match(/\\/profile\\/([^/]+)/)?.[1] ?? 'shared';
+          const profileId = path.match(/\\/profile\\/([^/]+)/)?.[1] ?? 'shared';
           return Response.json(catalogsByProfile[profileId] ?? catalogResponse);
         };
         let draft;
+        let lastConfirmedTab = null;
+        let currentCategory = 'api';
         let emptyTranslationSaves = 0;
         let emptyTitleSaves = 0;
+        let pushExternalTextDefault;
+        let setProfileList;
+        let requestCategory;
         function Harness() {
+          const [profiles, setProfiles] = useState(initialProfiles);
+          const [category, setCategory] = useState('api');
+          const [hasPendingDefaults, setHasPendingDefaults] = useState(false);
+          const [pendingCategory, setPendingCategory] = useState(null);
           const [value, setValue] = useState(() => applyModelDefaults({
             model_defaults: { text: binding('text-one'), vision: binding('image-one'), translation: {
               backend: 'plamo_local', profile_id: null, model: 'plamo-3-translate-0.8b-q4_k_m',
@@ -86,22 +125,61 @@ for (const width of [1100, 380]) {
             learning_ai: { ...binding('text-one'), thinking_enabled: false },
           }));
           draft = value;
-          return <><ApiSettingsSection settings={value} profiles={profiles} activeTab="models"
-            onRefreshSettings={async () => {}}
-            applySettings={change => setValue(current => {
-              const next = applyModelDefaults(change(current));
-              if (next.translation.model_selection.backend === 'api'
-                && !next.translation.model_selection.model.trim()) {
-                emptyTranslationSaves++;
-                return current;
-              }
-              if (next.conversation_titles.auto_generate
-                && (!next.conversation_titles.profile_id || !next.conversation_titles.model.trim())) {
-                emptyTitleSaves++;
-                return current;
-              }
-              return next;
-            })} /><ControlTooltip /></>;
+          currentCategory = category;
+          pushExternalTextDefault = (profile_id, model) => setValue(current => applyModelDefaults({
+            ...current,
+            model_defaults: { ...current.model_defaults, text: { backend: 'api', profile_id, model } },
+          }));
+          setProfileList = setProfiles;
+          requestCategory = (next) => {
+            if (category === 'api' && hasPendingDefaults && next !== 'api') {
+              setPendingCategory(next);
+              return;
+            }
+            setCategory(next);
+          };
+          return <>
+            {category === 'api' ? <ApiSettingsSection settings={value} profiles={profiles} activeTab="models"
+              onTabChange={next => { lastConfirmedTab = next; }}
+              onPendingDefaultsChange={setHasPendingDefaults}
+              onRefreshSettings={async () => {}}
+              onOpenRecognition={() => requestCategory('recognition')}
+              asrModels={{ directoryText: '', qwen: [], qwenReady: true, qwenLoading: false, qwenRuntime: null, qwenMessage: null }}
+              asrActions={{}}
+              saveState={{ state: 'idle' }}
+              disabled={false}
+              applySettings={change => setValue(current => {
+                const next = applyModelDefaults(change(current));
+                if (next.translation.model_selection.backend === 'api'
+                  && !next.translation.model_selection.model.trim()) {
+                  emptyTranslationSaves++;
+                  return current;
+                }
+                if (next.conversation_titles.auto_generate
+                  && (!next.conversation_titles.profile_id || !next.conversation_titles.model.trim())) {
+                  emptyTitleSaves++;
+                  return current;
+                }
+                return next;
+              })} /> : <div className="other-category-panel">{category}</div>}
+            <ConfirmDialog
+              open={pendingCategory !== null}
+              title={en.translation.settings.modelAssignments.discardPendingTitle}
+              message={en.translation.settings.modelAssignments.discardPendingMessage}
+              confirmLabel={en.translation.common.discardChanges}
+              busy={false}
+              onClose={() => setPendingCategory(null)}
+              onConfirm={() => {
+                const next = pendingCategory;
+                setPendingCategory(null);
+                if (next) {
+                  setHasPendingDefaults(false);
+                  setCategory(next);
+                }
+              }}
+            />
+            <ControlTooltip />
+          </>;
         }
         const root = createRoot(document.getElementById('root'));
         root.render(<WindowsCapabilities><Harness /></WindowsCapabilities>);
@@ -118,6 +196,7 @@ for (const width of [1100, 380]) {
           check([...document.querySelectorAll('.model-default-card')].every(card =>
             !card.querySelector('.model-default-actions')), 'Default model cards apply changes without save buttons');
           const translationCard = () => document.querySelectorAll('.model-default-card')[1];
+          const visionCard = () => document.querySelectorAll('.model-default-card')[2];
           const translationToggle = translationCard().querySelector('.translation-backend-toggle.icon-only');
           check(translationToggle?.parentElement.querySelector('h3')
             && [...translationToggle.querySelectorAll('button')].every(button =>
@@ -128,7 +207,7 @@ for (const width of [1100, 380]) {
           check(headingRect.right - toggleRect.right < 1, 'Translation backend selector aligns to the right');
           const translationBackend = label => [...translationToggle.querySelectorAll('button')]
             .find(button => button.getAttribute('aria-label') === label);
-          check(translationBackend('Local PLaMo').getAttribute('aria-pressed') === 'true',
+          check(translationBackend('Local model').getAttribute('aria-pressed') === 'true',
             'A saved local translation default renders as local after reopening');
           check(!translationCard().querySelector('.model-selection-inherited-card')
             ?.textContent.includes('PLaMo runs on this PC'), 'Local model copy omits the API and download hint');
@@ -144,9 +223,9 @@ for (const width of [1100, 380]) {
           catalogObserver.observe(translationEditor, { childList: true, subtree: true, characterData: true });
           holdCatalog = true;
           document.documentElement.dataset.reducedMotion = 'false';
-          translationBackend('API / LLM').click();
+          translationBackend('Cloud API').click();
           await settle();
-          check(translationBackend('API / LLM').querySelector('svg').getAnimations().length > 0
+          check(translationBackend('Cloud API').querySelector('svg').getAnimations().length > 0
             && translationCard().querySelector('.model-binding-editor').getAnimations().length > 0,
             'Backend selection and content switch use the shared motion');
           check(translationCard().querySelector('.model-binding-editor') === translationEditor,
@@ -164,7 +243,7 @@ for (const width of [1100, 380]) {
             check(Math.abs(heldTaskGroupTop - taskGroupTop) < 1,
               'A pending catalog request keeps the task list stable: ' + taskGroupTop + ' -> ' + heldTaskGroupTop);
           }
-          await wait(() => translationBackend('API / LLM').getAttribute('aria-pressed') === 'true'
+          await wait(() => translationBackend('Cloud API').getAttribute('aria-pressed') === 'true'
             && translationCard().querySelector('.translation-model-input-row input'));
           await wait(() => draft.model_defaults.translation.backend === 'api'
             && draft.translation.model_selection.backend === 'api'
@@ -191,10 +270,10 @@ for (const width of [1100, 380]) {
             }
           });
           refreshObserver.observe(translationEditor, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-          translationBackend('Local PLaMo').click();
+          translationBackend('Local model').click();
           await wait(() => draft.model_defaults.translation.backend === 'plamo_local'
             && draft.translation.model_selection.backend === 'plamo_local');
-          translationBackend('API / LLM').click();
+          translationBackend('Cloud API').click();
           await wait(() => draft.model_defaults.translation.backend === 'api'
             && draft.translation.model_selection.backend === 'api');
           await settle();
@@ -217,7 +296,7 @@ for (const width of [1100, 380]) {
           const mainList = () => document.querySelector('.model-assignment-list').textContent;
           check(!mainList().includes('Japanese') && !mainList().includes('OCR translation targets'),
             'Target-language overrides stay collapsed in task dialogs');
-          check(document.querySelectorAll('.model-assignment-item').length === 5
+          check(document.querySelectorAll('.model-assignment-item').length === 6
             && !mainList().includes('Question speech recognition'),
             'Visual questions use the global speech recognition selection');
           document.querySelector('[aria-label="Edit · Subtitle translation"]').click();
@@ -275,35 +354,138 @@ for (const width of [1100, 380]) {
           await fill(textInput(), 'text-one');
           check(draft.learning_ai.model === 'custom-learning' && draft.conversation_titles.model === 'text-one', 'Later default changes preserve task overrides');
           const textProfileTrigger = () => document.querySelectorAll('.model-default-card .dropdown-trigger')[0];
-          const selectTextProfile = async (name) => {
-            textProfileTrigger().click();
+          const visionProfileTrigger = () => visionCard().querySelector('.dropdown-trigger');
+          const useDefaultsButton = () => document.querySelector('.model-assignments-batch-action button');
+          const selectDropdownOption = async (trigger, name) => {
+            trigger().click();
             await wait(() => [...document.querySelectorAll('[role="option"]')].some(option => option.textContent.includes(name)));
             [...document.querySelectorAll('[role="option"]')].find(option => option.textContent.includes(name)).click();
           };
-          await selectTextProfile('Alternate API');
+          await selectDropdownOption(textProfileTrigger, 'Alternate API');
           await wait(() => draft.model_defaults.text.profile_id === 'alternate'
             && draft.model_defaults.text.model === 'alt-text');
           check(draft.conversation_titles.profile_id === 'alternate'
             && draft.conversation_titles.model === 'alt-text', 'Switching default text profile auto-selects a model without saving empty titles');
           check(emptyTitleSaves === 0, 'Switching default text profile never saves an empty model');
-          await selectTextProfile('Manual API');
-          await wait(() => textProfileTrigger().textContent.includes('Manual API'));
-          await settle();
-          check(textProfileTrigger().textContent.includes('Manual API'), 'Switching to a profile without listed models keeps the pending profile selected');
+          check(!useDefaultsButton().disabled, 'Use defaults stays enabled when all default cards are saved');
+
+          // Verified vision auto-selection vs unverified openai_compatible staying pending
+          await selectDropdownOption(visionProfileTrigger, 'Vision Verified API');
+          await wait(() => draft.model_defaults.vision.profile_id === 'vision-verified'
+            && draft.model_defaults.vision.model === 'vision-verified-model');
+          check(!visionCard().querySelector('.model-default-pending-alert'),
+            'Switching to a verified vision provider commits without an unsaved alert');
+
+          await selectDropdownOption(visionProfileTrigger, 'Vision Unverified API');
+          await wait(() => visionCard().querySelector('.model-default-pending-alert'));
+          check(draft.model_defaults.vision.profile_id === 'vision-verified'
+            && draft.model_defaults.vision.model === 'vision-verified-model',
+            'Unverified openai_compatible vision catalog does not auto-select or overwrite saved vision default');
+          check(useDefaultsButton().disabled, 'Use defaults is disabled while Vision Default is pending');
+          const batchWrapper = document.querySelector('.model-assignments-batch-action');
+          batchWrapper.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+          await wait(() => document.querySelector('.control-tooltip'));
+          check(document.querySelector('.control-tooltip').textContent === en.translation.settings.modelAssignments.useDefaultsPendingTooltip,
+            'Disabled Use defaults explains why it is disabled via custom tooltip');
+          batchWrapper.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }));
+
+          // Revert pending vision card
+          visionCard().querySelector('.model-default-pending-alert .inline-alert-action').click();
+          await wait(() => !visionCard().querySelector('.model-default-pending-alert'));
+          check(visionProfileTrigger().textContent.includes('Vision Verified API'),
+            'Reverting restores the saved vision profile');
+          check(!useDefaultsButton().disabled, 'Reverting re-enables Use defaults');
+
+          // Pending Manual API -> manual model commit
+          await selectDropdownOption(textProfileTrigger, 'Manual API');
+          await wait(() => textProfileTrigger().textContent.includes('Manual API')
+            && document.querySelectorAll('.model-default-card')[0].querySelector('.model-default-pending-alert'));
           check(emptyTitleSaves === 0 && draft.model_defaults.text.profile_id === 'alternate', 'Pending profile waits for a manual model before saving');
+          check(useDefaultsButton().disabled, 'Use defaults is disabled while Text Default is pending');
           await fill(textInput(), 'manual-model');
           await wait(() => draft.model_defaults.text.profile_id === 'manual'
             && draft.model_defaults.text.model === 'manual-model');
+          check(!document.querySelectorAll('.model-default-card')[0].querySelector('.model-default-pending-alert'),
+            'Entering a manual model clears the unsaved alert');
           check(draft.conversation_titles.profile_id === 'manual'
             && draft.conversation_titles.model === 'manual-model', 'Entering a manual model commits the pending default text profile');
           check(emptyTitleSaves === 0, 'Manual model entry never saves an empty model');
+
+          // External value update clears pending state
+          await selectDropdownOption(textProfileTrigger, 'Alternate API');
+          await wait(() => draft.model_defaults.text.profile_id === 'alternate');
+          await selectDropdownOption(textProfileTrigger, 'Manual API');
+          await wait(() => document.querySelectorAll('.model-default-card')[0].querySelector('.model-default-pending-alert'));
+          pushExternalTextDefault('shared', 'text-two');
+          await wait(() => !document.querySelectorAll('.model-default-card')[0].querySelector('.model-default-pending-alert'));
+          check(textProfileTrigger().textContent.includes('Shared API') && textInput().value === 'text-two',
+            'External default value update clears pending state and syncs the card');
+
+          // Removing a pending profile from profiles clears pending state
+          await selectDropdownOption(textProfileTrigger, 'Manual API');
+          await wait(() => document.querySelectorAll('.model-default-card')[0].querySelector('.model-default-pending-alert'));
+          setProfileList(current => current.filter(profile => profile.id !== 'manual'));
+          await wait(() => !document.querySelectorAll('.model-default-card')[0].querySelector('.model-default-pending-alert'));
+          check(textProfileTrigger().textContent.includes('Shared API'),
+            'Removing a pending profile clears pending state and restores saved profile');
+          setProfileList(initialProfiles);
+
+          // Pending Local switch with no GGUF models -> confirm subtab switch and category switch
+          const visionLocalButton = [...visionCard().querySelectorAll('.translation-backend-toggle button')]
+            .find(button => button.getAttribute('aria-label') === 'Local model');
+          visionLocalButton.click();
+          await wait(() => visionCard().querySelector('.model-default-pending-alert'));
+          check(useDefaultsButton().disabled, 'Switching Vision Default to empty local disables Use defaults');
+
+          // Subtab switch asks for confirmation; cancel preserves pending state
+          const localTabButton = () => [...document.querySelectorAll('.api-settings-tabs button')]
+            .find(button => button.textContent === en.translation.settings.recognition.localModels);
+          localTabButton().click();
+          await wait(() => document.querySelector('[role=dialog]'));
+          check(document.querySelector('[role=dialog]').textContent.includes(en.translation.settings.modelAssignments.discardPendingTitle),
+            'Switching API subtab while pending opens discard confirmation dialog');
+          [...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent === 'Cancel').click();
+          await wait(() => !document.querySelector('[role=dialog]'));
+          check(lastConfirmedTab === null && Boolean(visionCard().querySelector('.model-default-pending-alert')),
+            'Cancelling subtab discard keeps pending state intact');
+
+          // Category switch asks for confirmation; cancel preserves, confirm discards and switches
+          requestCategory('system');
+          await wait(() => document.querySelector('[role=dialog]'));
+          check(document.querySelector('[role=dialog]').textContent.includes(en.translation.settings.modelAssignments.discardPendingTitle),
+            'Switching settings category while pending opens discard confirmation dialog');
+          [...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent === 'Cancel').click();
+          await wait(() => !document.querySelector('[role=dialog]'));
+          check(currentCategory === 'api' && Boolean(visionCard().querySelector('.model-default-pending-alert')),
+            'Cancelling category discard keeps pending state intact');
+
+          // Confirming subtab switch invokes onTabChange('local')
+          localTabButton().click();
+          await wait(() => document.querySelector('[role=dialog]'));
+          [...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent === en.translation.common.discardChanges).click();
+          await wait(() => lastConfirmedTab === 'local' && !document.querySelector('[role=dialog]'));
+
+          // Confirming category switch unmounts ApiSettingsSection and returning starts clean
+          visionCard().querySelector('.model-default-pending-alert .inline-alert-action').click();
+          await wait(() => !visionCard().querySelector('.model-default-pending-alert'));
+          visionLocalButton.click();
+          await wait(() => visionCard().querySelector('.model-default-pending-alert'));
+          requestCategory('system');
+          await wait(() => document.querySelector('[role=dialog]'));
+          [...document.querySelectorAll('[role=dialog] button')].find(button => button.textContent === en.translation.common.discardChanges).click();
+          await wait(() => currentCategory === 'system' && document.querySelector('.other-category-panel'));
+          requestCategory('api');
+          await wait(() => currentCategory === 'api' && document.querySelectorAll('.model-default-card').length === 3);
+          check(!visionCard().querySelector('.model-default-pending-alert'),
+            'Returning after confirmed discard starts clean without stale pending state');
+
           editLearning().dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
           await wait(() => document.querySelector('.control-tooltip'));
           check(document.querySelector('.control-tooltip').textContent === 'Change model', 'Hover uses the shared custom tooltip');
           check(!document.querySelector('.api-settings-view select, .api-settings-view [title]'), 'Model controls use custom dropdowns and hints');
           check(document.documentElement.scrollWidth <= innerWidth + 1, 'The settings view fits the viewport');
           document.getElementById('result').textContent = 'PASS';
-        } catch (error) { document.getElementById('result').textContent = 'FAIL: ' + error.message; }
+        } catch (error) { document.getElementById('result').textContent = 'FAIL: ' + (error?.stack || error?.message || String(error)); }
         parent.postMessage(document.getElementById('result').textContent, '*');
       ` },
       bundle: true, write: false, outfile: "model-assignments.js", format: "esm", platform: "browser", jsx: "automatic",

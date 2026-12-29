@@ -2697,7 +2697,12 @@
         "localModel": "ローカルモデル",
         "selectLocalModel": "ローカル GGUF モデルを選択",
         "noLocalModels": "先に「ローカルモデル」から対応する GGUF モデルをインポートしてください。",
-        "noLocalVisionModels": "先に「ローカルモデル」から mmproj を関連付けた GGUF モデルをインポートしてください。"
+        "noLocalVisionModels": "先に「ローカルモデル」から mmproj を関連付けた GGUF モデルをインポートしてください。",
+        "pendingUnsaved": "未保存 — モデルを選択すると適用されます。",
+        "revertPending": "元に戻す",
+        "useDefaultsPendingTooltip": "先に未保存のデフォルトモデルを選択するか、変更を元に戻してください。",
+        "discardPendingTitle": "未保存のデフォルトモデル変更を破棄しますか？",
+        "discardPendingMessage": "未保存のデフォルトモデル変更があります。この画面を離れると、未保存の変更は破棄されます。"
       },
       "localLlama": {
         "title": "カスタムローカルモデル (GGUF)",

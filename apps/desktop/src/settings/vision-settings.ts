@@ -1,4 +1,4 @@
-import type { ApiProfile, ApiModelCatalog } from "../providers/types";
+import type { ApiModelCatalog, ApiModelDetails, ApiProfile } from "../providers/types";
 import type { Settings, VisionSettings } from "./types";
 import { DEFAULT_OCR_WRIST_SETTINGS } from "./vr-overlay-settings.ts";
 
@@ -42,6 +42,20 @@ export function visionModels(provider: string | undefined, catalog: ApiModelCata
     const details = catalog.model_details?.[model];
     return (!details?.input_modalities?.length || details.input_modalities.includes("image"))
       && (!details?.output_modalities?.length || details.output_modalities.includes("text"));
+  });
+}
+
+export function selectVisionModel(
+  models: readonly string[],
+  modelDetails: Record<string, ApiModelDetails> = {},
+): string | undefined {
+  return models.find((model) => {
+    if (!model.trim()) return false;
+    const details = modelDetails[model];
+    return Boolean(
+      details?.input_modalities?.includes("image")
+      && details?.output_modalities?.includes("text"),
+    );
   });
 }
 

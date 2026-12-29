@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Cloud, Cpu, Pencil, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -34,7 +34,7 @@ import {
 } from "../model-selection";
 import { ReasoningControlField } from "../ReasoningControlField";
 import type { ModelBinding, ModelSelection, TranslationTargetSettings } from "../types";
-import { visionModels } from "../vision-settings";
+import { selectVisionModel, visionModels } from "../vision-settings";
 import { CapabilityNotice, usePlatformCapabilities } from "../../core-client/capabilities";
 
 const PLAMO_LOCAL_OPTION_VALUE = "__plamo_local__";
@@ -205,16 +205,64 @@ function ModelBackendToggle({
   </SegmentedToggleGroup>;
 }
 
-export function DefaultModelEditor({ title, icon, value, profiles, capability, onChange }: {
+export function DefaultModelEditor({ title, icon, value, profiles, capability, onChange, onPendingChange }: {
   title: string;
   icon?: ReactNode;
   value: ModelBinding;
   profiles: ApiProfileView[];
   capability: ApiCapability;
   onChange: (value: ModelBinding) => void;
+  onPendingChange?: (pending: boolean) => void;
 }) {
+  const { t } = useTranslation();
   const localCatalog = useLocalLlamaModels();
   const [pending, setPending] = useState<{ binding: ModelBinding; autoSelect: boolean } | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const prevValueRef = useRef({
+    backend: value.backend ?? "api",
+    profile_id: value.profile_id ?? null,
+    model: value.model,
+  });
+  const onPendingChangeRef = useRef(onPendingChange);
+  onPendingChangeRef.current = onPendingChange;
+
+  useEffect(() => {
+    const nextBackend = value.backend ?? "api";
+    const nextProfileId = value.profile_id ?? null;
+    const prev = prevValueRef.current;
+    if (
+      prev.backend !== nextBackend
+      || prev.profile_id !== nextProfileId
+      || prev.model !== value.model
+    ) {
+      prevValueRef.current = {
+        backend: nextBackend,
+        profile_id: nextProfileId,
+        model: value.model,
+      };
+      setPending(null);
+    }
+  }, [value.backend, value.profile_id, value.model]);
+
+  useEffect(() => {
+    if (!pending) return;
+    if (isLocalBinding(capability, pending.binding) || !pending.binding.profile_id) return;
+    const stillValid = profiles.some(
+      (profile) => profile.id === pending.binding.profile_id && profileSupportsCapability(profile, capability),
+    );
+    if (!stillValid) {
+      setPending(null);
+    }
+  }, [capability, pending, profiles]);
+
+  const isPending = pending !== null;
+  useLayoutEffect(() => {
+    onPendingChangeRef.current?.(isPending);
+  }, [isPending]);
+  useLayoutEffect(() => () => {
+    onPendingChangeRef.current?.(false);
+  }, []);
+
   const displayed = pending?.binding ?? value;
   const apply = (next: ModelChoice, fromModeSwitch = false) => {
     const binding = {
@@ -226,7 +274,11 @@ export function DefaultModelEditor({ title, icon, value, profiles, capability, o
       defaultBindingNeedsModel(capability, binding, profiles)
       || (fromModeSwitch && !isLocalBinding(capability, binding) && !binding.profile_id)
     ) {
-      const autoSelect = (capability === "text_translation" || capability === "text_generation")
+      const autoSelect = (
+        capability === "text_translation"
+        || capability === "text_generation"
+        || capability === "image_understanding"
+      )
         && !isLocalBinding(capability, binding)
         && (binding.profile_id !== displayed.profile_id
           || binding.backend !== (displayed.backend ?? "api"));
@@ -236,6 +288,7 @@ export function DefaultModelEditor({ title, icon, value, profiles, capability, o
     setPending(null);
     onChange(binding);
   };
+  const showPendingAlert = Boolean(pending && !(pending.autoSelect && catalogLoading));
   return <section className="system-settings-group model-default-card">
     <div className="section-heading model-default-heading">
       <div>{icon}<h3>{title}</h3>
@@ -256,9 +309,22 @@ export function DefaultModelEditor({ title, icon, value, profiles, capability, o
       localLoading={localCatalog.loading}
       capability={capability}
       autoSelectModel={Boolean(pending?.autoSelect)}
+      onCatalogLoadingChange={setCatalogLoading}
       hideBackend
       onChange={(next) => apply(next, false)}
     />
+    {showPendingAlert && (
+      <InlineAlert
+        tone="warning"
+        compact
+        role="status"
+        className="model-default-pending-alert"
+        actionLabel={t("settings.modelAssignments.revertPending")}
+        onAction={() => setPending(null)}
+      >
+        {t("settings.modelAssignments.pendingUnsaved")}
+      </InlineAlert>
+    )}
   </section>;
 }
 
@@ -272,6 +338,7 @@ export function ModelBindingEditor({
   hideBinding = false,
   hideBackend = false,
   autoSelectModel = false,
+  onCatalogLoadingChange,
   floatingLayer = "page",
   onChange,
 }: {
@@ -284,6 +351,7 @@ export function ModelBindingEditor({
   hideBinding?: boolean;
   hideBackend?: boolean;
   autoSelectModel?: boolean;
+  onCatalogLoadingChange?: (loading: boolean) => void;
   floatingLayer?: "page" | "dialog";
   onChange: (value: ModelChoice) => void;
 }) {
@@ -323,13 +391,27 @@ export function ModelBindingEditor({
     localLlamaSelected && !localLoading && value.model && !selectedLocalModel,
   );
 
+  const onCatalogLoadingChangeRef = useRef(onCatalogLoadingChange);
+  onCatalogLoadingChangeRef.current = onCatalogLoadingChange;
+
+  useEffect(() => {
+    onCatalogLoadingChangeRef.current?.(catalog.loading);
+  }, [catalog.loading]);
+
+  useEffect(() => () => {
+    onCatalogLoadingChangeRef.current?.(false);
+  }, []);
+
   useEffect(() => {
     if (!autoSelectModel || local || !selected?.capabilities.supports_model_listing
       || value.model.trim() || catalog.loading || catalog.error || !models.length) return;
-    const model = selectTranslationModel(selected.provider, models, "", catalog.modelDetails);
+    const model = capability === "image_understanding"
+      ? selectVisionModel(models, catalog.modelDetails)
+      : selectTranslationModel(selected.provider, models, "", catalog.modelDetails);
     if (model) onChange({ ...value, model });
   }, [
     autoSelectModel,
+    capability,
     catalog.error,
     catalog.loading,
     catalog.modelDetails,

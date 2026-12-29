@@ -87,7 +87,8 @@
 }
 .model-binding-editor > small { color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .model-assignments-heading { flex-wrap: wrap; }
-.model-assignments-heading > .secondary-button { min-height: var(--settings-control-compact-height); padding-inline: 12px; font-size: var(--settings-text-caption); }
+.model-assignments-batch-action { display: inline-flex; }
+.model-assignments-heading .secondary-button { min-height: var(--settings-control-compact-height); padding-inline: 12px; font-size: var(--settings-text-caption); }
 .model-assignment-list { display: grid; min-width: 0; }
 .model-assignment-item {
   display: grid;

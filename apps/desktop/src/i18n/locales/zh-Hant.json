@@ -2697,7 +2697,12 @@
         "localModel": "本機模型",
         "selectLocalModel": "選擇本機 GGUF 模型",
         "noLocalModels": "請先在「本機模型」中匯入支援此能力的 GGUF 模型。",
-        "noLocalVisionModels": "請先在「本機模型」中匯入已指定視覺投影（mmproj）的 GGUF 模型。"
+        "noLocalVisionModels": "請先在「本機模型」中匯入已指定視覺投影（mmproj）的 GGUF 模型。",
+        "pendingUnsaved": "尚未儲存——請選擇模型以套用變更。",
+        "revertPending": "復原",
+        "useDefaultsPendingTooltip": "請先為未儲存的預設模型選擇模型或復原變更。",
+        "discardPendingTitle": "放棄未儲存的預設模型變更？",
+        "discardPendingMessage": "一個或多個預設模型卡片有未完成的變更且尚未儲存。離開目前頁面將放棄這些變更。"
       },
       "localLlama": {
         "title": "自訂本機模型 (GGUF)",
