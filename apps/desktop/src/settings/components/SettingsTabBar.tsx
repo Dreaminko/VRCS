@@ -86,6 +86,59 @@ export function SettingsTabBar({
     const category = categories.find(category => category.id === id);
     return category && visibleCategories.includes(id) ? [category] : [];
   });
+  const visibleLabelsKey = visibleTabs.map(tab => `${tab.id}:${tab.label}`).join("\0");
+
+  useLayoutEffect(() => {
+    const bar = reorder.tabbarRef.current;
+    if (!bar) return;
+
+    const syncActiveWidths = () => {
+      const tabs = [...bar.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+      const measured = tabs.map(tab => {
+        const label = tab.querySelector<HTMLElement>(".settings-tab-label");
+        const naturalWidth = label ? Math.ceil(label.scrollWidth) : 0;
+        if (label) {
+          label.dataset.overflow = naturalWidth > 128 ? "true" : "false";
+        }
+        const clampedWidth = Math.min(128, naturalWidth);
+        const rawWidth = Math.max(126, 13 + 20 + 8 + clampedWidth + 15);
+        return { tab, rawWidth };
+      });
+
+      const baselineWidth = Math.min(
+        136,
+        measured.reduce((max, item) => Math.max(max, item.rawWidth), 126),
+      );
+
+      for (const { tab, rawWidth } of measured) {
+        const target = Math.max(baselineWidth, rawWidth);
+        const activeWidth = target % 2 === 0 ? target : target + 1;
+        tab.style.setProperty("--settings-tab-active-width", `${activeWidth}px`);
+      }
+    };
+
+    syncActiveWidths();
+
+    const observer = typeof ResizeObserver === "function"
+      ? new ResizeObserver(syncActiveWidths)
+      : null;
+    if (observer) {
+      for (const label of bar.querySelectorAll<HTMLElement>(".settings-tab-label")) {
+        observer.observe(label);
+      }
+    }
+    window.addEventListener(INTERFACE_LAYOUT_CHANGE_EVENT, syncActiveWidths);
+    let cancelled = false;
+    void document.fonts?.ready.then(() => {
+      if (!cancelled) syncActiveWidths();
+    });
+
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+      window.removeEventListener(INTERFACE_LAYOUT_CHANGE_EVENT, syncActiveWidths);
+    };
+  }, [reorder.tabbarRef, visibleLabelsKey]);
 
   return (
     <div className="settings-tabbar-container">

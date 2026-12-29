@@ -35,6 +35,7 @@
   min-width: var(--settings-control-compact-height);
   height: var(--settings-control-compact-height);
   min-height: var(--settings-control-compact-height);
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
   gap: 0;
@@ -51,19 +52,20 @@
   line-height: var(--settings-leading-tight);
   letter-spacing: 0;
   white-space: nowrap;
-  transition: background-color 140ms ease-out, box-shadow 140ms ease-out, color 140ms ease-out, gap 150ms ease-out, padding 150ms ease-out, transform 140ms ease-out, width 150ms ease-out;
+  transition: background-color 140ms ease-out, box-shadow 140ms ease-out, color 140ms ease-out, transform 140ms ease-out;
 }
 .settings-tabbar button:hover { color: var(--text); background: var(--surface-hover); }
 .settings-tabbar button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .settings-tabbar button:active { transform: scale(0.985); }
 .settings-tabbar button.active {
-  width: auto;
-  min-width: 126px;
+  width: var(--settings-tab-active-width, auto);
+  min-width: var(--settings-tab-active-width, 126px);
   gap: 8px;
   padding-inline: 13px 15px;
   color: var(--primary-ink);
   background: var(--surface-selected);
   box-shadow: var(--shadow-subtle);
+  transition: background-color 140ms ease-out, box-shadow 140ms ease-out, color 140ms ease-out, gap 150ms ease-out, transform 140ms ease-out;
 }
 .settings-tab-icon {
   display: grid;
@@ -78,15 +80,18 @@
   display: inline-block;
   max-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  pointer-events: none;
   opacity: 0;
   transform: translateX(-4px);
-  transition: max-width 150ms ease-out, opacity 120ms ease-out, transform 150ms ease-out;
 }
 .settings-tabbar button.active .settings-tab-label {
   max-width: 128px;
   opacity: 1;
   transform: translateX(0);
+  transition: max-width 150ms ease-out, opacity 120ms ease-out, transform 150ms ease-out;
+}
+.settings-tabbar button.active .settings-tab-label[data-overflow="true"] {
+  text-overflow: ellipsis;
 }
 .settings-tabbar-reordering { border-color: var(--primary-ink); }
 .settings-tabbar-reordering button {

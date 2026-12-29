@@ -83,7 +83,23 @@ for (const [width, pointerType] of [[1200, "mouse"], [380, "touch"]]) {
           check(ids().join() === defaults.join(), 'Default category order is preserved');
           const inactiveRect = tab('audio').getBoundingClientRect();
           check(Math.abs(inactiveRect.width - inactiveRect.height) < 0.5, 'Inactive tab buttons render as a 1:1 circle');
+          const beforeSwitchAboutX = tab('about').getBoundingClientRect().left;
           click(tab('audio'));
+          if ('${width}' === '1200') {
+            const systemIconRect = tab('system').querySelector('.settings-tab-icon').getBoundingClientRect();
+            const systemTabRect = tab('system').getBoundingClientRect();
+            check(Math.abs((systemIconRect.left + systemIconRect.width / 2) - (systemTabRect.left + systemTabRect.width / 2)) < 0.5,
+              'Deactivated tab icon stays centered without exit jitter');
+            for (const fraction of [0.1, 0.35, 0.65, 1]) {
+              for (const anim of document.querySelector('.settings-tabbar').getAnimations({ subtree: true })) {
+                anim.pause();
+                anim.currentTime = Number(anim.effect.getTiming().duration) * fraction;
+              }
+              check(Math.abs(tab('about').getBoundingClientRect().left - beforeSwitchAboutX) < 0.5,
+                'Centered push-apart expansion does not jitter surrounding icons at progress ' + fraction);
+            }
+            for (const anim of document.querySelector('.settings-tabbar').getAnimations({ subtree: true })) anim.finish();
+          }
           check(active() === 'settings-tab-audio' && !editing(), 'A normal click still changes the category');
           key(tab('audio'), 'End');
           check(active() === 'settings-tab-about' && document.activeElement === tab('about'), 'Normal keyboard navigation still works');
