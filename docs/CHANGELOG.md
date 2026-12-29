@@ -8,6 +8,29 @@
 
 # Changelog
 
+## [0.7.4] - 2026-12-29
+
+#### Bug Fixes & Reliability
+
+- **LAN secondary display auto-scroll**: Stabilized live subtitle auto-scrolling and return-to-bottom behavior across standard and landscape compact modes.
+- **Player audio capture**: Improved Windows pagefile scanning compatibility on fragmented NTFS drives.
+
+---
+
+#### 问题修复与稳定性
+
+- **局域网副屏自动滚动**：优化标准模式与横屏紧凑模式下的实时字幕自动滚动与回到底部体验。
+- **玩家音频捕获**：提升 Windows 下碎片化 NTFS 磁盘的页面文件扫描兼容性。
+
+---
+
+#### 不具合修正と安定性
+
+- **LAN サブディスプレイの自動スクロール**: 通常モードおよび横向きコンパクトモードにおけるリアルタイム字幕の自動スクロールと最下部追従の安定性を向上しました。
+- **プレイヤー音声キャプチャ**: Windows の断片化した NTFS ドライブにおけるページファイルスキャンの互換性を改善しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.7.3...0.7.4](https://github.com/Dreaminko/VRCS/compare/0.7.3...0.7.4)
+
 ## [0.7.3] - 2026-12-29
 
 #### Features & Improvements
