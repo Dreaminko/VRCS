@@ -43,6 +43,7 @@ export function useSettingsRuntime({
   const [devices, setDevices] = useState<AudioDevice[]>([]);
   const [devicesReady, setDevicesReady] = useState(false);
   const [devicesError, setDevicesError] = useState(false);
+  const wasActiveRef = useRef(active);
 
   const loadSettings = useCallback(async () => {
     if (!coreConfigured) return;
@@ -106,7 +107,15 @@ export function useSettingsRuntime({
   }, [clearErrorFrom, coreConfigured, reportError, settings]);
 
   useEffect(() => {
-    if (active) void loadDevices();
+    const wasActive = wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (active) {
+      void loadDevices();
+    } else if (wasActive) {
+      setDevices([]);
+      setDevicesReady(false);
+      setDevicesError(false);
+    }
   }, [active, loadDevices]);
 
   const persistSettings = useCallback(async (next: Settings): Promise<Settings> => {

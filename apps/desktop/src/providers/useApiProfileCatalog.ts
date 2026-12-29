@@ -11,16 +11,26 @@ interface ApiProfileCatalog {
   error: unknown;
 }
 
-const catalogStore = createExternalStore<ApiProfileCatalog>({
+const INITIAL_API_PROFILE_CATALOG: ApiProfileCatalog = {
   profiles: [],
   providerDefinitions: [],
   loading: true,
   error: null,
-});
+};
+
+const catalogStore = createExternalStore<ApiProfileCatalog>(INITIAL_API_PROFILE_CATALOG);
 let loaded = false;
 let requestVersion = 0;
 let pending: Promise<void> | undefined;
 let definitions: Promise<ProviderDefinition[]> | undefined;
+
+export function resetApiProfileCatalog(): void {
+  loaded = false;
+  requestVersion += 1;
+  pending = undefined;
+  definitions = undefined;
+  catalogStore.publish(INITIAL_API_PROFILE_CATALOG);
+}
 
 function publish(patch: Partial<ApiProfileCatalog>) {
   catalogStore.update((current) => ({ ...current, ...patch }));

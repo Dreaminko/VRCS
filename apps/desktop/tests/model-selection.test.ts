@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { build } from "esbuild";
 import {
   applyModelDefaults,
   defaultBindingNeedsModel,
@@ -312,4 +314,176 @@ test("selectVisionModel does not auto-select unverified openai_compatible catalo
     selectVisionModel(visionModels("openai_compatible", verifiedOpenAiCompatible), verifiedOpenAiCompatible.model_details),
     "vl-verified",
   );
+});
+
+test("useProfileModels deduplicates shared active profile fetches, ignores usages churn, and evicts catalog on unmount", async (t) => {
+  const key = `profileModelsCacheTest${Math.random().toString(36).slice(2)}`;
+  let fetchCalls = 0;
+
+  function makeRunner() {
+    const slots: unknown[] = [];
+    const cleanups = new Map<number, (() => void) | void>();
+    let cursor = 0;
+    let pendingEffects: Array<{ slot: number; fn: () => (() => void) | void }> = [];
+    const hooks = {
+      useState(initial: unknown) {
+        const slot = cursor++;
+        if (!(slot in slots)) slots[slot] = typeof initial === "function" ? initial() : initial;
+        return [
+          slots[slot],
+          (next: unknown) => {
+            slots[slot] = typeof next === "function" ? next(slots[slot]) : next;
+          },
+        ];
+      },
+      useRef(initial: unknown) {
+        const slot = cursor++;
+        if (!(slot in slots)) slots[slot] = { current: initial };
+        return slots[slot];
+      },
+      useCallback<T>(fn: T) {
+        return fn;
+      },
+      useEffect(fn: () => (() => void) | void, deps?: unknown[]) {
+        const slot = cursor++;
+        const prev = slots[slot] as { deps?: unknown[] } | undefined;
+        const changed = !prev || !deps || !prev.deps || deps.some((d, i) => !Object.is(d, prev.deps![i]));
+        slots[slot] = { deps };
+        if (changed) pendingEffects.push({ slot, fn });
+      },
+    };
+    return {
+      hooks,
+      render<T>(fn: () => T): T {
+        cursor = 0;
+        const out = fn();
+        const effects = pendingEffects;
+        pendingEffects = [];
+        for (const { slot, fn: effect } of effects) {
+          cleanups.get(slot)?.();
+          cleanups.set(slot, effect());
+        }
+        return out;
+      },
+      unmount() {
+        for (const cleanup of cleanups.values()) cleanup?.();
+        cleanups.clear();
+      },
+    };
+  }
+
+  let activeRunner = makeRunner();
+  Object.assign(globalThis, {
+    [key]: {
+      getHooks: () => activeRunner.hooks,
+      apiProfileModels: async () => {
+        fetchCalls += 1;
+        return {
+          models: ["openai/gpt-4o-mini", "anthropic/claude-3.7-sonnet"],
+          model_details: {
+            "openai/gpt-4o-mini": { input_modalities: ["text"], output_modalities: ["text"] },
+          },
+        };
+      },
+    },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, key);
+  });
+
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("../src/settings/hooks/useProfileModels.ts", import.meta.url))],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    plugins: [{
+      name: "profile-models-test-stubs",
+      setup(builder) {
+        builder.onResolve(
+          { filter: /^(react|react-i18next)$|\/providers\/api$|\/app-utils$/ },
+          (args) => ({ path: args.path, namespace: "mock" }),
+        );
+        builder.onLoad({ filter: /.*/, namespace: "mock" }, (args) => {
+          if (args.path === "react") {
+            return {
+              contents: `
+                export const useState = (...a) => globalThis.${key}.getHooks().useState(...a);
+                export const useRef = (...a) => globalThis.${key}.getHooks().useRef(...a);
+                export const useCallback = (...a) => globalThis.${key}.getHooks().useCallback(...a);
+                export const useEffect = (...a) => globalThis.${key}.getHooks().useEffect(...a);
+              `,
+            };
+          }
+          if (args.path === "react-i18next") {
+            return { contents: "export const useTranslation = () => ({ t: (k) => k });" };
+          }
+          if (args.path.endsWith("/app-utils")) {
+            return { contents: "export const localizedError = (e) => String(e);" };
+          }
+          return {
+            contents: `export const providersApi = { apiProfileModels: (...a) => globalThis.${key}.apiProfileModels(...a) };`,
+          };
+        });
+      },
+    }],
+  });
+
+  const mod = await import(
+    `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
+  ) as typeof import("../src/settings/hooks/useProfileModels.ts");
+
+  const baseProfile = {
+    id: "openrouter-1",
+    name: "OpenRouter",
+    provider: "openrouter",
+    provider_display_name: "OpenRouter",
+    enabled_capabilities: ["text_generation", "text_translation"],
+    active: false,
+    translation_active: true,
+    credential: { configured: true },
+    capabilities: {
+      supports_streaming: true,
+      supports_model_listing: true,
+      requires_api_key: true,
+      is_local: false,
+      supports_context: true,
+      supports_translation: true,
+      supports_asr: false,
+      supports_text_generation: true,
+      supports_image_understanding: true,
+      supports_custom_translation_language: true,
+      supported_languages: [],
+    },
+    support_levels: { asr: null, translation: "native" },
+    usages: [],
+  } as never;
+
+  const runnerA = makeRunner();
+  const runnerB = makeRunner();
+  const renderA = (p = baseProfile, en = true) => {
+    activeRunner = runnerA;
+    return runnerA.render(() => mod.useProfileModels(p, en));
+  };
+  const renderB = (p = baseProfile, en = true) => {
+    activeRunner = runnerB;
+    return runnerB.render(() => mod.useProfileModels(p, en));
+  };
+
+  renderA();
+  renderB({ ...(baseProfile as object), usages: [{ kind: "translation", capability: "text_translation" }] } as never);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  const stateA = renderA();
+  const stateB = renderB({ ...(baseProfile as object), usages: [{ kind: "translation", capability: "text_translation" }] } as never);
+  assert.equal(fetchCalls, 1, "two fields sharing one profile must issue only one model catalog request");
+  assert.equal(stateA.models, stateB.models, "subscribers share the exact same models array reference");
+  assert.equal(mod.getActiveSharedProfileCatalogCount(), 1);
+
+  // Unmounting all subscribers immediately releases the shared catalog from memory
+  runnerA.unmount();
+  assert.equal(mod.getActiveSharedProfileCatalogCount(), 1);
+  runnerB.unmount();
+  assert.equal(mod.getActiveSharedProfileCatalogCount(), 0);
 });

@@ -206,11 +206,39 @@ interface LocalLlamaStoreState {
   loading: boolean;
 }
 
-const localLlamaStore = createExternalStore<LocalLlamaStoreState>({ models: [], loading: true });
+const EMPTY_LOCAL_LLAMA_MODELS: CustomLocalModelView[] = [];
+const INITIAL_LOCAL_LLAMA_STATE: LocalLlamaStoreState = {
+  models: EMPTY_LOCAL_LLAMA_MODELS,
+  loading: true,
+};
+const DISABLED_LOCAL_LLAMA_STATE: LocalLlamaStoreState = {
+  models: EMPTY_LOCAL_LLAMA_MODELS,
+  loading: false,
+};
+const disabledLocalLlamaSnapshot = () => DISABLED_LOCAL_LLAMA_STATE;
+
 let storeLoaded = false;
 let storeFailed = false;
 let storeRequestVersion = 0;
 let storePending: Promise<CustomLocalModelView[]> | undefined;
+let activeLocalLlamaSubscribers = 0;
+
+export function resetLocalLlamaModelsStore(): void {
+  storeLoaded = false;
+  storeFailed = false;
+  storeRequestVersion += 1;
+  storePending = undefined;
+  localLlamaStore.publish(INITIAL_LOCAL_LLAMA_STATE);
+}
+
+const localLlamaStore = createExternalStore<LocalLlamaStoreState>(INITIAL_LOCAL_LLAMA_STATE, {
+  onSubscribersChange: (count) => {
+    activeLocalLlamaSubscribers = count;
+    if (count === 0 && !storePending) {
+      resetLocalLlamaModelsStore();
+    }
+  },
+});
 
 function publishStore(patch: Partial<LocalLlamaStoreState>) {
   localLlamaStore.update((current) => ({ ...current, ...patch }));
@@ -237,13 +265,21 @@ export function refreshLocalLlamaModels(force = false): Promise<CustomLocalModel
       throw error;
     },
   ).finally(() => {
-    if (version === storeRequestVersion) storePending = undefined;
+    if (version === storeRequestVersion) {
+      storePending = undefined;
+      if (activeLocalLlamaSubscribers === 0) {
+        resetLocalLlamaModelsStore();
+      }
+    }
   });
   return storePending;
 }
 
 export function useLocalLlamaModels(enabled = true) {
-  const snapshot = useStoreValue(localLlamaStore);
+  const snapshot = useStoreValue(localLlamaStore, {
+    enabled,
+    disabledValue: disabledLocalLlamaSnapshot,
+  });
   useEffect(() => {
     if (enabled) void refreshLocalLlamaModels().catch(() => undefined);
   }, [enabled]);

@@ -4,10 +4,12 @@ import { resetSubtitleStore } from "../subtitles/subtitle-store";
 import { resetConversationStore } from "../conversations/conversation-store";
 import { resetChatboxStore } from "../chatbox/chatbox-store";
 import { resetLearningStore } from "../learning/learning-store";
+import { resetApiProfileCatalog } from "../providers/useApiProfileCatalog";
 import { syncRubyConfig } from "../ruby/ruby-store";
 import { useCaptureRuntime } from "../capture/useCaptureRuntime";
 import { useDictionaryRuntime } from "../dictionary/useDictionaryRuntime";
 import { useSettingsRuntime } from "../settings/hooks/useSettingsRuntime";
+import { resetLocalLlamaModelsStore } from "../settings/local-llama-api";
 import {
   subscribeCoreLanguageSessionUpdated,
   subscribeCoreSettingsUpdated,
@@ -26,6 +28,8 @@ registerCoreResetCallback(resetSubtitleStore);
 registerCoreResetCallback(resetConversationStore);
 registerCoreResetCallback(resetChatboxStore);
 registerCoreResetCallback(resetLearningStore);
+registerCoreResetCallback(resetApiProfileCatalog);
+registerCoreResetCallback(resetLocalLlamaModelsStore);
 
 export function useCoreSession(resourcesActive: boolean) {
   const errors = useRuntimeErrors();
