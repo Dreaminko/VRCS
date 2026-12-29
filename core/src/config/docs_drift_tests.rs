@@ -46,6 +46,18 @@ fn read_core_readme() -> String {
         .unwrap_or_else(|error| panic!("Failed to read core README at {}: {error}", path.display()))
 }
 
+fn root_readme_path(filename: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join(filename)
+}
+
+fn read_root_readme(filename: &str) -> String {
+    let path = root_readme_path(filename);
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("Failed to read root README at {}: {error}", path.display()))
+}
+
 fn contributing_doc_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -782,4 +794,119 @@ fn configuration_doc_covers_ruby_config_keys() {
             "docs/CONFIGURATION.md `#### `ruby`` section is missing token `{token}`"
         );
     }
+}
+
+#[test]
+fn core_readme_covers_ruby_subsystem_and_routes() {
+    let readme = read_core_readme();
+    let required_tokens = [
+        "src/ruby/",
+        "/api/ruby/annotate",
+        "/api/ruby/assets",
+        "/api/ruby/assets/{id}/download",
+        "/api/ruby/assets/{id}/cancel",
+        "DELETE /api/ruby/assets/{id}",
+    ];
+    let missing: Vec<&str> = required_tokens
+        .into_iter()
+        .filter(|token| !readme.contains(token))
+        .collect();
+
+    assert!(
+        missing.is_empty(),
+        "core/README.md is missing Ruby subsystem/route documentation tokens: {}",
+        missing.join(", ")
+    );
+}
+
+#[test]
+fn docs_cover_shared_model_directory_managed_roots() {
+    let managed_roots = ["Qwen", "PLaMo", "PP-OCRv6", "Ruby"];
+
+    let core_readme = read_core_readme();
+    let core_storage_paragraph = core_readme
+        .split("\n\n")
+        .find(|paragraph| paragraph.contains("`storage.model_directory`"))
+        .expect("core/README.md must contain a paragraph documenting `storage.model_directory`");
+
+    let missing_core_roots: Vec<&str> = managed_roots
+        .into_iter()
+        .filter(|root| !core_storage_paragraph.contains(root))
+        .collect();
+    assert!(
+        missing_core_roots.is_empty(),
+        "core/README.md `storage.model_directory` paragraph is missing managed model roots: {}",
+        missing_core_roots.join(", ")
+    );
+    assert!(
+        !core_storage_paragraph.contains("只迁移托管 Qwen"),
+        "core/README.md `storage.model_directory` paragraph must not claim ASR-only Qwen migration"
+    );
+
+    let config_doc = read_configuration_doc();
+    let storage_section = configuration_doc_section(&config_doc, "#### `storage`");
+    let model_dir_line = storage_section
+        .lines()
+        .find(|line| line.contains("`model_directory`"))
+        .expect("docs/CONFIGURATION.md `#### `storage`` section must document `model_directory`");
+
+    let missing_config_roots: Vec<&str> = managed_roots
+        .into_iter()
+        .filter(|root| !model_dir_line.contains(root))
+        .collect();
+    assert!(
+        missing_config_roots.is_empty(),
+        "docs/CONFIGURATION.md `storage.model_directory` is missing managed model roots: {}",
+        missing_config_roots.join(", ")
+    );
+    assert!(
+        !model_dir_line
+            .to_ascii_lowercase()
+            .contains("managed local asr model storage"),
+        "docs/CONFIGURATION.md `storage.model_directory` must not describe storage as ASR-only"
+    );
+
+    let env_var_line = config_doc
+        .lines()
+        .find(|line| line.contains("| `VRCS_ASR_MODEL_DIR` |"))
+        .expect(
+            "docs/CONFIGURATION.md must document `VRCS_ASR_MODEL_DIR` in the startup env table",
+        );
+    let missing_env_roots: Vec<&str> = managed_roots
+        .into_iter()
+        .filter(|root| !env_var_line.contains(root))
+        .collect();
+    assert!(
+        missing_env_roots.is_empty(),
+        "docs/CONFIGURATION.md `VRCS_ASR_MODEL_DIR` row is missing managed model roots: {}",
+        missing_env_roots.join(", ")
+    );
+}
+
+#[test]
+fn root_readmes_cover_ruby_annotations() {
+    let readmes = [
+        "README.md",
+        "README.zh-CN.md",
+        "README.zh-Hant.md",
+        "README.ja-JP.md",
+    ];
+    let ruby_tokens = ["ruby", "furigana", "假名", "ルビ", "ふりがな"];
+
+    let missing: Vec<&str> = readmes
+        .into_iter()
+        .filter(|filename| {
+            let content = read_root_readme(filename);
+            let lower = content.to_ascii_lowercase();
+            !ruby_tokens
+                .iter()
+                .any(|token| lower.contains(token) || content.contains(token))
+        })
+        .collect();
+
+    assert!(
+        missing.is_empty(),
+        "Root README(s) are missing Japanese Ruby / furigana annotation coverage: {}",
+        missing.join(", ")
+    );
 }
