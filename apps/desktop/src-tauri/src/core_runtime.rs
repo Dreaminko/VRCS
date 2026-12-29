@@ -251,23 +251,20 @@ pub(crate) fn launch_core(app: &tauri::AppHandle) -> Result<(), String> {
             }
             Ok(core) => {
                 let presentation_events = core.subscribe_presentation_events();
-                let vr_overlay_config = core.subscribe_vr_overlay_config();
+                let effective_config = core.subscribe_effective_config();
                 let ocr_service = Some(core.vr_ocr_service());
                 app.state::<desktop_ocr::Manager>()
-                    .start(ocr_service.clone(), vr_overlay_config.clone());
-                app.state::<desktop_vision::Manager>().start(
-                    core.vision_service(),
-                    core.subscribe_vision_config(),
-                    vr_overlay_config.clone(),
-                );
+                    .start(ocr_service.clone(), effective_config.clone());
+                app.state::<desktop_vision::Manager>()
+                    .start(core.vision_service(), effective_config.clone());
                 if let Err(error) = app.state::<vr_overlay::Manager>().start(
                     presentation_events,
-                    vr_overlay_config,
+                    effective_config,
+                    core.subscribe_vr_overlay_override(),
                     core.subscribe_features(),
                     ocr_service,
                     core.vision_service(),
                     core.ruby_service(),
-                    core.subscribe_ruby_config(),
                 ) {
                     tracing::warn!(%error, "VR Overlay startup failed");
                     diagnostics::record_error(

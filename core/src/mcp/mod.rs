@@ -402,7 +402,6 @@ async fn run_notifier(
     let mut room_rx = app.content.room_context.subscribe();
     let mut events_rx = app.integrations.domain_events.subscribe();
     let mut config_rx = app.config.subscribe_committed();
-    let mut features_rx = app.config.features_tx.subscribe();
     let mut capture_rx = app.capture.subscribe_capture_requested();
 
     let mut subtitle_pending = false;
@@ -428,19 +427,6 @@ async fn run_notifier(
                     let glossary_note = resource_updated_json("vrcs://glossaries/active");
                     sessions.broadcast_notification(&glossary_note, Some("vrcs://glossaries/active")).await;
                 }
-                let tools_note = json!({
-                    "jsonrpc": "2.0",
-                    "method": "notifications/tools/list_changed"
-                }).to_string();
-                sessions.broadcast_notification(&tools_note, None).await;
-                let resources_note = json!({
-                    "jsonrpc": "2.0",
-                    "method": "notifications/resources/list_changed"
-                }).to_string();
-                sessions.broadcast_notification(&resources_note, None).await;
-            }
-            res = features_rx.changed() => {
-                if res.is_err() { break; }
                 let tools_note = json!({
                     "jsonrpc": "2.0",
                     "method": "notifications/tools/list_changed"

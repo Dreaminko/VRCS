@@ -17,7 +17,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{broadcast, watch};
-use vrcs_core::{PresentationEvent, PresentationEventReceiver, VrOcrConfig, VrOverlayConfig};
+use vrcs_core::{
+    CommittedConfigSnapshot, PresentationEvent, PresentationEventReceiver, VrOcrConfig,
+    VrOverlayConfig, VrOverlayVisibilityOverride,
+};
 
 use super::backend::BackendKind;
 use super::bridge::BridgeCoordinator;
@@ -262,22 +265,37 @@ impl Manager {
     pub fn start(
         &self,
         mut events: PresentationEventReceiver,
-        mut config: watch::Receiver<(VrOverlayConfig, VrOcrConfig)>,
+        mut config: watch::Receiver<CommittedConfigSnapshot>,
+        mut overlay_override: watch::Receiver<VrOverlayVisibilityOverride>,
         features: watch::Receiver<vrcs_core::FeatureConfig>,
         ocr_service: Option<vrcs_core::ocr::VrOcrService>,
         vision_service: vrcs_core::vision::VisionService,
         ruby_service: Arc<vrcs_core::ruby::RubyService>,
-        mut ruby_config: watch::Receiver<vrcs_core::RubyConfig>,
     ) -> Result<(), String> {
         #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
         if let Some(live) = super::preview::mode() {
             if live {
                 self.stop();
-                *lock_unpoisoned(&self.latest_config) = Some(config.borrow().clone());
+                let initial = resolve_overlay_config(
+                    &config.borrow_and_update(),
+                    &overlay_override.borrow_and_update(),
+                );
+                *lock_unpoisoned(&self.latest_config) = Some(initial);
                 let latest_config = self.latest_config.clone();
                 let config_bridge = tauri::async_runtime::spawn(async move {
-                    while config.changed().await.is_ok() {
-                        *lock_unpoisoned(&latest_config) = Some(config.borrow().clone());
+                    loop {
+                        let changed = tokio::select! {
+                            res = config.changed() => res.is_ok(),
+                            res = overlay_override.changed() => res.is_ok(),
+                        };
+                        if !changed {
+                            break;
+                        }
+                        let next = resolve_overlay_config(
+                            &config.borrow_and_update(),
+                            &overlay_override.borrow_and_update(),
+                        );
+                        *lock_unpoisoned(&latest_config) = Some(next);
                     }
                 });
                 *lock_unpoisoned(&self.bridges) = vec![config_bridge];
@@ -289,7 +307,11 @@ impl Manager {
         let mut ruby_revision_rx = ruby_service.subscribe_revision();
         self.latest_ruby_revision
             .store(*ruby_revision_rx.borrow(), Ordering::Release);
-        let initial_config = config.borrow().clone();
+        let initial_config = resolve_overlay_config(
+            &config.borrow_and_update(),
+            &overlay_override.borrow_and_update(),
+        );
+        let mut last_applied_config = initial_config.clone();
         let (event_sender, event_receiver) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
         let stopping = Arc::new(AtomicBool::new(false));
         *lock_unpoisoned(&self.stopping) = Some(stopping.clone());
@@ -373,8 +395,24 @@ impl Manager {
         let wakeup = self.wakeup.clone();
         let worker_thread = self.worker_thread.clone();
         let config_bridge = tauri::async_runtime::spawn(async move {
-            while config.changed().await.is_ok() {
-                let next = config.borrow().clone();
+            loop {
+                let changed = tokio::select! {
+                    res = config.changed() => res.is_ok(),
+                    res = overlay_override.changed() => res.is_ok(),
+                };
+                if !changed {
+                    break;
+                }
+                let next = resolve_overlay_config(
+                    &config.borrow_and_update(),
+                    &overlay_override.borrow_and_update(),
+                );
+                if next.0 == last_applied_config.0
+                    && next.1.same_runtime_settings(&last_applied_config.1)
+                {
+                    continue;
+                }
+                last_applied_config = next.clone();
                 *lock_unpoisoned(&latest_config) = Some(next);
                 wake_worker_thread(&wakeup, &worker_thread);
             }
@@ -383,15 +421,8 @@ impl Manager {
         let wakeup_ruby = self.wakeup.clone();
         let worker_thread_ruby = self.worker_thread.clone();
         let ruby_bridge = tauri::async_runtime::spawn(async move {
-            loop {
-                let changed = tokio::select! {
-                    res = ruby_config.changed() => res.is_ok(),
-                    res = ruby_revision_rx.changed() => res.is_ok(),
-                };
-                if !changed {
-                    break;
-                }
-                let rev = ruby_service.revision();
+            while ruby_revision_rx.changed().await.is_ok() {
+                let rev = *ruby_revision_rx.borrow_and_update();
                 latest_ruby_revision.store(rev, Ordering::Release);
                 wake_worker_thread(&wakeup_ruby, &worker_thread_ruby);
             }
@@ -522,6 +553,16 @@ pub(super) fn unix_timestamp() -> String {
         .duration_since(UNIX_EPOCH)
         .map(|value| value.as_secs().to_string())
         .unwrap_or_else(|_| "0".into())
+}
+
+fn resolve_overlay_config(
+    snapshot: &CommittedConfigSnapshot,
+    visibility_override: &VrOverlayVisibilityOverride,
+) -> (VrOverlayConfig, VrOcrConfig) {
+    (
+        visibility_override.apply_to(snapshot.vr_overlay().clone()),
+        snapshot.ocr().clone(),
+    )
 }
 
 #[cfg(any(windows, linux_vr))]

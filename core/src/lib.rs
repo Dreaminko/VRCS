@@ -83,6 +83,7 @@ pub use crate::models::{
     TranslationSourceGroup,
 };
 pub use crate::ruby::{RubyAnnotation, RubyRun, RubyService};
+pub use crate::runtime::{CommittedConfigSnapshot, VrOverlayVisibilityOverride};
 pub use crate::subtitle_output::{PresentationEvent, PresentationEventReceiver};
 pub use crate::translation::same_translation_language;
 
@@ -188,8 +189,13 @@ impl CoreHandle {
             .subscribe_presentation_events()
     }
 
-    pub fn subscribe_vr_overlay_config(&self) -> watch::Receiver<(VrOverlayConfig, VrOcrConfig)> {
-        self.state.config.vr_overlay_config_tx.subscribe()
+    /// Read-only watch over committed effective configuration backed by `committed_tx`.
+    pub fn subscribe_effective_config(&self) -> watch::Receiver<CommittedConfigSnapshot> {
+        self.state.config.subscribe_committed()
+    }
+
+    pub fn subscribe_vr_overlay_override(&self) -> watch::Receiver<VrOverlayVisibilityOverride> {
+        self.state.config.subscribe_vr_overlay_override()
     }
 
     pub fn vr_ocr_service(&self) -> ocr::VrOcrService {
@@ -202,17 +208,8 @@ impl CoreHandle {
         .with_config_changed(self.state.config.subscribe_committed())
     }
 
-    /// Common effective settings; query `configuration_for` for mode availability.
-    pub fn subscribe_vision_config(&self) -> watch::Receiver<VisionConfig> {
-        self.state.config.vision_config_tx.subscribe()
-    }
-
     pub fn ruby_service(&self) -> Arc<ruby::RubyService> {
         Arc::clone(&self.state.config.ruby_service)
-    }
-
-    pub fn subscribe_ruby_config(&self) -> watch::Receiver<RubyConfig> {
-        self.state.config.ruby_config_tx.subscribe()
     }
 
     pub fn vision_service(&self) -> vision::VisionService {

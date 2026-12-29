@@ -33,9 +33,7 @@ pub(super) async fn reload_after_credential_change(
         .load(std::sync::atomic::Ordering::SeqCst)
         || !capture::uses_asr_profile(config, &profile.id)
     {
-        state
-            .config
-            .publish_committed(config.clone(), Some(&profile.id));
+        state.config.publish_committed(config.clone());
         return Ok(());
     }
     if let Err(error) = capture::validate_capture_config(state, config).await {
@@ -75,9 +73,7 @@ pub(super) async fn reload_after_credential_change(
         }
         return Err(error);
     }
-    state
-        .config
-        .publish_committed(config.clone(), Some(&profile.id));
+    state.config.publish_committed(config.clone());
     Ok(())
 }
 

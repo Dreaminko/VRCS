@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::config::{GlossaryConfig, VrOverlayConfig};
+use crate::config::GlossaryConfig;
 use crate::language_session::ActiveLanguageSession;
+use crate::runtime::VrOverlayVisibilityOverride;
 
 pub use crate::models::automation::*;
 
@@ -13,7 +14,7 @@ pub struct AutomationUndoSnapshot {
     pub previous_unitext_enabled: Option<bool>,
     pub previous_capture_running: Option<bool>,
     pub previous_glossary_config: Option<GlossaryConfig>,
-    pub previous_vr_overlay: Option<VrOverlayConfig>,
+    pub previous_vr_overlay: Option<VrOverlayVisibilityOverride>,
     pub created_at: String,
 }
 
