@@ -11,6 +11,7 @@ use vrcs_core::{
 };
 
 const STATUS_EVENT: &str = "desktop-vision-status-changed";
+const IDLE_WINDOW_DESTROY_DELAY: std::time::Duration = std::time::Duration::from_secs(180);
 
 #[derive(Default)]
 struct State {
@@ -20,6 +21,8 @@ struct State {
     image: Option<Arc<Vec<u8>>>,
     recording: Option<VisionSession>,
     task: Option<tauri::async_runtime::JoinHandle<()>>,
+    idle_destroy: Option<tauri::async_runtime::JoinHandle<()>>,
+    window_epoch: u64,
     selection_cancelled: Arc<AtomicBool>,
     #[cfg(target_os = "linux")]
     selection_cancel_notify: Arc<tokio::sync::Notify>,
@@ -28,7 +31,32 @@ struct State {
 }
 
 impl State {
+    fn cancel_idle_destroy(&mut self) {
+        self.window_epoch += 1;
+        if let Some(handle) = self.idle_destroy.take() {
+            handle.abort();
+        }
+    }
+
+    fn begin_idle_destroy(&mut self) -> u64 {
+        if let Some(handle) = self.idle_destroy.take() {
+            handle.abort();
+        }
+        self.window_epoch += 1;
+        self.window_epoch
+    }
+
+    fn should_destroy_idle_window(&self, session_id: u64, window_epoch: u64) -> bool {
+        self.status.session_id == session_id
+            && self.window_epoch == window_epoch
+            && self.image.is_none()
+            && self.recording.is_none()
+            && self.task.is_none()
+            && matches!(self.status.state, "idle" | "disabled")
+    }
+
     fn cancel(&mut self) {
+        self.cancel_idle_destroy();
         self.selection_cancelled.store(true, Ordering::Release);
         #[cfg(windows)]
         crate::desktop_capture::selection_window::cancel_active(&self.selection_cancelled);
@@ -292,6 +320,13 @@ impl Manager {
     }
 
     async fn show_window_inner(&self, id: u64, record_error: bool) -> Result<(), String> {
+        {
+            let mut state = self.state.lock().unwrap();
+            if state.status.session_id != id {
+                return Ok(());
+            }
+            state.cancel_idle_destroy();
+        }
         let result: Result<(), String> = async {
             let app = self.app.clone();
             // WebView2 creation must not block the UI thread or hold the picker permit.
@@ -364,16 +399,80 @@ impl Manager {
         })
     }
 
+    fn matches_window_epoch(&self, id: u64, window_epoch: u64) -> bool {
+        let state = self.state.lock().unwrap();
+        state.status.session_id == id && state.window_epoch == window_epoch
+    }
+
+    fn should_destroy_idle_window(&self, id: u64, window_epoch: u64) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .should_destroy_idle_window(id, window_epoch)
+    }
+
     fn hide_window(&self, id: u64) {
+        let window_epoch = {
+            let mut state = self.state.lock().unwrap();
+            if state.status.session_id != id {
+                return;
+            }
+            state.begin_idle_destroy()
+        };
         let app = self.app.clone();
         let _ = self.app.run_on_main_thread(move || {
-            if app.state::<Self>().status().session_id == id
+            if app.state::<Self>().matches_window_epoch(id, window_epoch)
                 && let Some(window) = app.get_webview_window("vision")
             {
                 let _ = window.hide();
                 crate::webview_memory::suspend_window(&window);
             }
         });
+        self.schedule_idle_window_destroy(id, window_epoch);
+    }
+
+    fn schedule_idle_window_destroy(&self, id: u64, window_epoch: u64) {
+        let app = self.app.clone();
+        let handle = tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(IDLE_WINDOW_DESTROY_DELAY).await;
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                let manager = app.state::<Self>();
+                let _creation = manager.window_creation.lock().unwrap();
+                {
+                    let mut state = manager.state.lock().unwrap();
+                    if !state.should_destroy_idle_window(id, window_epoch) {
+                        return;
+                    }
+                    state.idle_destroy = None;
+                }
+                let (sender, receiver) = oneshot::channel();
+                let app_main = app.clone();
+                if app
+                    .run_on_main_thread(move || {
+                        let should_destroy = app_main
+                            .state::<Self>()
+                            .should_destroy_idle_window(id, window_epoch);
+                        if should_destroy
+                            && let Some(window) = app_main.get_webview_window("vision")
+                            && !window.is_visible().unwrap_or(false)
+                        {
+                            let _ = window.destroy();
+                        }
+                        let _ = sender.send(());
+                    })
+                    .is_ok()
+                {
+                    let _ = receiver.blocking_recv();
+                }
+            })
+            .await;
+        });
+        let mut state = self.state.lock().unwrap();
+        if state.should_destroy_idle_window(id, window_epoch) {
+            state.idle_destroy = Some(handle);
+        } else {
+            handle.abort();
+        }
     }
 
     pub async fn open(&self) -> Result<(), String> {
@@ -1037,5 +1136,24 @@ mod tests {
             cancelled,
         ));
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn idle_window_destroy_requires_cleared_image_and_cancels_when_reopened() {
+        let mut state = selected();
+        let active_epoch = state.begin_idle_destroy();
+        // Image buffer is still loaded ("editing") -> must never destroy.
+        assert!(!state.should_destroy_idle_window(state.status.session_id, active_epoch));
+
+        // Closing clears image buffer and transitions to idle -> eligible for idle destroy.
+        state.clear();
+        let session_id = state.status.session_id;
+        let idle_epoch = state.begin_idle_destroy();
+        assert!(state.image.is_none());
+        assert!(state.should_destroy_idle_window(session_id, idle_epoch));
+
+        // Reopening window via open() (without changing session_id) bumps window_epoch and cancels destroy.
+        state.cancel_idle_destroy();
+        assert!(!state.should_destroy_idle_window(session_id, idle_epoch));
     }
 }

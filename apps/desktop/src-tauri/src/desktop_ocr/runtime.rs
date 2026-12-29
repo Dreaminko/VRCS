@@ -14,6 +14,7 @@ use vrcs_core::ocr::{BlockUpdate, Phase, ScanOutcome, TranslatedBlock};
 use vrcs_core::{CommittedConfigSnapshot, VrOcrConfig, ocr::VrOcrService};
 
 const STATUS_EVENT: &str = "desktop-ocr-status-changed";
+const IDLE_WINDOW_DESTROY_DELAY: std::time::Duration = std::time::Duration::from_secs(180);
 
 type MainSummaryKey = (u64, &'static str, Option<String>, Option<String>, bool);
 
@@ -25,6 +26,8 @@ struct State {
     status: DesktopOcrStatus,
     task: Option<tauri::async_runtime::JoinHandle<()>>,
     block_flush: Option<tauri::async_runtime::JoinHandle<()>>,
+    idle_destroy: Option<tauri::async_runtime::JoinHandle<()>>,
+    window_epoch: u64,
     last_main_summary: Option<MainSummaryKey>,
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -34,7 +37,30 @@ struct State {
 }
 
 impl State {
+    fn cancel_idle_destroy(&mut self) {
+        self.window_epoch += 1;
+        if let Some(handle) = self.idle_destroy.take() {
+            handle.abort();
+        }
+    }
+
+    fn begin_idle_destroy(&mut self) -> u64 {
+        if let Some(handle) = self.idle_destroy.take() {
+            handle.abort();
+        }
+        self.window_epoch += 1;
+        self.window_epoch
+    }
+
+    fn should_destroy_idle_window(&self, scan_id: u64, window_epoch: u64) -> bool {
+        self.status.scan_id == scan_id
+            && self.window_epoch == window_epoch
+            && self.task.is_none()
+            && matches!(self.status.state, "idle" | "disabled")
+    }
+
     fn cancel(&mut self) {
+        self.cancel_idle_destroy();
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         self.selection_cancelled.store(true, Ordering::Release);
         #[cfg(windows)]
@@ -225,6 +251,18 @@ impl Manager {
         }
     }
 
+    fn matches_window_epoch(&self, scan_id: u64, window_epoch: u64) -> bool {
+        let state = self.state.lock().unwrap();
+        state.status.scan_id == scan_id && state.window_epoch == window_epoch
+    }
+
+    fn should_destroy_idle_window(&self, scan_id: u64, window_epoch: u64) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .should_destroy_idle_window(scan_id, window_epoch)
+    }
+
     pub fn close(&self) {
         let mut state = self.state.lock().unwrap();
         state.cancel();
@@ -239,10 +277,14 @@ impl Manager {
         };
         self.publish_state(&mut state);
         let scan_id = state.status.scan_id;
+        let window_epoch = state.begin_idle_destroy();
         drop(state);
         let app = self.app.clone();
         let _ = self.app.run_on_main_thread(move || {
-            if app.state::<Self>().status().scan_id != scan_id {
+            if !app
+                .state::<Self>()
+                .matches_window_epoch(scan_id, window_epoch)
+            {
                 return;
             }
             if let Some(window) = app.get_webview_window("ocr") {
@@ -260,6 +302,52 @@ impl Manager {
                 crate::webview_memory::suspend_window(&window);
             }
         });
+        self.schedule_idle_window_destroy(scan_id, window_epoch);
+    }
+
+    fn schedule_idle_window_destroy(&self, scan_id: u64, window_epoch: u64) {
+        let app = self.app.clone();
+        let handle = tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(IDLE_WINDOW_DESTROY_DELAY).await;
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                let manager = app.state::<Self>();
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                let _creation = manager.window_creation.lock().unwrap();
+                {
+                    let mut state = manager.state.lock().unwrap();
+                    if !state.should_destroy_idle_window(scan_id, window_epoch) {
+                        return;
+                    }
+                    state.idle_destroy = None;
+                }
+                let (sender, receiver) = tokio::sync::oneshot::channel();
+                let app_main = app.clone();
+                if app
+                    .run_on_main_thread(move || {
+                        let should_destroy = app_main
+                            .state::<Self>()
+                            .should_destroy_idle_window(scan_id, window_epoch);
+                        if should_destroy
+                            && let Some(window) = app_main.get_webview_window("ocr")
+                            && !window.is_visible().unwrap_or(false)
+                        {
+                            let _ = window.destroy();
+                        }
+                        let _ = sender.send(());
+                    })
+                    .is_ok()
+                {
+                    let _ = receiver.blocking_recv();
+                }
+            })
+            .await;
+        });
+        let mut state = self.state.lock().unwrap();
+        if state.should_destroy_idle_window(scan_id, window_epoch) {
+            state.idle_destroy = Some(handle);
+        } else {
+            handle.abort();
+        }
     }
 
     pub fn stop(&self) {
@@ -334,6 +422,13 @@ impl Manager {
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn show_result(&self, scan_id: u64) {
+        {
+            let mut state = self.state.lock().unwrap();
+            if state.status.scan_id != scan_id {
+                return;
+            }
+            state.cancel_idle_destroy();
+        }
         let app = self.app.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let manager = app.state::<Self>();
@@ -705,5 +800,26 @@ mod tests {
         next.desktop_enabled = false;
         assert!(state.configure(&next));
         assert_eq!((state.status.scan_id, state.status.state), (9, "disabled"));
+    }
+
+    #[test]
+    fn idle_window_destroy_requires_matching_scan_and_epoch_and_cancels_on_rescan() {
+        let mut state = State::default();
+        state.status.state = "idle";
+        let scan_id = state.status.scan_id;
+        let epoch = state.begin_idle_destroy();
+        assert!(state.should_destroy_idle_window(scan_id, epoch));
+
+        // Showing results or starting a new scan invalidates the scheduled idle destroy.
+        state.cancel_idle_destroy();
+        assert!(!state.should_destroy_idle_window(scan_id, epoch));
+
+        let next_epoch = state.begin_idle_destroy();
+        state.status.state = "recognizing";
+        assert!(!state.should_destroy_idle_window(scan_id, next_epoch));
+
+        state.cancel();
+        state.status.state = "idle";
+        assert!(!state.should_destroy_idle_window(scan_id, next_epoch));
     }
 }
