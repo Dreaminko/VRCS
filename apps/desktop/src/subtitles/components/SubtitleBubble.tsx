@@ -420,9 +420,55 @@ export const SubtitleBubble = memo(function SubtitleBubble({
     setMenuPosition(subtitleContextMenuPosition(clientX, clientY));
   };
 
-  const wordHoverAnchor = (target: EventTarget & HTMLElement): TooltipAnchorRect => {
+  const wordHoverAnchor = (target: HTMLElement): TooltipAnchorRect => {
     const rect = target.getBoundingClientRect();
     return { top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width };
+  };
+
+  const handleBubbleWordClick = (event: { target: EventTarget | null }) => {
+    const token = event.target instanceof Element
+      ? event.target.closest<HTMLElement>(".bubble-word-token[data-word-side]")
+      : null;
+    if (!token) return;
+    const id = Number(token.dataset.wordId);
+    if (!Number.isFinite(id)) return;
+    if (token.dataset.wordSide === "original") {
+      handleWordClick({ side: "original", segmentId: id });
+    } else if (token.dataset.wordSide === "translation") {
+      handleWordClick({ side: "translation", nativeId: id });
+    }
+  };
+
+  const handleBubbleWordOver = (event: { target: EventTarget | null; relatedTarget: EventTarget | null }) => {
+    const token = event.target instanceof Element
+      ? event.target.closest<HTMLElement>(".bubble-word-token[data-word-side]")
+      : null;
+    if (!token) {
+      if (hoveredWord !== null) setHoveredWord(null);
+      return;
+    }
+    if (event.relatedTarget instanceof Node && token.contains(event.relatedTarget)) {
+      return;
+    }
+    const id = Number(token.dataset.wordId);
+    if (!Number.isFinite(id)) return;
+    if (token.dataset.wordSide === "original") {
+      setHoveredWord({ side: "original", segmentId: id, rect: wordHoverAnchor(token) });
+    } else if (token.dataset.wordSide === "translation") {
+      setHoveredWord({ side: "translation", nativeId: id, rect: wordHoverAnchor(token) });
+    }
+  };
+
+  const handleBubbleWordOut = (event: { target: EventTarget | null; relatedTarget: EventTarget | null }) => {
+    const token = event.target instanceof Element
+      ? event.target.closest<HTMLElement>(".bubble-word-token[data-word-side]")
+      : null;
+    if (!token) return;
+    const nextToken = event.relatedTarget instanceof Element
+      ? event.relatedTarget.closest<HTMLElement>(".bubble-word-token[data-word-side]")
+      : null;
+    if (nextToken === token) return;
+    if (!nextToken) setHoveredWord(null);
   };
 
   const showWordTooltip = Boolean(
@@ -480,6 +526,9 @@ export const SubtitleBubble = memo(function SubtitleBubble({
         ref={bubbleRef}
         className={`bubble${longPress.holding ? " is-long-pressing" : ""}`}
         onPointerDown={longPress.onPointerDown}
+        onClick={inlineBreakdown ? handleBubbleWordClick : undefined}
+        onMouseOver={inlineBreakdown ? handleBubbleWordOver : undefined}
+        onMouseOut={inlineBreakdown ? handleBubbleWordOut : undefined}
         onMouseDown={() => setHoveredWord(null)}
         onMouseLeave={() => setHoveredWord(null)}
       >
@@ -515,17 +564,10 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                 return (
                   <span
                     key={`seg-${run.id}`}
+                    data-word-side="original"
+                    data-word-id={run.id}
                     style={tokenStyle}
                     className={`bubble-word-token${ankiEnabled ? " is-selectable" : ""}${isSelectedWord ? " is-selected" : ""}${isSentWord ? " is-sent" : ""}${isHovered ? " is-hovered" : ""}${isAligned ? " is-aligned-hover" : ""}`}
-                    onClick={() => handleWordClick({ side: "original", segmentId: run.id })}
-                    onMouseEnter={(event) => {
-                      setHoveredWord({
-                        side: "original",
-                        segmentId: run.id,
-                        rect: wordHoverAnchor(event.currentTarget),
-                      });
-                    }}
-                    onMouseLeave={() => setHoveredWord(null)}
                   >
                     <RubyText
                       text={run.text}
@@ -588,17 +630,10 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                         return (
                           <span
                             key={`nat-${run.tokenId}`}
+                            data-word-side="translation"
+                            data-word-id={run.tokenId}
                             style={tokenStyle}
                             className={`bubble-word-token${ankiEnabled ? " is-selectable" : ""}${isSelectedWord ? " is-selected" : ""}${isHovered ? " is-hovered" : ""}${isAligned ? " is-aligned-hover" : ""}`}
-                            onClick={() => handleWordClick({ side: "translation", nativeId: run.tokenId })}
-                            onMouseEnter={(event) => {
-                              setHoveredWord({
-                                side: "translation",
-                                nativeId: run.tokenId,
-                                rect: wordHoverAnchor(event.currentTarget),
-                              });
-                            }}
-                            onMouseLeave={() => setHoveredWord(null)}
                           >
                             <RubyText
                               text={run.text}
