@@ -31,7 +31,7 @@ const INDEX_TRANSLATE_SERVICES: &[ProviderServiceDefinition] = &[ProviderService
     partial_results: false,
     supports_streaming: true,
     supports_model_listing: true,
-    supports_context: true,
+    supports_context: false,
     models: INDEX_TRANSLATE_MODELS,
     context_max_chars: None,
     asr_support: None,
@@ -107,7 +107,9 @@ fn should_filter_inline_reasoning(_model: &str) -> bool {
 
 fn filter_service_model(_service: &ProviderServiceDefinition, model: &str) -> bool {
     let normalized = model.to_ascii_lowercase();
-    !normalized.starts_with("index-echo-") && !normalized.starts_with("index-homura-")
+    !normalized.starts_with("index-echo-")
+        && !normalized.starts_with("index-homura-")
+        && !normalized.starts_with("index-nailong-")
 }
 
 pub fn managed_index_translate_profile() -> ApiProfile {

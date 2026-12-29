@@ -1308,7 +1308,7 @@ mod tests {
         assert!(!provider.capabilities.supports_asr);
         assert!(provider.capabilities.supports_streaming);
         assert!(provider.capabilities.supports_model_listing);
-        assert!(provider.capabilities.supports_context);
+        assert!(!provider.capabilities.supports_context);
 
         let resolved = resolve_profile_capability(&profile, CAPABILITY_TEXT_TRANSLATION).unwrap();
         assert_eq!(
@@ -1325,6 +1325,7 @@ mod tests {
                     "Index-Translate-9B",
                     "Index-Translate-2B",
                     "Index-Nailong-9B",
+                    "Index-Nailong-2B",
                     "Index-Homura-9B",
                     "Index-Echo-S2TT-2B",
                     "Index-Echo-S2ST-9B",
@@ -1336,7 +1337,6 @@ mod tests {
                 "Index-Translate-35B-A3B",
                 "Index-Translate-9B",
                 "Index-Translate-2B",
-                "Index-Nailong-9B",
             ]
         );
 
