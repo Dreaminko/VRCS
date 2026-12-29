@@ -9,6 +9,8 @@ const MAX_ATTRIBUTES_PER_RECORD: usize = 2048;
 const MAX_EXTENSION_RECORDS: usize = 8192;
 const MAX_RUNS_PER_ATTR: usize = 65_536;
 const MAX_TOTAL_RUNS: usize = 524_288;
+const ROOT_DIRECTORY_RECORD: u64 = 5;
+const MAX_PATH_DEPTH: usize = 32;
 const I30_NAME_UTF16LE: [u8; 8] = [b'$', 0, b'I', 0, b'3', 0, b'0', 0];
 const BAD: &str = "Unsupported or inconsistent NTFS metadata";
 
@@ -676,32 +678,91 @@ impl<R: Read + Seek> Ntfs<R> {
     }
 
     pub(super) fn pagefile(&mut self) -> Result<(u64, Vec<Run>), String> {
+        self.file_extents(&["pagefile.sys"])
+    }
+
+    pub(super) fn file_extents(&mut self, path: &[&str]) -> Result<(u64, Vec<Run>), String> {
+        if path.is_empty()
+            || path.len() > MAX_PATH_DEPTH
+            || path
+                .iter()
+                .any(|segment| segment.is_empty() || *segment == "." || *segment == "..")
+        {
+            return Err("Invalid pagefile path".into());
+        }
+        let mut current = ROOT_DIRECTORY_RECORD;
+        let mut visited = HashSet::from([current]);
+        for (index, segment) in path.iter().enumerate() {
+            let Some(next) = self.lookup_in_directory(current, segment)? else {
+                return Err(format!(
+                    "{} was not found on the selected drive",
+                    path.join("\\")
+                ));
+            };
+            if index + 1 < path.len() && !visited.insert(next) {
+                return Err(BAD.into());
+            }
+            current = next;
+        }
+        let mut data_runs = Vec::new();
+        let mut size = 0;
+        self.for_each_record(current, &[0x80], |record| {
+            for attr in attributes(record)? {
+                if attr.kind == 0x80 && attr.unnamed {
+                    // File size is valid only in the extent whose LowestVcn is zero.
+                    if qword(attr.bytes, 16)? == 0 {
+                        size = qword(attr.bytes, 48)?;
+                    }
+                    data_runs.extend(attr.runs()?);
+                }
+            }
+            Ok(())
+        })?;
+        normalize_runs(&mut data_runs)?;
+        if data_runs.is_empty() || size == 0 {
+            return Err("Pagefile data extents are unavailable".into());
+        }
+        Ok((size, data_runs))
+    }
+
+    fn lookup_in_directory(
+        &mut self,
+        dir_record: u64,
+        target: &str,
+    ) -> Result<Option<u64>, String> {
         let mut index_size = 4096;
+        let mut saw_index_root = false;
         let mut allocation = Vec::new();
         let mut allocation_size = 0;
         let mut bitmap: Option<Zeroizing<Vec<u8>>> = None;
         let mut bitmap_runs = Vec::new();
         let mut bitmap_size = 0;
         let mut number = None;
-        self.for_each_record(5, &[0x90, 0xa0, 0xb0], |record| {
+        self.for_each_record(dir_record, &[0x90, 0xa0, 0xb0], |record| {
             for attr in attributes(record)? {
                 if !matches!(attr.kind, 0x90 | 0xa0 | 0xb0)
                     || !attr.is_i30_or_unnamed().inspect_err(|_| {
-                        tracing::warn!(kind = attr.kind, "invalid NTFS root index attribute name");
+                        tracing::warn!(
+                            dir_record,
+                            kind = attr.kind,
+                            "invalid NTFS directory index attribute name"
+                        );
                     })?
                 {
                     continue;
                 }
                 if attr.kind == 0x90 {
+                    saw_index_root = true;
                     let value = attr.resident().inspect_err(|_| {
-                        tracing::warn!("invalid NTFS root directory $INDEX_ROOT");
+                        tracing::warn!(dir_record, "invalid NTFS directory $INDEX_ROOT");
                     })?;
                     index_size = dword(value, 8)? as usize;
                     if number.is_none() {
-                        number = lookup_index(value, 16).inspect_err(|_| {
+                        number = lookup_index(value, 16, target).inspect_err(|_| {
                             tracing::warn!(
+                                dir_record,
                                 root_len = value.len(),
-                                "invalid NTFS root directory $INDEX_ROOT entries"
+                                "invalid NTFS directory $INDEX_ROOT entries"
                             );
                         })?;
                     }
@@ -716,7 +777,7 @@ impl<R: Read + Seek> Ntfs<R> {
                         bitmap = Some(Zeroizing::new(
                             attr.resident()
                                 .inspect_err(|_| {
-                                    tracing::warn!("invalid NTFS root directory $BITMAP");
+                                    tracing::warn!(dir_record, "invalid NTFS directory $BITMAP");
                                 })?
                                 .to_vec(),
                         ));
@@ -730,13 +791,17 @@ impl<R: Read + Seek> Ntfs<R> {
             }
             Ok(())
         })?;
+        if !saw_index_root {
+            return Ok(None);
+        }
         normalize_runs(&mut allocation)?;
         if number.is_none() {
             if !(512..=65536).contains(&index_size) || allocation_size > LIMIT as u64 {
                 tracing::warn!(
+                    dir_record,
                     index_size,
                     allocation_size,
-                    "unsupported NTFS root directory index bounds"
+                    "unsupported NTFS directory index bounds"
                 );
                 return Err(BAD.into());
             }
@@ -766,7 +831,7 @@ impl<R: Read + Seek> Ntfs<R> {
                     invalid_index = true;
                     continue;
                 }
-                match lookup_index(&index, 24) {
+                match lookup_index(&index, 24, target) {
                     Ok(found) => {
                         number = found;
                         if number.is_some() {
@@ -782,34 +847,16 @@ impl<R: Read + Seek> Ntfs<R> {
             // the file is absent when the index could not be read completely.
             if number.is_none() && invalid_index {
                 tracing::warn!(
+                    dir_record,
                     index_size,
                     allocation_size,
                     has_bitmap = bitmap.is_some(),
-                    "NTFS root directory index scan encountered invalid blocks"
+                    "NTFS directory index scan encountered invalid blocks"
                 );
                 return Err(BAD.into());
             }
         }
-        let number = number.ok_or("pagefile.sys was not found on the selected drive")?;
-        let mut data_runs = Vec::new();
-        let mut size = 0;
-        self.for_each_record(number, &[0x80], |record| {
-            for attr in attributes(record)? {
-                if attr.kind == 0x80 && attr.unnamed {
-                    // File size is valid only in the extent whose LowestVcn is zero.
-                    if qword(attr.bytes, 16)? == 0 {
-                        size = qword(attr.bytes, 48)?;
-                    }
-                    data_runs.extend(attr.runs()?);
-                }
-            }
-            Ok(())
-        })?;
-        normalize_runs(&mut data_runs)?;
-        if data_runs.is_empty() || size == 0 {
-            return Err("Pagefile data extents are unavailable".into());
-        }
-        Ok((size, data_runs))
+        Ok(number)
     }
 }
 
@@ -821,7 +868,15 @@ fn find_run(list: &[Run], vcn: u64) -> Option<&Run> {
         .filter(|r| vcn >= r.vcn && vcn - r.vcn < r.count)
 }
 
-fn lookup_index(bytes: &[u8], header: usize) -> Result<Option<u64>, String> {
+fn names_equal(a: &str, b: &str) -> bool {
+    if a.is_ascii() && b.is_ascii() {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a.to_lowercase() == b.to_lowercase()
+    }
+}
+
+fn lookup_index(bytes: &[u8], header: usize, target: &str) -> Result<Option<u64>, String> {
     let mut at = header
         .checked_add(dword(bytes, header)? as usize)
         .ok_or(BAD)?;
@@ -850,7 +905,7 @@ fn lookup_index(bytes: &[u8], header: usize) -> Result<Option<u64>, String> {
                         .map(|b| u16::from_le_bytes([b[0], b[1]]))
                         .collect::<Vec<_>>(),
                 );
-                if name.eq_ignore_ascii_case("pagefile.sys") {
+                if names_equal(&name, target) {
                     return Ok(Some(qword(bytes, at)? & 0x0000_ffff_ffff_ffff));
                 }
             }
@@ -1456,5 +1511,58 @@ mod tests {
             },
         ];
         assert_eq!(normalize_runs(&mut overlapping).unwrap_err(), BAD);
+    }
+
+    #[test]
+    fn discovers_pagefile_inside_nested_subdirectories() {
+        fn index_root_attr(entry_name: &str, entry_record: u64) -> Vec<u8> {
+            let name: Vec<_> = entry_name
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            let key_size = 66 + name.len();
+            let entry_size = (16 + key_size).div_ceil(8) * 8;
+            let mut index = vec![0; 32 + entry_size + 16];
+            index[8..12].copy_from_slice(&4096u32.to_le_bytes());
+            index[16..20].copy_from_slice(&16u32.to_le_bytes());
+            let index_length = (index.len() - 16) as u32;
+            index[20..24].copy_from_slice(&index_length.to_le_bytes());
+            index[32..40].copy_from_slice(&entry_record.to_le_bytes());
+            index[40..42].copy_from_slice(&(entry_size as u16).to_le_bytes());
+            index[42..44].copy_from_slice(&(key_size as u16).to_le_bytes());
+            index[48 + 64] = (name.len() / 2) as u8;
+            index[48 + 66..48 + key_size].copy_from_slice(&name);
+            index[32 + entry_size + 8..32 + entry_size + 10].copy_from_slice(&16u16.to_le_bytes());
+            index[32 + entry_size + 12] = 2;
+            resident_attr(0x90, "$I30", &index)
+        }
+
+        let mut disk = pagefile_disk();
+        // Root (5) -> "分页文件" (10) -> "Swap" (11) -> "pagefile.sys" (9)
+        disk[4096 + 5 * 1024..4096 + 6 * 1024]
+            .copy_from_slice(&record(&[index_root_attr("分页文件", 10)]));
+        disk[4096 + 10 * 1024..4096 + 11 * 1024]
+            .copy_from_slice(&record(&[index_root_attr("Swap", 11)]));
+        disk[4096 + 11 * 1024..4096 + 12 * 1024]
+            .copy_from_slice(&record(&[index_root_attr("pagefile.sys", 9)]));
+
+        let mut ntfs = Ntfs::new(std::io::Cursor::new(disk)).unwrap();
+        assert_eq!(
+            ntfs.pagefile().unwrap_err(),
+            "pagefile.sys was not found on the selected drive"
+        );
+        let (size, extents) = ntfs
+            .file_extents(&["分页文件", "swap", "PAGEFILE.SYS"])
+            .unwrap();
+        assert_eq!(size, 1024);
+        assert_eq!(
+            &ntfs.read_runs(&extents, 508, 8).unwrap()[..],
+            &[1, 1, 1, 1, 2, 2, 2, 2]
+        );
+        assert!(
+            ntfs.file_extents(&["分页文件", "Swap", "pagefile.sys", "extra"])
+                .is_err()
+        );
+        assert!(ntfs.file_extents(&["..", "pagefile.sys"]).is_err());
     }
 }
