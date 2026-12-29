@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { TestContext } from "node:test";
 
@@ -441,6 +442,38 @@ test("blocks offline native token selection, clears stale pending native text, a
       showPendingNativePreview: false,
       canGenerate: true,
     },
+  );
+});
+
+test("FillBlankBuilder uses a multi-line textarea that stretches to match the learning lane height", () => {
+  const componentSource = readFileSync(
+    new URL("../src/learning/components/FillBlankBuilder.tsx", import.meta.url),
+    "utf8",
+  );
+  const cssSource = readFileSync(
+    new URL("../src/styles/layout/learning-workspace.css", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(
+    componentSource,
+    /className="learning-field learning-fill-blank-native-field"[\s\S]*?<textarea\b/,
+    "FillBlankBuilder manual native editor should render a multi-line <textarea>",
+  );
+  assert.doesNotMatch(
+    componentSource,
+    /className="learning-field[^"]*"[\s\S]*?<input\b[\s\S]*?manualNativeInputRef/,
+    "FillBlankBuilder manual native editor should not use a single-line <input>",
+  );
+  assert.match(
+    cssSource,
+    /\.learning-fill-blank-lane\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/,
+    ".learning-fill-blank-lane should use column flex layout so the editor fills remaining lane height",
+  );
+  assert.match(
+    cssSource,
+    /\.learning-field\.learning-fill-blank-native-field\s+textarea\s*\{[^}]*flex:\s*1\s+0\s+auto;[^}]*min-height:\s*\d+px;/,
+    ".learning-fill-blank-native-field textarea should grow to match lane height while maintaining a multi-line min-height",
   );
 });
 

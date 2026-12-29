@@ -1351,11 +1351,7 @@
         "connections": "连接",
         "about": "关于",
         "vrOverlay": "VR Overlay",
-        "vision": "视觉",
-        "reorder": "调整标签顺序",
-        "reorderDone": "完成排序",
-        "moveLeft": "向左移动标签",
-        "moveRight": "向右移动标签"
+        "vision": "视觉"
       },
       "about": {
         "version": "版本 {{version}}",

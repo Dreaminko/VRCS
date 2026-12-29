@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeftRight, Check, Dices, Pencil, RefreshCw, RotateCcw, Shuffle, Sparkles, X } from "lucide-react";
 
@@ -92,15 +92,18 @@ export function FillBlankBuilder({
   const [pendingNativeTexts, setPendingNativeTexts] = useState<string[]>([]);
   const [hovered, setHovered] = useState<{ side: "learning" | "native"; id: number } | null>(null);
   const initializedItemRef = useRef<string>("");
-  const manualNativeInputRef = useRef<HTMLInputElement>(null);
+  const manualNativeInputRef = useRef<HTMLTextAreaElement>(null);
   const selectedSpansRef = useRef<FillBlankSpan[]>([]);
   const pendingNativeRef = useRef<string[]>([]);
   pendingNativeRef.current = pendingNativeTexts;
 
   useEffect(() => {
-    if (manualNative.editing) {
-      manualNativeInputRef.current?.focus();
-    }
+    if (!manualNative.editing) return;
+    const element = manualNativeInputRef.current;
+    if (!element || document.activeElement === element) return;
+    element.focus();
+    const length = element.value.length;
+    element.setSelectionRange?.(length, length);
   }, [manualNative.editing]);
 
   const committedManualNative = manualNative.committed;
@@ -405,6 +408,38 @@ export function FillBlankBuilder({
 
   const showManualInput = shouldShowManualNativeInput(manualNative, prepared.native_tokens.length);
 
+  const syncManualNativeHeight = useCallback(() => {
+    const element = manualNativeInputRef.current;
+    if (!element || element.offsetParent === null) return;
+    const prevFlex = element.style.flex;
+    element.style.flex = "0 0 auto";
+    element.style.height = "auto";
+    if (element.scrollHeight > 0) {
+      const borderHeight = element.offsetHeight - element.clientHeight;
+      element.style.height = `${element.scrollHeight + borderHeight}px`;
+    }
+    element.style.flex = prevFlex;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!showManualInput) return;
+    syncManualNativeHeight();
+  }, [manualNative.draft, showManualInput, syncManualNativeHeight]);
+
+  useEffect(() => {
+    if (!showManualInput) return;
+    const element = manualNativeInputRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    let lastWidth = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === lastWidth) return;
+      lastWidth = element.clientWidth;
+      syncManualNativeHeight();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [showManualInput, syncManualNativeHeight]);
+
   const handleCommitManualNative = () => {
     const { next, committedChanged } = commitManualNativeDraft(manualNative);
     setManualNative(next);
@@ -548,16 +583,19 @@ export function FillBlankBuilder({
               </p>
             )
           ) : (
-            <div className="learning-field">
-              <input
+            <div className="learning-field learning-fill-blank-native-field">
+              <textarea
                 ref={manualNativeInputRef}
+                rows={3}
+                lang={explanationLanguage}
+                aria-label={t("learning.card.fillBlank.nativeSentence", { language: nativeLanguageName })}
                 value={manualNative.draft}
                 disabled={disabled}
                 placeholder={t("learning.card.fillBlank.nativePlaceholder")}
                 onChange={(event) => setManualNative((current) => updateManualNativeDraft(current, event.target.value))}
                 onKeyDown={(event) => {
                   if (isImeComposingEvent(event)) return;
-                  if (event.key === "Enter") {
+                  if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
                     handleCommitManualNative();
                   } else if (event.key === "Escape") {
