@@ -10,6 +10,9 @@ import { build } from "esbuild";
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const browser = [
   process.env.VRCS_BROWSER_PATH,
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/google-chrome-stable",
   "/usr/bin/google-chrome",
   "/usr/bin/chromium",
@@ -201,7 +204,7 @@ test("subtitle bubble supports right-click long press for sentence analysis and 
           await new Promise(resolve => setTimeout(resolve, 20));
         }
         const diag = {
-          holding: bubble()?.classList.contains('is-long-pressing') ?? false,
+          ring: ring() ? { action: ring().dataset.action, className: ring().getAttribute('class') } : null,
           selection: window.getSelection()?.toString() ?? '',
           popover: Boolean(popover()),
           menu: Boolean(menu()),
@@ -213,6 +216,7 @@ test("subtitle bubble supports right-click long press for sentence analysis and 
 
       const bubble = () => document.querySelector('.bubble');
       const article = () => document.querySelector('article.message-group');
+      const ring = () => document.querySelector('.bubble-long-press-ring');
       const menu = () => document.querySelector('.subtitle-context-menu');
       const popover = () => document.querySelector('.subtitle-analysis-popover');
 
@@ -276,41 +280,93 @@ test("subtitle bubble supports right-click long press for sentence analysis and 
         await wait(() => bubble(), 'bubble mount');
         const pt = bubbleCenter();
 
-        // 1. Primary press-and-hold shows CSS .is-long-pressing highlight (no SVG ring) and triggers word_for_word_breakdown
-        dispatchPointer(bubble(), 'pointerdown', 0, pt.x, pt.y, 11);
-        check(bubble().classList.contains('is-long-pressing'), 'primary pointerdown adds CSS hold class');
-        check(!document.querySelector('.bubble-long-press-ring'), 'no SVG long-press ring is rendered');
-        await wait(() => sentenceCalls.length === 1, 'primary long-press triggers word_for_word_breakdown');
-        check(sentenceCalls[0].options.taskType === 'word_for_word_breakdown', 'primary long-press runs word_for_word_breakdown');
-        check(sentenceCalls[0].options.openPopover === false, 'primary long-press keeps popover closed');
-        check(!bubble().classList.contains('is-long-pressing'), 'hold class clears after trigger');
-        dispatchPointer(bubble(), 'pointerup', 0, pt.x, pt.y, 11);
+        // 1. Windows-style right-click long press: runs sentence_analysis inline without opening popover
+        dispatchPointer(bubble(), 'pointerdown', 2, pt.x, pt.y, 11);
+        await wait(() => ring()?.dataset.action === 'secondary', 'secondary hold ring appears');
+        await wait(() => sentenceCalls.length === 1, 'sentence_analysis triggered');
+        check(sentenceCalls[0].options.taskType === 'sentence_analysis', 'triggers sentence_analysis');
+        check(sentenceCalls[0].options.openPopover === false, 'does not open quick analysis popover automatically');
+        check(sentenceCalls[0].options.force === false, 'uses force: false');
+        check(!popover(), 'quick analysis popover stays closed while analyzing');
 
-        // Complete breakdown and verify exit analysis button restores plain-text bubble
+        // Hold right button past the 400ms mark AFTER completion while secondaryEnabled has become false
+        await settle(600);
+        dispatchPointer(bubble(), 'pointerup', 2, pt.x, pt.y, 11);
+        dispatchContextMenu(article(), pt.x, pt.y);
+        await settle(80);
+        check(!menu(), 'releasing held right button after completion must not open context menu');
+
+        // Complete sentence_analysis: inline clausal tokens + hover tooltip + 分析完成 button appear; popover remains closed
         flushSync(() => pendingFinishAnalysis?.());
-        await wait(() => document.querySelectorAll('.bubble-word-token').length === 3, 'breakdown tokens appear');
-        const completedDoneBtn = document.querySelector('.subtitle-analysis-feedback.success');
-        const completedExitBtn = document.querySelector('.subtitle-analysis-cancel');
-        check(completedExitBtn?.textContent?.includes('退出分析'), 'exit analysis button is rendered');
-        check(completedDoneBtn, 'completed analysis button is rendered');
-        flushSync(() => completedDoneBtn.click());
+        await wait(() => document.querySelectorAll('.bubble-word-token').length === 2, 'inline clause tokens appear');
+        check(!popover(), 'quick analysis popover remains closed after completion');
+        const clauseTokens = [...document.querySelectorAll('.bubble-word-token')];
+        check(clauseTokens.map(el => el.textContent).join('|') === '今日は|いい天気ですね', 'renders clausal segments inline');
+        flushSync(() => clauseTokens[1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+        await wait(() => document.querySelector('.subtitle-word-tooltip'), 'hovering clause token shows tooltip');
+        check(document.querySelector('.subtitle-word-tooltip').textContent.includes('谓语分句'), 'tooltip shows clause role');
+
+        const doneBtn = document.querySelector('.subtitle-analysis-feedback.success');
+        check(doneBtn, 'analysis complete action button is visible');
+        flushSync(() => doneBtn.click());
         await wait(() => popover(), 'clicking analysis complete button opens detailed analysis popover');
-        flushSync(() => completedExitBtn.click());
-        await wait(() => document.querySelectorAll('.bubble-word-token').length === 0, 'tokens clear after exit');
-        check(document.querySelector('.bubble-original')?.textContent === singleSubtitle.text, 'restores plain-text subtitle');
-        await wait(() => !popover(), 'popover closes after exit');
 
-        // 2. Move cancellation clears hold highlight and does not trigger breakdown
+        // Second right-click long-press after completion forces re-analysis inline without opening popover
+        flushSync(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+        await wait(() => !popover(), 'popover closes before repeat right-click long-press');
+        dispatchPointer(bubble(), 'pointerdown', 2, pt.x, pt.y, 21);
+        await wait(() => ring()?.dataset.action === 'secondary', 'repeat secondary hold ring appears');
+        await wait(() => sentenceCalls.length === 2, 'repeat right-click long-press triggers re-analysis');
+        check(sentenceCalls[1].options.taskType === 'sentence_analysis', 'repeat triggers sentence_analysis');
+        check(sentenceCalls[1].options.openPopover === false, 'repeat keeps quick analysis popover closed');
+        check(sentenceCalls[1].options.force === true, 'repeat uses force: true after completion');
+        check(!popover(), 'popover stays closed on repeat right-click long-press');
+        dispatchPointer(bubble(), 'pointerup', 2, pt.x, pt.y, 21);
+        dispatchContextMenu(article(), pt.x, pt.y);
+        await settle(60);
+        check(!menu(), 'repeat right-click long-press suppresses trailing context menu');
+
+        // 2. Subsequent normal short right-click opens context menu
         await closeMenuAndResetAnalysis();
-        dispatchPointer(bubble(), 'pointerdown', 0, pt.x, pt.y, 12);
-        check(bubble().classList.contains('is-long-pressing'), 'hold class appears before move');
-        dispatchPointer(window, 'pointermove', 0, pt.x + 14, pt.y, 12);
-        check(!bubble().classList.contains('is-long-pressing'), 'hold class clears after pointer move > 6px');
-        await settle(650);
-        dispatchPointer(bubble(), 'pointerup', 0, pt.x + 14, pt.y, 12);
-        check(sentenceCalls.length === 1, 'cancelled move does not trigger breakdown');
+        dispatchPointer(bubble(), 'pointerdown', 2, pt.x, pt.y, 12);
+        await settle(50);
+        dispatchPointer(bubble(), 'pointerup', 2, pt.x, pt.y, 12);
+        dispatchContextMenu(article(), pt.x, pt.y);
+        await wait(() => menu(), 'normal short right-click opens context menu');
+        check(sentenceCalls.length === 2, 'short right-click does not trigger sentence_analysis');
 
-        // 3. Active text selection prevents primary long-press from activating
+        // 3. Move cancellation retracts ring and does not trigger analysis
+        await closeMenuAndResetAnalysis();
+        dispatchPointer(bubble(), 'pointerdown', 2, pt.x, pt.y, 13);
+        await wait(() => ring()?.dataset.action === 'secondary', 'ring appears before move');
+        dispatchPointer(window, 'pointermove', 2, pt.x + 14, pt.y, 13);
+        await wait(() => !ring(), 'ring retracts after pointer move > 6px');
+        await settle(700);
+        dispatchPointer(bubble(), 'pointerup', 2, pt.x + 14, pt.y, 13);
+        check(sentenceCalls.length === 2, 'cancelled move does not trigger sentence_analysis');
+
+        // 4a. Linux/macOS-style contextmenu on press-down: short right-click defers menu until pointerup
+        await closeMenuAndResetAnalysis();
+        dispatchPointer(bubble(), 'pointerdown', 2, pt.x, pt.y, 14);
+        dispatchContextMenu(article(), pt.x, pt.y);
+        await settle(50);
+        check(!menu(), 'contextmenu on press-down is deferred while waiting for release/hold');
+        dispatchPointer(bubble(), 'pointerup', 2, pt.x, pt.y, 14);
+        await wait(() => menu(), 'deferred contextmenu opens on short pointerup');
+        check(sentenceCalls.length === 2, 'deferred short right-click does not trigger sentence_analysis');
+
+        // 4b. Linux/macOS-style contextmenu on press-down: long right-click triggers analysis and does NOT open menu
+        await closeMenuAndResetAnalysis();
+        dispatchPointer(bubble(), 'pointerdown', 2, pt.x, pt.y, 15);
+        dispatchContextMenu(article(), pt.x, pt.y);
+        await wait(() => ring()?.dataset.action === 'secondary', 'secondary ring after press-down contextmenu');
+        await wait(() => sentenceCalls.length === 3, 'sentence_analysis triggers when held after press-down contextmenu');
+        await settle(50);
+        dispatchPointer(bubble(), 'pointerup', 2, pt.x, pt.y, 15);
+        await settle(80);
+        check(!menu(), 'long press after press-down contextmenu must not open deferred context menu');
+
+        // 5. Existing text selection does not block right-click long-press, while still blocking left-click long-press
         await closeMenuAndResetAnalysis();
         const selectionTarget = document.getElementById('external-selection-target');
         const range = document.createRange();
@@ -319,40 +375,79 @@ test("subtitle bubble supports right-click long press for sentence analysis and 
         sel.removeAllRanges();
         sel.addRange(range);
         check(sel.toString().trim().length > 0, 'text selection is active');
-        dispatchPointer(bubble(), 'pointerdown', 0, pt.x, pt.y, 13);
-        check(!bubble().classList.contains('is-long-pressing'), 'left-click long-press stays disabled while text is selected');
-        await settle(650);
-        dispatchPointer(bubble(), 'pointerup', 0, pt.x, pt.y, 13);
-        check(sentenceCalls.length === 1, 'text selection prevents breakdown trigger');
 
-        // 4. Right-click opens context menu immediately and runs sentence_analysis from menu
-        await closeMenuAndResetAnalysis();
-        dispatchPointer(bubble(), 'pointerdown', 2, pt.x, pt.y, 14);
-        check(!bubble().classList.contains('is-long-pressing'), 'right-click does not activate primary hold highlight');
+        dispatchPointer(bubble(), 'pointerdown', 0, pt.x, pt.y, 16);
+        await settle(220);
+        check(!ring(), 'left-click long-press stays disabled while text is selected');
+        dispatchPointer(bubble(), 'pointerup', 0, pt.x, pt.y, 16);
+
+        dispatchPointer(bubble(), 'pointerdown', 2, pt.x, pt.y, 17);
+        await wait(() => ring()?.dataset.action === 'secondary', 'right-click long-press activates even with active text selection');
+        await wait(() => sentenceCalls.length === 4, 'right-click long-press completes with active text selection');
+        dispatchPointer(bubble(), 'pointerup', 2, pt.x, pt.y, 17);
         dispatchContextMenu(article(), pt.x, pt.y);
-        await wait(() => menu(), 'right-click opens subtitle context menu immediately');
-        dispatchPointer(bubble(), 'pointerup', 2, pt.x, pt.y, 14);
-        const analyzeMenuItem = [...menu().querySelectorAll('button')].find(btn => btn.textContent?.includes('分析'));
-        check(Boolean(analyzeMenuItem), 'context menu includes sentence analysis action');
-        flushSync(() => analyzeMenuItem.click());
-        await wait(() => sentenceCalls.length === 2, 'clicking sentence analysis menu item triggers sentence_analysis');
-        check(sentenceCalls[1].options.taskType === 'sentence_analysis', 'menu triggers sentence_analysis');
-        check(sentenceCalls[1].options.openPopover === true, 'menu opens quick analysis popover');
+        await settle(60);
+        check(!menu(), 'context menu stays suppressed after text-selected right-click long-press');
 
-        // 5. Multi-selection mode disables primary long-press and runs selection analysis via context menu
+        // 6. Left-click long-press regression (word_for_word_breakdown)
+        await closeMenuAndResetAnalysis();
+        dispatchPointer(bubble(), 'pointerdown', 0, pt.x, pt.y, 18);
+        await wait(() => ring()?.dataset.action === 'primary', 'primary hold ring appears');
+        await wait(() => sentenceCalls.length === 5, 'left-click long-press triggers breakdown');
+        check(sentenceCalls[4].options.taskType === 'word_for_word_breakdown', 'left-click long-press runs word_for_word_breakdown');
+        check(sentenceCalls[4].options.openPopover === false, 'left-click long-press keeps popover closed');
+        dispatchPointer(bubble(), 'pointerup', 0, pt.x, pt.y, 18);
+
+        // 7. Multi-selection mode: left-click long-press disabled, right-click long-press triggers onAnalyzeSelection without opening popover
         await closeMenuAndResetAnalysis();
         flushSync(() => setSelectionModeState(true));
         await settle(40);
-        dispatchPointer(bubble(), 'pointerdown', 0, pt.x, pt.y, 15);
-        check(!bubble().classList.contains('is-long-pressing'), 'primary long-press is disabled in multi-selection mode');
-        dispatchPointer(bubble(), 'pointerup', 0, pt.x, pt.y, 15);
-        dispatchContextMenu(article(), pt.x, pt.y);
-        await wait(() => menu(), 'right-click opens context menu in multi-selection mode');
-        const selectionAnalyzeBtn = [...menu().querySelectorAll('button')].find(btn => btn.textContent?.includes('分析'));
-        check(Boolean(selectionAnalyzeBtn), 'multi-selection context menu includes sentence analysis action');
-        flushSync(() => selectionAnalyzeBtn.click());
-        await wait(() => selectionCalls.length === 1, 'multi-selection context menu triggers onAnalyzeSelection');
+
+        dispatchPointer(bubble(), 'pointerdown', 0, pt.x, pt.y, 19);
+        await settle(220);
+        check(!ring(), 'left-click long-press is disabled in multi-selection mode');
+        dispatchPointer(bubble(), 'pointerup', 0, pt.x, pt.y, 19);
+
+        dispatchPointer(bubble(), 'pointerdown', 2, pt.x, pt.y, 20);
+        await wait(() => ring()?.dataset.action === 'secondary', 'right-click long-press activates in multi-selection mode');
+        await wait(() => selectionCalls.length === 1, 'multi-selection right-click long-press triggers onAnalyzeSelection');
         check(selectionCalls[0].ids.join(',') === '1,2', 'passes all selected subtitles to onAnalyzeSelection');
+        check(selectionCalls[0].anchorSubtitleId === 1, 'anchors analysis popover on pressed subtitle');
+        check(selectionCalls[0].options.force === false, 'multi-selection right-click long-press uses force: false');
+        check(selectionCalls[0].options.openPopover === false, 'multi-selection right-click long-press keeps popover closed');
+        check(!popover(), 'multi-selection quick analysis popover stays closed');
+        dispatchPointer(bubble(), 'pointerup', 2, pt.x, pt.y, 20);
+        dispatchContextMenu(article(), pt.x, pt.y);
+        await settle(60);
+        check(!menu(), 'multi-selection right-click long-press suppresses trailing context menu');
+
+        // 8. Exit analysis button restores plain-text bubble and closes popover
+        await closeMenuAndResetAnalysis();
+        dispatchPointer(bubble(), 'pointerdown', 2, pt.x, pt.y, 22);
+        await wait(() => sentenceCalls.length === 6, 'sentence_analysis triggers before exit check');
+        dispatchPointer(bubble(), 'pointerup', 2, pt.x, pt.y, 22);
+        dispatchContextMenu(article(), pt.x, pt.y);
+        await settle(40);
+        flushSync(() => pendingFinishAnalysis?.());
+        await wait(() => document.querySelectorAll('.bubble-word-token').length === 2, 'tokens appear before exit');
+        const completedDoneBtn = document.querySelector('.subtitle-analysis-feedback.success');
+        const completedExitBtn = document.querySelector('.subtitle-analysis-cancel');
+        check(completedExitBtn?.textContent?.includes('退出分析'), 'exit analysis button is rendered');
+        check(completedDoneBtn, 'completed analysis button is rendered');
+        check(
+          Math.abs(completedDoneBtn.getBoundingClientRect().height - completedExitBtn.getBoundingClientRect().height) <= 1,
+          'view analysis and exit analysis buttons share matching height',
+        );
+        const doneStyle = getComputedStyle(completedDoneBtn);
+        check(doneStyle.borderStyle === 'solid', 'view analysis button uses bordered chip style');
+        check(doneStyle.backgroundColor !== 'rgba(0, 0, 0, 0)', 'view analysis button uses chip fill background');
+        flushSync(() => completedDoneBtn.click());
+        await wait(() => popover(), 'popover opens before exiting analysis');
+        flushSync(() => completedExitBtn.click());
+        await wait(() => document.querySelectorAll('.bubble-word-token').length === 0, 'tokens clear after exit');
+        check(document.querySelector('.bubble-original')?.textContent === singleSubtitle.text, 'restores plain-text subtitle');
+        await wait(() => !popover(), 'popover closes after exit');
+        await wait(() => !document.querySelector('.subtitle-analysis-feedback.success') && !document.querySelector('.subtitle-analysis-cancel'), 'analysis action bar unmounts after exit');
 
         document.getElementById('result').textContent = 'PASS';
       } catch (error) {
@@ -380,7 +475,6 @@ test("subtitle bubble supports right-click long press for sentence analysis and 
     );
     const result = spawnSync(browser, [
       "--headless=new",
-      ...(process.platform === "win32" ? [] : ["--no-sandbox"]),
       "--dump-dom",
       "--virtual-time-budget=25000",
       "--disable-gpu",
@@ -398,6 +492,10 @@ test("subtitle bubble supports right-click long press for sentence analysis and 
     const report = result.stdout.match(/<pre id="result"[^>]*>([^<]*)<\/pre>/)?.[1];
     assert.equal(report, "PASS", `${report || "No result"}\n${result.stderr}\n${result.stdout.slice(-2000)}`);
   } finally {
-    rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    try {
+      rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch {
+      // Ignore residual browser profile lock races on teardown.
+    }
   }
 });
