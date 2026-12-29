@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 
 use crate::config::ModelDownloadSource;
 
@@ -100,6 +100,127 @@ pub(crate) fn client_builder() -> reqwest::ClientBuilder {
         .user_agent(concat!("VRCS/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(12))
         .read_timeout(Duration::from_secs(30))
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct DownloadJob {
+    pub(crate) status: &'static str,
+    pub(crate) downloaded_bytes: u64,
+    pub(crate) total_bytes: u64,
+    pub(crate) error: Option<String>,
+    cancel: watch::Sender<bool>,
+    done: watch::Receiver<bool>,
+}
+
+pub(crate) struct DownloadJobControl {
+    cancel: watch::Receiver<bool>,
+    done: watch::Sender<bool>,
+}
+
+impl DownloadJob {
+    pub(crate) fn start(total_bytes: u64) -> (Self, DownloadJobControl) {
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        let (done_tx, done_rx) = watch::channel(false);
+        (
+            Self {
+                status: "downloading",
+                downloaded_bytes: 0,
+                total_bytes,
+                error: None,
+                cancel: cancel_tx,
+                done: done_rx,
+            },
+            DownloadJobControl {
+                cancel: cancel_rx,
+                done: done_tx,
+            },
+        )
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        matches!(self.status, "downloading" | "verifying")
+    }
+
+    pub(crate) fn request_cancel(&self) {
+        self.cancel.send_replace(true);
+    }
+
+    pub(crate) async fn wait_done(&self) {
+        let mut done = self.done.clone();
+        while !*done.borrow() {
+            if done.changed().await.is_err() {
+                break;
+            }
+        }
+    }
+
+    pub(crate) async fn cancel_and_wait(&self) {
+        self.request_cancel();
+        self.wait_done().await;
+    }
+}
+
+impl DownloadJobControl {
+    pub(crate) fn cancel_receiver(&self) -> watch::Receiver<bool> {
+        self.cancel.clone()
+    }
+
+    pub(crate) fn is_cancelled(&self) -> bool {
+        *self.cancel.borrow()
+    }
+
+    pub(crate) fn finish(&self) {
+        self.done.send_replace(true);
+    }
+}
+
+pub(crate) struct DropGuard<F: FnOnce()> {
+    on_drop: Option<F>,
+}
+
+impl<F: FnOnce()> DropGuard<F> {
+    pub(crate) fn new(on_drop: F) -> Self {
+        Self {
+            on_drop: Some(on_drop),
+        }
+    }
+
+    pub(crate) fn disarm(mut self) {
+        self.on_drop = None;
+    }
+}
+
+impl<F: FnOnce()> Drop for DropGuard<F> {
+    fn drop(&mut self) {
+        if let Some(on_drop) = self.on_drop.take() {
+            on_drop();
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct AbortTaskSlot {
+    task: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+impl AbortTaskSlot {
+    pub(crate) fn store(&self, task: tokio::task::JoinHandle<()>) {
+        *self.task.lock().unwrap_or_else(|error| error.into_inner()) = Some(task);
+    }
+
+    pub(crate) async fn abort_and_wait(&self) -> bool {
+        let task = self
+            .task
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+        if let Some(task) = task.filter(|task| !task.is_finished()) {
+            task.abort();
+            let _ = task.await;
+            return true;
+        }
+        false
+    }
 }
 
 pub struct DownloadSources {
@@ -627,5 +748,115 @@ mod tests {
                 assert!(probe_url(&client, mirror).await.is_some(), "{mirror}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn download_job_cancel_and_wait_notifies_all_concurrent_waiters() {
+        let (job, control) = DownloadJob::start(1024);
+        assert!(job.is_active());
+        assert!(!control.is_cancelled());
+
+        let first = tokio::spawn({
+            let job = job.clone();
+            async move { job.cancel_and_wait().await }
+        });
+        let second = tokio::spawn({
+            let job = job.clone();
+            async move { job.cancel_and_wait().await }
+        });
+        tokio::task::yield_now().await;
+        assert!(control.is_cancelled());
+
+        control.finish();
+        tokio::time::timeout(Duration::from_secs(1), async {
+            first.await.unwrap();
+            second.await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn download_job_finish_before_wait_releases_later_cancel_waiter() {
+        let (job, control) = DownloadJob::start(512);
+        control.finish();
+
+        tokio::time::timeout(Duration::from_secs(1), job.cancel_and_wait())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn download_job_dropping_control_releases_waiters() {
+        let (job, control) = DownloadJob::start(512);
+        let waiter = tokio::spawn(async move { job.wait_done().await });
+        tokio::task::yield_now().await;
+        drop(control);
+
+        tokio::time::timeout(Duration::from_secs(1), waiter)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[test]
+    fn drop_guard_runs_on_drop_and_unwind_unless_disarmed() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let calls = AtomicUsize::new(0);
+        {
+            let _guard = DropGuard::new(|| {
+                calls.fetch_add(1, Ordering::SeqCst);
+            });
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        {
+            let guard = DropGuard::new(|| {
+                calls.fetch_add(1, Ordering::SeqCst);
+            });
+            guard.disarm();
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = DropGuard::new(|| {
+                calls.fetch_add(1, Ordering::SeqCst);
+            });
+            panic!("simulated download worker panic");
+        }));
+        assert!(result.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn abort_task_slot_aborts_running_task_and_is_idempotent() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let slot = AbortTaskSlot::default();
+        assert!(!slot.abort_and_wait().await);
+
+        let cleaned_up = Arc::new(AtomicBool::new(false));
+        let cleaned_up_clone = Arc::clone(&cleaned_up);
+        let task = tokio::spawn(async move {
+            let _guard = DropGuard::new(move || {
+                cleaned_up_clone.store(true, Ordering::SeqCst);
+            });
+            std::future::pending::<()>().await;
+        });
+        tokio::task::yield_now().await;
+        slot.store(task);
+
+        assert!(slot.abort_and_wait().await);
+        assert!(cleaned_up.load(Ordering::SeqCst));
+        assert!(!slot.abort_and_wait().await);
+
+        let finished = tokio::spawn(async {});
+        while !finished.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        slot.store(finished);
+        assert!(!slot.abort_and_wait().await);
     }
 }

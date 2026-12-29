@@ -71,6 +71,3 @@ pub(crate) fn llama_server_executable_path(
 pub(crate) fn llama_runtime_probe_url() -> &'static str {
     qwen_runtime_download::assets::probe_url()
 }
-
-#[cfg(test)]
-use manager::DownloadJob;

@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::asr::paths_equivalent;
+use crate::downloads::{AbortTaskSlot, DropGuard};
 
 pub const JA_SUDACHI_ASSET_ID: &str = "ja-sudachi";
 const JA_SUDACHI_LANGUAGE: &str = "ja";
@@ -51,7 +52,7 @@ pub(crate) struct RubyAssets {
     root_dir: Arc<RwLock<PathBuf>>,
     status: Arc<RwLock<RubyAssetStatus>>,
     prepare_lock: Arc<tokio::sync::Mutex<()>>,
-    download_task: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
+    download_task: Arc<AbortTaskSlot>,
     sources: Arc<crate::downloads::DownloadSources>,
     verified_cache: Arc<Mutex<Option<VerifiedDicKey>>>,
     on_state_change: Option<StateHook>,
@@ -81,7 +82,7 @@ impl RubyAssets {
             root_dir: Arc::new(RwLock::new(root_dir)),
             status: Arc::new(RwLock::new(status)),
             prepare_lock: Arc::new(tokio::sync::Mutex::new(())),
-            download_task: Arc::new(Mutex::new(None)),
+            download_task: Arc::new(AbortTaskSlot::default()),
             sources,
             verified_cache: Arc::new(Mutex::new(None)),
             on_state_change,
@@ -148,33 +149,17 @@ impl RubyAssets {
         }
         let assets = self.clone();
         let task = tokio::spawn(async move {
-            struct PanicGuard<'a> {
-                assets: &'a RubyAssets,
-                disarmed: bool,
-            }
-            impl Drop for PanicGuard<'_> {
-                fn drop(&mut self) {
-                    if self.disarmed {
-                        return;
-                    }
-                    let mut status = self
-                        .assets
-                        .status
-                        .write()
-                        .unwrap_or_else(|error| error.into_inner());
-                    if status.state == RubyAssetState::Downloading {
-                        status.state = RubyAssetState::Error;
-                        status.error =
-                            Some("Ruby dictionary download terminated unexpectedly".into());
-                    }
-                }
-            }
-
             let _guard = guard;
-            let mut panic_guard = PanicGuard {
-                assets: &assets,
-                disarmed: false,
-            };
+            let panic_guard = DropGuard::new(|| {
+                let mut status = assets
+                    .status
+                    .write()
+                    .unwrap_or_else(|error| error.into_inner());
+                if status.state == RubyAssetState::Downloading {
+                    status.state = RubyAssetState::Error;
+                    status.error = Some("Ruby dictionary download terminated unexpectedly".into());
+                }
+            });
             let result = assets.download_and_install().await;
             let ready = result.is_ok();
             {
@@ -195,24 +180,17 @@ impl RubyAssets {
                     }
                 }
             }
-            panic_guard.disarmed = true;
+            panic_guard.disarm();
             if ready && let Some(hook) = &assets.on_state_change {
                 hook(true);
             }
         });
-        *self.download_task.lock().expect("ruby download lock") = Some(task);
+        self.download_task.store(task);
         Ok(self.snapshot())
     }
 
     pub(crate) async fn cancel_download(&self) -> RubyAssetStatus {
-        let task = self
-            .download_task
-            .lock()
-            .expect("ruby download lock")
-            .take();
-        if let Some(task) = task.filter(|t| !t.is_finished()) {
-            task.abort();
-            let _ = task.await;
+        if self.download_task.abort_and_wait().await {
             let root = self.root_dir();
             let _ = tokio::fs::remove_file(download_tmp_path(&root)).await;
             let _ = tokio::fs::remove_dir_all(staging_dir(&root)).await;
