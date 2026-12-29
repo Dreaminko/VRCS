@@ -8,6 +8,41 @@
 
 # Changelog
 
+## [0.7.3] - 2026-12-29
+
+#### Features & Improvements
+
+- **LAN secondary display**: Added a LAN browser companion view for phones, tablets, and secondary screens, featuring live subtitles, inline Chatbox messaging, and a landscape fullscreen compact subtitle mode.
+- **LLM translation prompt cache optimization**: Improved LLM translation prompt cache hit rates and added a cache optimization toggle in settings (special thanks to [@sakanamaru](https://github.com/sakanamaru) in [#207](https://github.com/Dreaminko/VRCS/issues/207)).
+
+#### Bug Fixes & Reliability
+
+- **Onboarding & connection settings**: Improved ASR error feedback, catalog retry, and microphone step skipping during onboarding, and fixed error disclosures and token status sync in connection settings cards.
+
+---
+
+#### 新功能与体验优化
+
+- **局域网副屏显示**：新增局域网浏览器副屏页面，支持在手机、平板或副屏设备上实时查看字幕、内联发送 Chatbox 消息，并提供横屏全屏紧凑字幕模式。
+- **LLM 翻译缓存优化**：优化 LLM 翻译提示词缓存命中率，并在设置中新增缓存优化开关（特别感谢 [@sakanamaru](https://github.com/sakanamaru) 在 [#207](https://github.com/Dreaminko/VRCS/issues/207) 中的建议）。
+
+#### 问题修复与稳定性
+
+- **初始引导与连接设置**：完善初始引导中的语音识别错误提示、模型目录重试与麦克风跳过流程，并修复连接设置卡片的错误详情展开与令牌状态同步问题。
+
+---
+
+#### 新機能と改善
+
+- **LAN サブディスプレイ表示**: スマートフォン、タブレット、サブ画面などのブラウザから利用できる LAN サブディスプレイ画面を追加し、リアルタイム字幕表示、インライン Chatbox 送信、および横向きフルスクリーンのコンパクト字幕モードに対応しました。
+- **LLM 翻訳のプロンプトキャッシュ最適化**: LLM 翻訳のプロンプトキャッシュヒット率を改善し、設定にキャッシュ最適化スイッチを追加しました（[#207](https://github.com/Dreaminko/VRCS/issues/207) でご提案いただいた [@sakanamaru](https://github.com/sakanamaru) に特別感謝いたします）。
+
+#### 不具合修正と安定性
+
+- **初期セットアップと接続設定**: オンボーディングにおける音声認識エラー表示、モデル一覧の再試行、マイク設定スキップを改善し、接続設定カードのエラー詳細表示とトークン状態の同期を修正しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.7.2...0.7.3](https://github.com/Dreaminko/VRCS/compare/0.7.2...0.7.3)
+
 ## [0.7.2] - 2026-12-28
 
 #### Features & Improvements
