@@ -1321,6 +1321,7 @@
     state.translationPartials.clear();
     state.translatingIds.clear();
     state.failedTranslations.clear();
+    rubyStreamPrev.clear();
     applyControlSnapshot(data);
     syncView();
     if (state.landscapeMode) {
@@ -1425,6 +1426,17 @@
       syncTopbar();
       scheduleWsReconnect();
     };
+  }
+
+  function clearSubtitleTransientState(subId) {
+    if (subId == null) return;
+    state.translatingIds.delete(subId);
+    state.translationPartials.delete(subId);
+    state.failedTranslations.delete(subId);
+    const prefix = `tr:sub:${subId}:`;
+    for (const key of Array.from(rubyStreamPrev.keys())) {
+      if (key.startsWith(prefix)) rubyStreamPrev.delete(key);
+    }
   }
 
   function handleWsMessage(msg) {
@@ -1564,7 +1576,10 @@
           const key = subtitleKey(sub, state.subtitles.length - 1);
           animateNewKeys.add(key);
           if (state.subtitles.length > 600) {
-            state.subtitles.splice(0, state.subtitles.length - 600);
+            const evicted = state.subtitles.splice(0, state.subtitles.length - 600);
+            for (const old of evicted) {
+              if (old && old.id != null) clearSubtitleTransientState(old.id);
+            }
             state.hasMoreHistory = true;
           }
         }
@@ -1594,8 +1609,11 @@
         if (msg.subtitle_id != null && msg.translation) {
           state.translatingIds.delete(msg.subtitle_id);
           const pMap = state.translationPartials.get(msg.subtitle_id);
-          if (pMap) pMap.delete(msg.translation.target_language);
-          rubyStreamPrev.delete(`tr:${msg.subtitle_id}:${msg.translation.target_language}`);
+          if (pMap) {
+            pMap.delete(msg.translation.target_language);
+            if (pMap.size === 0) state.translationPartials.delete(msg.subtitle_id);
+          }
+          rubyStreamPrev.delete(`tr:sub:${msg.subtitle_id}:${msg.translation.target_language}`);
           const sub = state.subtitles.find((s) => s.id === msg.subtitle_id);
           if (sub) {
             sub.translations = Array.isArray(sub.translations) ? sub.translations : [];
@@ -1608,9 +1626,7 @@
         break;
       case "translations_replaced":
         if (msg.subtitle_id != null && Array.isArray(msg.translations)) {
-          state.translatingIds.delete(msg.subtitle_id);
-          state.translationPartials.delete(msg.subtitle_id);
-          state.failedTranslations.delete(msg.subtitle_id);
+          clearSubtitleTransientState(msg.subtitle_id);
           const sub = state.subtitles.find((s) => s.id === msg.subtitle_id);
           if (sub) sub.translations = msg.translations;
           onStageContentUpdated(false, false);
@@ -1620,7 +1636,11 @@
         if (msg.subtitle_id != null) {
           state.translatingIds.delete(msg.subtitle_id);
           const pMap = state.translationPartials.get(msg.subtitle_id);
-          if (pMap) pMap.delete(msg.target_language);
+          if (pMap) {
+            pMap.delete(msg.target_language);
+            if (pMap.size === 0) state.translationPartials.delete(msg.subtitle_id);
+          }
+          rubyStreamPrev.delete(`tr:sub:${msg.subtitle_id}:${msg.target_language}`);
           let set = state.failedTranslations.get(msg.subtitle_id);
           if (!set) {
             set = new Set();
@@ -2492,7 +2512,7 @@
   }
 
   function renderBubbleContent(originalText, origLang, origHint, origStreamKey, translationsList, isTranslating, hasFailed, origStreaming) {
-    const origRendered = renderTextWithOptionalRuby(originalText, origLang, origHint, origStreamKey);
+    const origRendered = renderTextWithOptionalRuby(originalText, origLang, origHint, origStreaming ? origStreamKey : null);
     const origLangAttr = contentLanguageTag(origLang || origHint);
     const origAttrStr = origLangAttr ? ` lang="${escapeHtml(origLangAttr)}"` : "";
     const origEllipsis = origStreaming ? '<span class="streaming-ellipsis" aria-hidden="true">…</span>' : "";
@@ -2863,7 +2883,7 @@
 
   function renderCompactGroupRowHtml(group, isCurrent) {
     const origRendered = group.origText
-      ? renderTextWithOptionalRuby(group.origText, group.origLang, group.origHint, group.key)
+      ? renderTextWithOptionalRuby(group.origText, group.origLang, group.origHint, group.origStreaming ? group.key : null)
       : { html: "", cls: "", sigToken: "empty" };
     const origLangTag = contentLanguageTag(group.origLang || group.origHint);
     const origLangAttr = origLangTag ? ` lang="${escapeHtml(origLangTag)}"` : "";
