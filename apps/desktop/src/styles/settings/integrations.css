@@ -4,7 +4,6 @@
 .system-settings-list,
 .connections-settings-list { display: grid; gap: var(--settings-group-gap); }
 .connections-feature-item { min-width: 0; }
-.connections-feature-item[data-feature-moving="true"] { position: relative; z-index: 2; }
 .learning-settings-group,
 .system-settings-group {
   min-width: 0;

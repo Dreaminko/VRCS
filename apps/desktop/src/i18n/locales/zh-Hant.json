@@ -1350,7 +1350,11 @@
         "connections": "連線",
         "about": "關於",
         "vrOverlay": "VR Overlay",
-        "vision": "視覺"
+        "vision": "視覺",
+        "reorder": "調整分頁順序",
+        "reorderDone": "完成排序",
+        "moveLeft": "向左移動分頁",
+        "moveRight": "向右移動分頁"
       },
       "about": {
         "version": "版本 {{version}}",

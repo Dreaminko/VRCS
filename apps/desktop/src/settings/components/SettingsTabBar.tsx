@@ -2,8 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
+  ArrowLeftRight,
   AudioLines,
   BookOpenText,
+  Check,
+  ChevronLeft,
+  ChevronRight,
   GraduationCap,
   Info,
   Layers3,
@@ -30,12 +34,11 @@ export function SettingsTabBar({
   onChange: (category: SettingsCategory) => void;
 }) {
   const { t } = useTranslation();
-  const reorder = useSettingsTabReorder();
+  const reorder = useSettingsTabReorder(visibleCategories);
   const [tooltip, setTooltip] = useState<{ label: string; top: number; left: number; keyboard: boolean } | null>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const hideTooltip = () => setTooltip(null);
   const showTooltip = (target: HTMLButtonElement, label: string, keyboard = false) => {
-    if (reorder.editing) return;
     const rect = target.getBoundingClientRect();
     setTooltip({
       label,
@@ -82,67 +85,166 @@ export function SettingsTabBar({
     { id: "connections", label: t("settings.categories.connections"), icon: <Link size={18} /> },
     { id: "about", label: t("settings.categories.about"), icon: <Info size={18} /> },
   ] satisfies Array<{ id: SettingsCategory; label: string; icon: ReactNode }>;
-  const visibleTabs = reorder.order.flatMap(id => {
-    const category = categories.find(category => category.id === id);
+  const visibleTabs = reorder.order.flatMap((id) => {
+    const category = categories.find((item) => item.id === id);
     return category && visibleCategories.includes(id) ? [category] : [];
   });
 
+  const canMoveLeft = reorder.canMoveTab(activeCategory, -1);
+  const canMoveRight = reorder.canMoveTab(activeCategory, 1);
+  const reorderToggleLabel = t(reorder.editing ? "settings.categories.reorderDone" : "settings.categories.reorder");
+
   return (
-    <div className="settings-tabbar-container">
-      <div className="settings-tabbar-wrap" ref={reorder.scrollRef}>
-        <div className={`settings-tabbar${reorder.editing ? " settings-tabbar-reordering" : ""}`} ref={reorder.tabbarRef}
-          role="tablist" aria-label={t("settings.categories.label")}>
-          {visibleTabs.map((category, index) => {
-            const active = activeCategory === category.id;
-            return (
+    <div className="settings-tabbar-container" ref={reorder.containerRef}>
+      <div className="settings-tabbar-wrap">
+        <div className={`settings-tabbar-shell${reorder.editing ? " settings-tabbar-reordering" : ""}`}>
+          <div
+            className="settings-tabbar"
+            ref={reorder.bindContainerRef}
+            role="tablist"
+            aria-label={t("settings.categories.label")}
+          >
+            {visibleTabs.map((category, index) => {
+              const active = activeCategory === category.id;
+              return (
+                <button
+                  key={category.id}
+                  ref={reorder.bindItemRef(category.id)}
+                  id={`settings-tab-${category.id}`}
+                  className={active ? "active" : ""}
+                  data-settings-category={category.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={`settings-panel-${category.id}`}
+                  aria-label={category.label}
+                  tabIndex={active ? 0 : -1}
+                  onPointerEnter={(event) => {
+                    if (!reorder.editing && event.pointerType !== "touch") {
+                      showTooltip(event.currentTarget, category.label);
+                    }
+                  }}
+                  onPointerLeave={hideTooltip}
+                  onFocus={(event) => {
+                    if (!reorder.editing && event.currentTarget.matches(":focus-visible")) {
+                      showTooltip(event.currentTarget, category.label, true);
+                    }
+                  }}
+                  onBlur={hideTooltip}
+                  onKeyDown={(event) => {
+                    if (event.altKey) return;
+                    if (event.key === "Escape") {
+                      hideTooltip();
+                      if (reorder.editing) {
+                        event.preventDefault();
+                        reorder.exitEditing();
+                      }
+                      return;
+                    }
+                    if (reorder.editing) {
+                      if (event.key === "ArrowLeft") {
+                        event.preventDefault();
+                        reorder.moveTab(category.id, -1);
+                      } else if (event.key === "ArrowRight") {
+                        event.preventDefault();
+                        reorder.moveTab(category.id, 1);
+                      }
+                      return;
+                    }
+                    let nextIndex: number;
+                    switch (event.key) {
+                      case "ArrowRight": nextIndex = (index + 1) % visibleTabs.length; break;
+                      case "ArrowLeft": nextIndex = (index - 1 + visibleTabs.length) % visibleTabs.length; break;
+                      case "Home": nextIndex = 0; break;
+                      case "End": nextIndex = visibleTabs.length - 1; break;
+                      default: return;
+                    }
+                    event.preventDefault();
+                    onChange(visibleTabs[nextIndex].id);
+                    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
+                  }}
+                  onClick={() => {
+                    hideTooltip();
+                    onChange(category.id);
+                  }}
+                >
+                  <span className="settings-tab-icon" aria-hidden="true">{category.icon}</span>
+                  <span className="settings-tab-label">{category.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          {visibleTabs.length > 1 && (
+            <div className="settings-tabbar-actions">
+              {reorder.editing && (
+                <>
+                  <button
+                    type="button"
+                    className="settings-tabbar-action"
+                    data-settings-tab-move="left"
+                    aria-label={t("settings.categories.moveLeft")}
+                    disabled={!canMoveLeft}
+                    onClick={() => reorder.moveTab(activeCategory, -1)}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType !== "touch") showTooltip(event.currentTarget, t("settings.categories.moveLeft"));
+                    }}
+                    onPointerLeave={hideTooltip}
+                    onFocus={(event) => {
+                      if (event.currentTarget.matches(":focus-visible")) {
+                        showTooltip(event.currentTarget, t("settings.categories.moveLeft"), true);
+                      }
+                    }}
+                    onBlur={hideTooltip}
+                  >
+                    <ChevronLeft size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="settings-tabbar-action"
+                    data-settings-tab-move="right"
+                    aria-label={t("settings.categories.moveRight")}
+                    disabled={!canMoveRight}
+                    onClick={() => reorder.moveTab(activeCategory, 1)}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType !== "touch") showTooltip(event.currentTarget, t("settings.categories.moveRight"));
+                    }}
+                    onPointerLeave={hideTooltip}
+                    onFocus={(event) => {
+                      if (event.currentTarget.matches(":focus-visible")) {
+                        showTooltip(event.currentTarget, t("settings.categories.moveRight"), true);
+                      }
+                    }}
+                    onBlur={hideTooltip}
+                  >
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                </>
+              )}
               <button
-                key={category.id}
-                id={`settings-tab-${category.id}`}
-                className={`${active ? "active" : ""}${reorder.dragging === category.id ? " settings-tab-dragging" : ""}`}
-                data-settings-category={category.id}
                 type="button"
-                role="tab"
-                aria-selected={active}
-                aria-controls={`settings-panel-${category.id}`}
-                aria-label={category.label}
-                tabIndex={active ? 0 : -1}
-                onPointerDown={(event) => { hideTooltip(); reorder.onPointerDown(category.id, event); }}
-                onContextMenu={(event) => event.preventDefault()}
-                onDragStart={(event) => event.preventDefault()}
+                className={`settings-tabbar-action${reorder.editing ? " is-active" : ""}`}
+                data-settings-tab-reorder-toggle="true"
+                aria-pressed={reorder.editing}
+                aria-label={reorderToggleLabel}
+                onClick={() => {
+                  hideTooltip();
+                  reorder.toggleEditing();
+                }}
                 onPointerEnter={(event) => {
-                  if (event.pointerType !== "touch") showTooltip(event.currentTarget, category.label);
+                  if (event.pointerType !== "touch") showTooltip(event.currentTarget, reorderToggleLabel);
                 }}
                 onPointerLeave={hideTooltip}
                 onFocus={(event) => {
-                  if (event.currentTarget.matches(":focus-visible")) showTooltip(event.currentTarget, category.label, true);
+                  if (event.currentTarget.matches(":focus-visible")) {
+                    showTooltip(event.currentTarget, reorderToggleLabel, true);
+                  }
                 }}
                 onBlur={hideTooltip}
-                onKeyDown={(event) => {
-                  if (reorder.editing || event.altKey) return;
-                  let nextIndex: number;
-                  switch (event.key) {
-                    case "Escape": hideTooltip(); return;
-                    case "ArrowRight": nextIndex = (index + 1) % visibleTabs.length; break;
-                    case "ArrowLeft": nextIndex = (index - 1 + visibleTabs.length) % visibleTabs.length; break;
-                    case "Home": nextIndex = 0; break;
-                    case "End": nextIndex = visibleTabs.length - 1; break;
-                    default: return;
-                  }
-                  event.preventDefault();
-                  onChange(visibleTabs[nextIndex].id);
-                  event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("button")[nextIndex]?.focus();
-                }}
-                onClick={(event) => {
-                  hideTooltip();
-                  if (reorder.suppressClick()) { event.preventDefault(); return; }
-                  onChange(category.id);
-                }}
               >
-                <span className="settings-tab-icon" aria-hidden="true">{category.icon}</span>
-                <span className="settings-tab-label">{category.label}</span>
+                {reorder.editing ? <Check size={16} aria-hidden="true" /> : <ArrowLeftRight size={16} aria-hidden="true" />}
               </button>
-            );
-          })}
+            </div>
+          )}
         </div>
       </div>
       {tooltip && createPortal(

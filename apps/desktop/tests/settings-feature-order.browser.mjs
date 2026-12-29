@@ -7,11 +7,18 @@ import test from "node:test";
 import { build } from "esbuild";
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
-const browser = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]
-  .filter(Boolean).flatMap((root) => [
-    join(root, "Google/Chrome/Application/chrome.exe"),
-    join(root, "Microsoft/Edge/Application/msedge.exe"),
-  ]).find(existsSync);
+const browser = [
+  process.env.VRCS_BROWSER_PATH,
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  ...[process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]
+    .filter(Boolean).flatMap((root) => [
+      join(root, "Google/Chrome/Application/chrome.exe"),
+      join(root, "Microsoft/Edge/Application/msedge.exe"),
+    ]),
+].filter(Boolean).find(existsSync);
 
 for (const [width, systemReduced] of [[1200, false], [380, false], [1200, true]]) {
   test(`connection settings dynamically sink disabled features with grace period and scroll follow at ${width}px (reduced: ${systemReduced})`, {
@@ -199,7 +206,7 @@ for (const [width, systemReduced] of [[1200, false], [380, false], [1200, true]]
 
             // 1. First render is already partitioned: enabled on top, disabled on bottom, canonical within each group, without divider or graying.
             check(
-              JSON.stringify(order()) === JSON.stringify(['vrcx', 'lan_server', 'osc', 'osc_inbound', 'unitext', 'anki', 'external_api', 'mcp']),
+              JSON.stringify(order()) === JSON.stringify(['vrcx', 'lan_server', 'osc', 'osc_inbound', 'unitext', 'anki', 'external_api', 'mcp', 'lan_display']),
               'Initial render partitions enabled cards above disabled cards in canonical order: ' + JSON.stringify(order()),
             );
             check(!document.querySelector('.settings-disabled-divider'), 'No disabled divider is rendered');
@@ -269,7 +276,7 @@ for (const [width, systemReduced] of [[1200, false], [380, false], [1200, true]]
             check(order()[0] === 'vrcx', 'VRCX remains in place before grace period ends');
             await wait(() => order()[0] === 'lan_server');
             check(
-              JSON.stringify(order()) === JSON.stringify(['lan_server', 'osc', 'osc_inbound', 'unitext', 'anki', 'vrcx', 'external_api', 'mcp']),
+              JSON.stringify(order()) === JSON.stringify(['lan_server', 'osc', 'osc_inbound', 'unitext', 'anki', 'vrcx', 'external_api', 'mcp', 'lan_display']),
               'VRCX sinks to its canonical slot in the disabled section: ' + JSON.stringify(order()),
             );
             check(itemEl('vrcx') === vrcxNode, 'VRCX component was not unmounted when sinking');
@@ -287,7 +294,7 @@ for (const [width, systemReduced] of [[1200, false], [380, false], [1200, true]]
             clickSwitch('osc_inbound');
             await sleep(40);
             check(
-              JSON.stringify(order()) === JSON.stringify(['lan_server', 'osc', 'osc_inbound', 'unitext', 'anki', 'vrcx', 'external_api', 'mcp']),
+              JSON.stringify(order()) === JSON.stringify(['lan_server', 'osc', 'osc_inbound', 'unitext', 'anki', 'vrcx', 'external_api', 'mcp', 'lan_display']),
               'Validation failure does not falsely promote osc_inbound',
             );
 
@@ -300,7 +307,7 @@ for (const [width, systemReduced] of [[1200, false], [380, false], [1200, true]]
 
             clickSwitch('vrcx');
             check(
-              JSON.stringify(order()) === JSON.stringify(['vrcx', 'lan_server', 'osc', 'osc_inbound', 'unitext', 'anki', 'external_api', 'mcp']),
+              JSON.stringify(order()) === JSON.stringify(['vrcx', 'lan_server', 'osc', 'osc_inbound', 'unitext', 'anki', 'external_api', 'mcp', 'lan_display']),
               'Enabling VRCX immediately promotes it to its canonical slot in enabled section: ' + JSON.stringify(order()),
             );
             check(document.activeElement === switchFor('vrcx'), 'Keyboard focus stays on the VRCX switch after promotion');
@@ -333,9 +340,9 @@ for (const [width, systemReduced] of [[1200, false], [380, false], [1200, true]]
             // 7. Disable all remaining enabled cards -> full canonical order is restored.
             clickSwitch('vrcx');
             clickSwitch('lan_server');
-            await wait(() => JSON.stringify(order()) === JSON.stringify(['osc', 'osc_inbound', 'unitext', 'anki', 'vrcx', 'external_api', 'mcp', 'lan_server']));
+            await wait(() => JSON.stringify(order()) === JSON.stringify(['osc', 'osc_inbound', 'unitext', 'anki', 'vrcx', 'external_api', 'mcp', 'lan_server', 'lan_display']));
             check(
-              JSON.stringify(order()) === JSON.stringify(['osc', 'osc_inbound', 'unitext', 'anki', 'vrcx', 'external_api', 'mcp', 'lan_server']),
+              JSON.stringify(order()) === JSON.stringify(['osc', 'osc_inbound', 'unitext', 'anki', 'vrcx', 'external_api', 'mcp', 'lan_server', 'lan_display']),
               'Disabling all cards restores full canonical order: ' + JSON.stringify(order()),
             );
 
@@ -387,6 +394,7 @@ for (const [width, systemReduced] of [[1200, false], [380, false], [1200, true]]
       );
       const browserProcess = spawn(browser, [
         "--headless=new",
+        ...(process.platform === "win32" ? [] : ["--no-sandbox"]),
         "--remote-debugging-port=0",
         "--disable-gpu",
         "--no-first-run",
@@ -448,13 +456,20 @@ for (const [width, systemReduced] of [[1200, false], [380, false], [1200, true]]
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
         assert.equal(report, "PASS");
+        await send("Browser.close").catch(() => {});
       } finally {
         socket?.close();
-        browserProcess.kill();
-        await new Promise((resolve) => (browserProcess.exitCode !== null ? resolve() : browserProcess.once("exit", resolve)));
+        if (browserProcess.exitCode === null) {
+          browserProcess.kill();
+          await new Promise((resolve) => (browserProcess.exitCode !== null ? resolve() : browserProcess.once("exit", resolve)));
+        }
       }
     } finally {
-      rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      try {
+        rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch {
+        // Ignore residual browser profile lock races on teardown.
+      }
     }
   });
 }
