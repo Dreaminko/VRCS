@@ -115,6 +115,12 @@ test("embedded LAN secondary display web assets provide inline Chatbox composer,
   assert.ok(js.includes("/api/v1/subtitles?before_id="));
   assert.ok(js.includes('addEventListener("paste"'));
 
+  // Scroll-follow guards avoid smooth-scroll self-unpinning and browser scroll anchoring
+  assert.ok(js.includes("attachScrollFollowGuards"));
+  assert.ok(js.includes("autoScrollStageToBottom"));
+  assert.equal(js.includes('behavior: instant ? "auto" : "smooth"'), false);
+  assert.ok(css.includes("overflow-anchor: none;"));
+
   // Verify 4 locales in app.js define identical translation key sets
   const i18nMatch = js.match(/const I18N = (\{[\s\S]*?\n  \});/);
   assert.ok(i18nMatch, "I18N object must exist in app.js");

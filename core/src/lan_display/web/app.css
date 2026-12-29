@@ -512,6 +512,7 @@ button, [role="button"], [role="switch"] {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+  overflow-anchor: none;
   padding: 0 calc(14px + env(safe-area-inset-right, 0px)) 0 calc(14px + env(safe-area-inset-left, 0px));
 }
 .stage[hidden],
@@ -735,6 +736,7 @@ button, [role="button"], [role="switch"] {
   gap: 14px;
   margin-block: auto;
   overflow-y: auto;
+  overflow-anchor: none;
   scrollbar-width: none;
 }
 .compact-subtitle-stack::-webkit-scrollbar {

@@ -1308,6 +1308,10 @@
     if (prevConv !== state.conversationId) {
       renderedBubbles.clear();
       animateNewKeys.clear();
+      cancelStageReturnAnimation();
+      state.pinnedBottom = true;
+      state.compactPinnedBottom = true;
+      state.unreadCount = 0;
     }
     state.subtitles = Array.isArray(data.subtitles) ? data.subtitles : [];
     state.hasMoreHistory = Boolean(data.has_more);
@@ -1319,7 +1323,11 @@
     state.failedTranslations.clear();
     applyControlSnapshot(data);
     syncView();
-    if (state.pinnedBottom) scrollToBottom(true);
+    if (state.landscapeMode) {
+      if (state.compactPinnedBottom) autoScrollCompactToBottom();
+    } else if (state.pinnedBottom) {
+      scrollToBottom(true);
+    }
   }
 
   async function loadOlderHistory() {
@@ -1340,10 +1348,19 @@
         state.hasMoreHistory = Boolean(data.has_more);
         state.nextBeforeId = data.next_before_id ?? null;
         state.loadingOlder = false;
-        syncStage();
-        if (stage && uniqueOlder.length > 0) {
-          const delta = stage.scrollHeight - prevScrollHeight;
-          stage.scrollTop = prevScrollTop + Math.max(0, delta);
+        if (uniqueOlder.length > 0) {
+          cancelStageReturnAnimation();
+          syncStage();
+          if (stage) {
+            const delta = stage.scrollHeight - prevScrollHeight;
+            stage.scrollTop = prevScrollTop + Math.max(0, delta);
+            stagePrevScrollTop = stage.scrollTop;
+            if (stage.scrollHeight - stage.scrollTop - stage.clientHeight > STAGE_BOTTOM_THRESHOLD) {
+              setStagePinned(false);
+            }
+          }
+        } else {
+          syncStage();
         }
         return;
       }
@@ -1500,8 +1517,13 @@
         if (msg.utterance_id) {
           state.partials.delete(`${msg.source || "speaker"}:${msg.utterance_id}`);
           rubyStreamPrev.delete(`partial:${msg.source || "speaker"}:${msg.utterance_id}`);
-          syncStagePartials();
-          syncStageEmpty();
+          if (state.landscapeMode) {
+            syncCompactStage();
+          } else {
+            syncStagePartials();
+            syncStageEmpty();
+            autoScrollStageToBottom();
+          }
         }
         break;
       case "recognition_reset":
@@ -1511,8 +1533,13 @@
             rubyStreamPrev.delete(`partial:${key}`);
           }
         }
-        syncStagePartials();
-        syncStageEmpty();
+        if (state.landscapeMode) {
+          syncCompactStage();
+        } else {
+          syncStagePartials();
+          syncStageEmpty();
+          autoScrollStageToBottom();
+        }
         break;
       case "subtitle": {
         const sub = msg.subtitle;
@@ -1606,8 +1633,186 @@
     }
   }
 
+  const STAGE_BOTTOM_THRESHOLD = 48;
+  const COMPACT_BOTTOM_THRESHOLD = 24;
+  const TOUCH_UNPIN_SLOP_PX = 8;
+
+  let stageResizeObserver = null;
+  let stageScrollCleanup = null;
+  let stagePrevScrollTop = 0;
+  let stageReturnRaf = null;
+  let compactPrevScrollTop = 0;
+  let compactScrollCleanup = null;
+
+  function prefersReducedMotion() {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function isEditableTarget(target) {
+    return Boolean(
+      target
+      && typeof target.closest === "function"
+      && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]'),
+    );
+  }
+
+  function isScrollbarPointerDown(el, event) {
+    if (event.button !== 0 || event.target !== el) return false;
+    const bounds = el.getBoundingClientRect();
+    if (!el.offsetWidth || !bounds.width) return false;
+    if (isPortraitRotatedRoot(document.getElementById("app"))) {
+      const scale = bounds.height / el.offsetWidth;
+      const contentTop = bounds.top + el.clientLeft * scale;
+      const contentBottom = contentTop + el.clientWidth * scale;
+      return event.clientY < contentTop || event.clientY >= contentBottom;
+    }
+    const scale = bounds.width / el.offsetWidth;
+    const contentLeft = bounds.left + el.clientLeft * scale;
+    const contentRight = contentLeft + el.clientWidth * scale;
+    return event.clientX < contentLeft || event.clientX >= contentRight;
+  }
+
+  function cancelStageReturnAnimation() {
+    if (stageReturnRaf !== null) {
+      cancelAnimationFrame(stageReturnRaf);
+      stageReturnRaf = null;
+    }
+  }
+
+  function setStagePinned(pinned) {
+    if (!pinned) cancelStageReturnAnimation();
+    const changed = state.pinnedBottom !== pinned;
+    state.pinnedBottom = pinned;
+    if (pinned) state.unreadCount = 0;
+    if (changed || pinned) syncScrollLatestBtn();
+  }
+
+  function setCompactPinned(pinned) {
+    const changed = state.compactPinnedBottom !== pinned;
+    state.compactPinnedBottom = pinned;
+    if (pinned) state.unreadCount = 0;
+    if (changed || pinned) syncScrollLatestBtn();
+  }
+
+  function autoScrollStageToBottom() {
+    if (state.landscapeMode || !state.pinnedBottom || stageReturnRaf !== null) return;
+    const stage = document.getElementById("stage");
+    if (!stage) return;
+    stage.scrollTop = stage.scrollHeight;
+    stagePrevScrollTop = stage.scrollTop;
+  }
+
+  function autoScrollCompactToBottom() {
+    if (!state.landscapeMode || prefs.compactScrollMode !== "scroll" || !state.compactPinnedBottom) return;
+    const stackEl = document.getElementById("compact-stack");
+    if (!stackEl) return;
+    stackEl.scrollTop = stackEl.scrollHeight;
+    compactPrevScrollTop = stackEl.scrollTop;
+  }
+
+  function attachScrollFollowGuards(el, opts) {
+    let touchLast = null;
+    let touchDownAccum = 0;
+    let pointerActive = false;
+
+    const pauseIfScrollable = () => {
+      if (opts.isActive() && el.scrollTop > 0) opts.setPinned(false);
+    };
+
+    const resumeIfAtBottom = () => {
+      if (!opts.isActive() || opts.isPinned()) return;
+      const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
+      if (maxTop - el.scrollTop <= opts.threshold) opts.setPinned(true);
+    };
+
+    const onWheel = (ev) => {
+      if (!opts.isActive() || ev.defaultPrevented || ev.ctrlKey) return;
+      if (ev.deltaY < 0) pauseIfScrollable();
+      else if (ev.deltaY > 0) resumeIfAtBottom();
+    };
+
+    const onPointerDown = (ev) => {
+      if (!opts.isActive()) return;
+      pointerActive = true;
+      if (ev.button === 1 || isScrollbarPointerDown(el, ev)) pauseIfScrollable();
+    };
+
+    const onPointerEnd = () => {
+      pointerActive = false;
+    };
+
+    const onTouchStart = (ev) => {
+      const pt = ev.touches.length === 1 ? ev.touches[0] : null;
+      touchLast = pt ? { x: pt.clientX, y: pt.clientY } : null;
+      touchDownAccum = 0;
+    };
+
+    const onTouchMove = (ev) => {
+      const pt = ev.touches.length === 1 ? ev.touches[0] : null;
+      if (opts.isActive() && touchLast && pt && !ev.defaultPrevented) {
+        const rotated = isPortraitRotatedRoot(document.getElementById("app"));
+        const dy = rotated ? -(pt.clientX - touchLast.x) : (pt.clientY - touchLast.y);
+        const dx = rotated ? (pt.clientY - touchLast.y) : (pt.clientX - touchLast.x);
+        if (dy > 0 && dy >= Math.abs(dx)) {
+          touchDownAccum += dy;
+          if (touchDownAccum >= TOUCH_UNPIN_SLOP_PX) pauseIfScrollable();
+        } else if (dy < -2) {
+          touchDownAccum = 0;
+          resumeIfAtBottom();
+        }
+      }
+      touchLast = pt ? { x: pt.clientX, y: pt.clientY } : null;
+    };
+
+    const onTouchEnd = () => {
+      touchLast = null;
+      touchDownAccum = 0;
+    };
+
+    const onScroll = () => {
+      if (!opts.isActive()) return;
+      const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
+      const curTop = el.scrollTop;
+      const animating = Boolean(opts.isAnimating && opts.isAnimating());
+      if (opts.isPinned()) {
+        if (pointerActive && !animating && curTop < Math.min(opts.getPrevTop(), maxTop) - 1) {
+          opts.setPinned(false);
+        }
+      } else if (!animating) {
+        if (maxTop <= 1 || (curTop > opts.getPrevTop() && maxTop - curTop <= opts.threshold)) {
+          opts.setPinned(true);
+        }
+      }
+      opts.setPrevTop(curTop);
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: true });
+    el.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: true });
+    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchcancel", onTouchEnd);
+    el.addEventListener("scroll", onScroll, { passive: true });
+
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+      el.removeEventListener("scroll", onScroll);
+    };
+  }
+
   function onStageContentUpdated(isNewItem, partialOnly) {
-    if (!state.pinnedBottom && isNewItem) {
+    const inCompactScroll = state.landscapeMode && prefs.compactScrollMode === "scroll";
+    const following = inCompactScroll ? state.compactPinnedBottom : state.pinnedBottom;
+    if (!following && isNewItem && (!state.landscapeMode || inCompactScroll)) {
       state.unreadCount += 1;
     }
     if (partialOnly) {
@@ -1622,22 +1827,78 @@
     }
     syncScrollLatestBtn();
     if (!state.landscapeMode && state.pinnedBottom) {
-      scrollToBottom(false);
+      autoScrollStageToBottom();
     }
   }
 
   function scrollToBottom(instant) {
     const stage = document.getElementById("stage");
     if (!stage) return;
-    state.pinnedBottom = true;
-    state.unreadCount = 0;
-    syncScrollLatestBtn();
-    requestAnimationFrame(() => {
-      stage.scrollTo({
-        top: stage.scrollHeight,
-        behavior: instant ? "auto" : "smooth",
-      });
-    });
+    cancelStageReturnAnimation();
+    setStagePinned(true);
+    const maxTop = Math.max(0, stage.scrollHeight - stage.clientHeight);
+    if (instant || prefersReducedMotion() || maxTop - stage.scrollTop <= 1) {
+      stage.scrollTop = stage.scrollHeight;
+      stagePrevScrollTop = stage.scrollTop;
+      return;
+    }
+
+    const maxAnimatedDist = Math.max(stage.clientHeight * 1.5, 900);
+    if (maxTop - stage.scrollTop > maxAnimatedDist) {
+      stage.scrollTop = Math.max(stage.scrollTop, maxTop - maxAnimatedDist);
+      stagePrevScrollTop = stage.scrollTop;
+    }
+    const startTop = stage.scrollTop;
+    const ratio = Math.min(1, Math.max(0, maxTop - startTop) / maxAnimatedDist);
+    const durationMs = Math.round(240 + 140 * Math.sqrt(ratio));
+    let startTime = null;
+
+    const step = (ts) => {
+      const el = document.getElementById("stage");
+      if (!el || !state.pinnedBottom || state.landscapeMode) {
+        stageReturnRaf = null;
+        return;
+      }
+      if (startTime === null) startTime = ts;
+      const progress = durationMs > 0 ? Math.min(1, (ts - startTime) / durationMs) : 1;
+      if (progress >= 1) {
+        stageReturnRaf = null;
+        el.scrollTop = el.scrollHeight;
+        stagePrevScrollTop = el.scrollTop;
+        return;
+      }
+      const ease = 1 - Math.pow(1 - progress, 3);
+      const liveMax = Math.max(0, el.scrollHeight - el.clientHeight);
+      const nextTop = startTop + (liveMax - startTop) * ease;
+      el.scrollTop = liveMax <= el.scrollTop ? liveMax : Math.max(el.scrollTop, nextTop);
+      stagePrevScrollTop = el.scrollTop;
+      stageReturnRaf = requestAnimationFrame(step);
+    };
+    stageReturnRaf = requestAnimationFrame(step);
+  }
+
+  function teardownMainShellObservers() {
+    cancelStageReturnAnimation();
+    if (stageScrollCleanup) {
+      stageScrollCleanup();
+      stageScrollCleanup = null;
+    }
+    if (stageResizeObserver) {
+      stageResizeObserver.disconnect();
+      stageResizeObserver = null;
+    }
+    if (compactScrollCleanup) {
+      compactScrollCleanup();
+      compactScrollCleanup = null;
+    }
+    if (compactResizeObserver) {
+      compactResizeObserver.disconnect();
+      compactResizeObserver = null;
+    }
+    if (composerResizeObserver) {
+      composerResizeObserver.disconnect();
+      composerResizeObserver = null;
+    }
   }
 
   // Shell & Incremental DOM Synchronizers
@@ -1647,6 +1908,7 @@
     if (!root) return;
     if (!state.authChecked) {
       if (shellMode !== "loading") {
+        teardownMainShellObservers();
         shellMode = "loading";
         renderedBubbles.clear();
         root.innerHTML = `<div class="stage-empty"><div class="empty-stage"><strong>${escapeHtml(t("connecting"))}</strong></div></div>`;
@@ -1654,6 +1916,7 @@
       return;
     }
     if (!state.authenticated && state.requireAuth) {
+      teardownMainShellObservers();
       shellMode = "auth";
       renderedBubbles.clear();
       root.innerHTML = buildAuthHtml();
@@ -1734,17 +1997,76 @@
   }
 
   function bindStageScroll() {
+    if (stageScrollCleanup) {
+      stageScrollCleanup();
+      stageScrollCleanup = null;
+    }
+    if (stageResizeObserver) {
+      stageResizeObserver.disconnect();
+      stageResizeObserver = null;
+    }
     const stage = document.getElementById("stage");
     if (!stage) return;
-    stage.addEventListener("scroll", () => {
-      const distance = stage.scrollHeight - stage.scrollTop - stage.clientHeight;
-      const atBottom = distance <= 64;
-      if (atBottom !== state.pinnedBottom) {
-        state.pinnedBottom = atBottom;
-        if (atBottom) state.unreadCount = 0;
-        syncScrollLatestBtn();
+    stagePrevScrollTop = stage.scrollTop;
+
+    const detachGuards = attachScrollFollowGuards(stage, {
+      threshold: STAGE_BOTTOM_THRESHOLD,
+      isActive: () => !state.landscapeMode,
+      isPinned: () => state.pinnedBottom,
+      setPinned: setStagePinned,
+      isAnimating: () => stageReturnRaf !== null,
+      getPrevTop: () => stagePrevScrollTop,
+      setPrevTop: (v) => { stagePrevScrollTop = v; },
+    });
+
+    const onKeyDown = (ev) => {
+      if (ev.defaultPrevented || ev.altKey || ev.metaKey) return;
+      if (state.activePanel || state.openDropdown || state.filterMenuOpen || state.composerDetailsOpen) return;
+      const inCompactScroll = state.landscapeMode && prefs.compactScrollMode === "scroll";
+      const activeEl = inCompactScroll
+        ? document.getElementById("compact-stack")
+        : (!state.landscapeMode ? document.getElementById("stage") : null);
+      if (!activeEl) return;
+      const target = ev.target instanceof Element ? ev.target : null;
+      if (target && target !== document.body && target !== document.documentElement && !activeEl.contains(target)) return;
+      if (isEditableTarget(target)) return;
+      if (ev.ctrlKey && ev.key !== "Home" && ev.key !== "End") return;
+      const reverseSpace = ev.key === " " && ev.shiftKey && !target?.closest('button, a[href], [role="button"]');
+      if (ev.key === "ArrowUp" || ev.key === "PageUp" || ev.key === "Home" || reverseSpace) {
+        if (activeEl.scrollTop > 0) {
+          if (inCompactScroll) setCompactPinned(false);
+          else setStagePinned(false);
+        }
+      } else if (ev.key === "End" || ev.key === "ArrowDown" || ev.key === "PageDown") {
+        const maxTop = Math.max(0, activeEl.scrollHeight - activeEl.clientHeight);
+        const threshold = inCompactScroll ? COMPACT_BOTTOM_THRESHOLD : STAGE_BOTTOM_THRESHOLD;
+        if (ev.key === "End" || maxTop - activeEl.scrollTop <= threshold) {
+          if (inCompactScroll) setCompactPinned(true);
+          else setStagePinned(true);
+        }
       }
-    }, { passive: true });
+    };
+    document.addEventListener("keydown", onKeyDown);
+
+    if (typeof ResizeObserver === "function") {
+      stageResizeObserver = new ResizeObserver(() => {
+        if (state.landscapeMode) return;
+        if (state.pinnedBottom) {
+          autoScrollStageToBottom();
+        } else if (stage.scrollHeight - stage.clientHeight <= 1) {
+          setStagePinned(true);
+        }
+      });
+      stageResizeObserver.observe(stage);
+      if (stage.firstElementChild) {
+        stageResizeObserver.observe(stage.firstElementChild, { box: "border-box" });
+      }
+    }
+
+    stageScrollCleanup = () => {
+      detachGuards();
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }
 
   function autoResizeTextarea(ta) {
@@ -1768,10 +2090,10 @@
     const h = Math.max(54, Math.round(shell.offsetHeight || 54));
     root.style.setProperty("--composer-clearance", `${h + (state.landscapeMode ? 18 : 26)}px`);
     if (state.landscapeMode) {
-      scheduleCompactReflow();
+      if (prefs.compactScrollMode === "scroll") autoScrollCompactToBottom();
+      else scheduleCompactReflow();
     } else if (state.pinnedBottom) {
-      const stage = document.getElementById("stage");
-      if (stage) stage.scrollTop = stage.scrollHeight;
+      autoScrollStageToBottom();
     }
   }
 
@@ -1899,11 +2221,13 @@
 
   async function setLandscapeMode(enable) {
     if (enable) {
+      cancelStageReturnAnimation();
       state.landscapeMode = true;
       state.compactChatboxOpen = false;
       state.compactFontOpen = false;
       state.compactHeaderIdle = false;
       state.compactPinnedBottom = true;
+      state.unreadCount = 0;
       state.activePanel = null;
       state.filterMenuOpen = false;
       state.composerDetailsOpen = false;
@@ -2436,22 +2760,42 @@
   }
 
   function bindCompactStageObservers() {
+    if (compactScrollCleanup) {
+      compactScrollCleanup();
+      compactScrollCleanup = null;
+    }
     if (compactResizeObserver) {
       compactResizeObserver.disconnect();
       compactResizeObserver = null;
     }
     const contentEl = document.getElementById("compact-content");
-    if (contentEl && typeof ResizeObserver === "function") {
-      compactResizeObserver = new ResizeObserver(() => scheduleCompactReflow());
-      compactResizeObserver.observe(contentEl);
-    }
     const stackEl = document.getElementById("compact-stack");
+    if (typeof ResizeObserver === "function" && (contentEl || stackEl)) {
+      compactResizeObserver = new ResizeObserver(() => {
+        if (!state.landscapeMode) return;
+        if (prefs.compactScrollMode === "scroll") {
+          if (state.compactPinnedBottom) {
+            autoScrollCompactToBottom();
+          } else if (stackEl && stackEl.scrollHeight - stackEl.clientHeight <= 1) {
+            setCompactPinned(true);
+          }
+          return;
+        }
+        scheduleCompactReflow();
+      });
+      if (contentEl) compactResizeObserver.observe(contentEl);
+      if (stackEl) compactResizeObserver.observe(stackEl);
+    }
     if (stackEl) {
-      stackEl.addEventListener("scroll", () => {
-        if (prefs.compactScrollMode !== "scroll") return;
-        const dist = stackEl.scrollHeight - stackEl.scrollTop - stackEl.clientHeight;
-        state.compactPinnedBottom = dist <= 24;
-      }, { passive: true });
+      compactPrevScrollTop = stackEl.scrollTop;
+      compactScrollCleanup = attachScrollFollowGuards(stackEl, {
+        threshold: COMPACT_BOTTOM_THRESHOLD,
+        isActive: () => state.landscapeMode && prefs.compactScrollMode === "scroll",
+        isPinned: () => state.compactPinnedBottom,
+        setPinned: setCompactPinned,
+        getPrevTop: () => compactPrevScrollTop,
+        setPrevTop: (v) => { compactPrevScrollTop = v; },
+      });
     }
   }
 
@@ -2619,11 +2963,18 @@
       const rendered = groups.map((g, idx) => renderCompactGroupRowHtml(g, idx === groups.length - 1));
       const sig = `scroll|${prefs.compactFontSize}|${prefs.displayMode}|${rendered.map((r) => r.sig).join("||")}`;
       if (lastCompactSignature !== sig) {
+        const prevTop = stackEl.scrollTop;
         lastCompactSignature = sig;
         stackEl.innerHTML = rendered.map((r) => r.html).join("");
+        if (!state.compactPinnedBottom) {
+          stackEl.scrollTop = prevTop;
+          compactPrevScrollTop = stackEl.scrollTop;
+        }
       }
       if (state.compactPinnedBottom) {
-        stackEl.scrollTop = stackEl.scrollHeight;
+        autoScrollCompactToBottom();
+      } else if (stackEl.scrollHeight - stackEl.clientHeight <= 1) {
+        setCompactPinned(true);
       }
       return;
     }
@@ -2652,7 +3003,11 @@
   function syncScrollLatestBtn() {
     const el = document.getElementById("scroll-btn-host");
     if (!el) return;
-    if (state.pinnedBottom || state.landscapeMode) {
+    const inCompactScroll = state.landscapeMode && prefs.compactScrollMode === "scroll";
+    const pinned = state.landscapeMode
+      ? (!inCompactScroll || state.compactPinnedBottom)
+      : state.pinnedBottom;
+    if (pinned) {
       if (el.innerHTML !== "") el.innerHTML = "";
       return;
     }
@@ -3235,6 +3590,12 @@
         }
         syncComposerQuickBar();
         syncComposerDetails(true);
+        if (state.landscapeMode) {
+          setCompactPinned(true);
+          autoScrollCompactToBottom();
+        } else {
+          scrollToBottom(true);
+        }
         showToast(t("sentToast"));
         return;
       }
@@ -3748,7 +4109,7 @@
     }
     if (action === "toggle-compact-scroll") {
       prefs.compactScrollMode = prefs.compactScrollMode === "scroll" ? "fit" : "scroll";
-      state.compactPinnedBottom = true;
+      setCompactPinned(true);
       savePrefs();
       syncTopbar();
       lastCompactSignature = "";
@@ -3810,7 +4171,12 @@
       return;
     }
     if (action === "scroll-latest") {
-      scrollToBottom(false);
+      if (state.landscapeMode && prefs.compactScrollMode === "scroll") {
+        setCompactPinned(true);
+        autoScrollCompactToBottom();
+      } else {
+        scrollToBottom(false);
+      }
       return;
     }
     if (action === "load-older") {
@@ -4215,10 +4581,10 @@
         window.scrollTo(0, 0);
       }
       if (state.landscapeMode) {
-        scheduleCompactReflow();
+        if (prefs.compactScrollMode === "scroll") autoScrollCompactToBottom();
+        else scheduleCompactReflow();
       } else if (state.pinnedBottom) {
-        const stage = document.getElementById("stage");
-        if (stage) stage.scrollTop = stage.scrollHeight;
+        autoScrollStageToBottom();
       }
     };
     window.visualViewport.addEventListener("resize", syncViewport);
