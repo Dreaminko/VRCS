@@ -329,25 +329,11 @@ export const SubtitleBubble = memo(function SubtitleBubble({
 
   const longPress = useBubbleLongPress({
     enabled: !selectionMode && Boolean(onAnalyzeSentence) && !analyzingTarget && menuPosition === null,
-    secondaryEnabled: analysisAvailable && !analyzingTarget && menuPosition === null,
-    bubbleRef,
-    mine,
     onTrigger: () => {
       if (bubbleRef.current) {
         prevBubbleHeightRef.current = bubbleRef.current.getBoundingClientRect().height;
       }
       triggerBreakdown();
-    },
-    onSecondaryTrigger: () => {
-      if (!selected) onClearSelection();
-      setHoveredWord(null);
-      if (bubbleRef.current) {
-        prevBubbleHeightRef.current = bubbleRef.current.getBoundingClientRect().height;
-      }
-      triggerAnalysis(completedSentenceAnalysis, { openPopover: false });
-    },
-    onDeferredContextMenu: (clientX, clientY) => {
-      openContextMenu(clientX, clientY);
     },
   });
 
@@ -468,7 +454,6 @@ export const SubtitleBubble = memo(function SubtitleBubble({
       aria-current={focused ? "true" : undefined}
       onContextMenu={(event) => {
         event.preventDefault();
-        if (longPress.handleContextMenu(event.clientX, event.clientY)) return;
         openContextMenu(event.clientX, event.clientY);
       }}
     >
@@ -483,28 +468,11 @@ export const SubtitleBubble = memo(function SubtitleBubble({
       </div>
       <div
         ref={bubbleRef}
-        className="bubble"
+        className={`bubble${longPress.holding ? " is-long-pressing" : ""}`}
         onPointerDown={longPress.onPointerDown}
         onMouseDown={() => setHoveredWord(null)}
         onMouseLeave={() => setHoveredWord(null)}
       >
-        {longPress.ring && (
-          <svg
-            className={`bubble-long-press-ring is-${longPress.ring.phase}`}
-            data-action={longPress.ring.action}
-            viewBox={`0 0 ${longPress.ring.width} ${longPress.ring.height}`}
-            aria-hidden="true"
-          >
-            <path
-              ref={longPress.pathRef}
-              d={longPress.ring.path}
-              pathLength={1}
-              strokeDasharray="1 2"
-              strokeDashoffset={1}
-              style={{ opacity: 0 }}
-            />
-          </svg>
-        )}
         <p
           className="bubble-original"
           lang={contentLanguageTag(subtitle.language)}

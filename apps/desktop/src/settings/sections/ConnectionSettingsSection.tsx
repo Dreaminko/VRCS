@@ -726,12 +726,13 @@ export function ConnectionSettingsSection({
       </div>
       <div
         className="connections-settings-list"
-        ref={featureOrder.containerRef}
+        ref={featureOrder.bindContainerRef}
         {...featureOrder.containerProps}
       >
         {featureOrder.orderedIds.map((id) => (
           <div
             key={id}
+            ref={featureOrder.bindItemRef(id)}
             className="connections-feature-item"
             data-feature-order-id={id}
           >

@@ -1350,7 +1350,11 @@
         "connections": "接続",
         "about": "このアプリについて",
         "vrOverlay": "VR Overlay",
-        "vision": "ビジョン"
+        "vision": "ビジョン",
+        "reorder": "タブを並び替え",
+        "reorderDone": "並び替えを完了",
+        "moveLeft": "タブを左へ移動",
+        "moveRight": "タブを右へ移動"
       },
       "about": {
         "version": "バージョン {{version}}",
