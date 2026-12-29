@@ -1,13 +1,13 @@
 {
-  "version": "0.7.2-nightly.20261227",
-  "notes": "VRCS 0.7.2-nightly.20261227 Nightly (2026-12-27, `4b74202`)\n\n### Changes\n- **deps**: upgrade windows and windows-sys to 0.101 (`e12368f`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/fe64e3b58c64bff421209f9627520beab2754ec2...4b74202e598af94ba6b436b782c17885952329b9)",
-  "pub_date": "2026-12-27T20:54:12.5181084Z",
+  "version": "0.7.3-nightly.20261228",
+  "notes": "VRCS 0.7.3-nightly.20261228 Nightly (2026-12-28, `8ee039f`)\n\n### Features\n- **core**: add offline Japanese Ruby annotation service and schema v56 (`9946009`)\n- **anki**: render optional Ruby annotations on exported cards (`b356fb6`)\n- **desktop**: add Ruby annotation rendering, settings, and dictionary manager (`0fa8d8f`)\n- **vr-overlay**: render Ruby annotations in headset and wrist panels (`cdffe38`)\n- **desktop**: add middle truncation, safe triangle, and smooth AI streaming (`d551b79`)\n- **desktop**: replace local delete and reset modals with anchored Popconfirm (`f35a0ff`)\n\n### Fixes\n- **core**: reject unavailable recognition and translation switches atomically (`f9bc665`)\n- **core**: probe the requested or assigned model without silent fallback (`fe9d22b`)\n- **desktop**: show which model passed connection diagnostics (`937e28e`)\n- **deps**: use patched zbus for all Linux D-Bus clients (`2101e70`)\n- **deps**: use patched zbus for all Linux D-Bus clients (`97aacdc`)\n- **vr_overlay**: align cfg gates for macOS and Windows vr-preview builds (`bf09e68`)\n- **vr_overlay**: gate ControlAction::region_id on VR targets in debug builds (`fdecfae`)\n- **deps**: pin windows-core to 0.62 for webview2-com and wasapi compatibility (`7b54fa3`)\n- **ci**: use rolling tags for Linux package verification containers (`7933652`)\n- **desktop**: pin recovery disclosures and sync token status in connection cards (`0a168f9`)\n- **onboarding**: surface ASR errors, add catalog retry, and unblock mic skip (`9a9b54e`)\n\n### Improvements\n- sync contributor guides and add llama runtime drift tests (`c433906`)\n- **desktop**: replace global toggle and scrollbar engines with SegmentedToggleGroup and pure CSS scrollbars (`21b18d9`)\n- **core**: replace CaptureError and pass-through facades with AppOpError (`f26155f`)\n\n- ...and 6 more changes.\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/4b74202e598af94ba6b436b782c17885952329b9...8ee039feacba7408f08a108e58fa55802eaa2432)",
+  "pub_date": "2026-12-29T01:05:12.8400378Z",
   "platforms": {
     "windows-x86_64-standard": {
-      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261227/VRCS-0.7.2-nightly.20261227-windows-x64.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL1k0RW9FQUxka24rZnJBUzhXVFZIc0VrOHF6V0xUSVVvNDJFL29hQmZXWkVic1phRng2ZE1BMVVVVW4xUTJROURnTWR1TURJR1NLaWY3QlUydnlmWndBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDA0ODQ5CWZpbGU6VlJDU18wLjcuMi1uaWdodGx5LjIwMjYxMjI3X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjcuMi1uaWdodGx5LjIwMjYxMjI3CjBiQUtkTHFWbFpPRlloS21aK3NPZDlFdlp2ak15NFJ4RXpHSnpmaE5zbTUya0JmbDg0NExKNHdkTHJnbjZXVnAxZE1ybmhSZmxyUkhWMDlRNEpNRURnPT0K"
+      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261228/VRCS-0.7.3-nightly.20261228-windows-x64.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL2FYWm4rUUh4elZyRjI5Yi9LV2YwWlFFc0RnMk9Dci9tb3dOaXhVU2U0eS9ZdW5SVzRLVWxacG1iSFhhVU4ydzF6RkhiRG84N1pCL2Q3Sld3aHJRV3cwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTA2MzA5CWZpbGU6VlJDU18wLjcuMy1uaWdodGx5LjIwMjYxMjI4X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjcuMy1uaWdodGx5LjIwMjYxMjI4CmJHT1JOdGEwNHI5dDBrMkQwaGxHRFdzMnB5bDZiZzI2blMxTXFMdCtmc1UybjFNWkhyZlNVOExFODZxVW1YaFl3bEVpMG1MMWJ4UVlDY1hRTGkrUkNnPT0K"
     }
   },
-  "build_date": "2026-12-27",
-  "source_sha": "4b74202e598af94ba6b436b782c17885952329b9"
+  "build_date": "2026-12-28",
+  "source_sha": "8ee039feacba7408f08a108e58fa55802eaa2432"
 }
