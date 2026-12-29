@@ -238,6 +238,10 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
   scroll-padding-bottom: var(--live-bottom-clearance);
 }
 
+.app-scroll-region-live[data-following-live="false"] {
+  overflow-anchor: auto;
+}
+
 .app-scroll-region-settings,
 .app-scroll-region:has(> .workspace-settings) {
   scrollbar-gutter: auto;

@@ -322,6 +322,7 @@ export function DesktopShell({
           page={page}
           scrollRef={liveScroll.liveScrollRef}
           onScroll={liveScroll.onLiveScroll}
+          followingLive={liveScroll.followingLiveSubtitles}
           chatbox={chatboxMounted && (
             <Suspense fallback={<ChatboxLoadingFallback />}>
               <ChatboxComposer

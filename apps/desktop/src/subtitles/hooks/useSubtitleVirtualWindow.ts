@@ -357,6 +357,40 @@ function measureListOffsetTop(
   return Math.max(0, anchorRect.top - scrollRect.top + scrollRegion.scrollTop);
 }
 
+type VisibleRowAnchor = {
+  id: string;
+  topOffset: number;
+};
+
+function captureVisibleRowAnchor(
+  scrollRegion: HTMLElement,
+  list: HTMLElement,
+): VisibleRowAnchor | null {
+  const scrollTopEdge = scrollRegion.getBoundingClientRect().top;
+  const scrollPadTop = parseFloat(window.getComputedStyle(scrollRegion).scrollPaddingTop) || 0;
+  const visibleTopEdge = scrollTopEdge + scrollPadTop;
+  let fallback: VisibleRowAnchor | null = null;
+  for (const row of list.querySelectorAll<HTMLElement>("[data-subtitle-id]")) {
+    const rect = row.getBoundingClientRect();
+    const id = row.dataset.subtitleId;
+    if (!id) continue;
+    if (!fallback && rect.bottom > scrollTopEdge) {
+      fallback = { id, topOffset: rect.top - scrollTopEdge };
+    }
+    if (rect.bottom > visibleTopEdge) {
+      return { id, topOffset: rect.top - scrollTopEdge };
+    }
+  }
+  return fallback;
+}
+
+function findSubtitleRowById(list: HTMLElement, id: string): HTMLElement | null {
+  for (const row of list.querySelectorAll<HTMLElement>("[data-subtitle-id]")) {
+    if (row.dataset.subtitleId === id) return row;
+  }
+  return null;
+}
+
 export function useSubtitleVirtualWindow({
   items,
   scrollContainerRef,
@@ -378,6 +412,8 @@ export function useSubtitleVirtualWindow({
   const layoutSyncCountRef = useRef(0);
   const hasSyncedScrollRef = useRef(false);
   const needsBottomPinRef = useRef(false);
+  const visibleAnchorRef = useRef<VisibleRowAnchor | null>(null);
+  const lastDomScrollTopRef = useRef(0);
   const anchorBottomRef = useRef(anchorBottom);
   anchorBottomRef.current = anchorBottom;
   const rangeRef = useRef<{ startIndex: number; endIndex: number }>({ startIndex: 0, endIndex: -1 });
@@ -545,14 +581,17 @@ export function useSubtitleVirtualWindow({
     listOffsetTopRef.current = listOffsetTop;
     viewportHeightRef.current = viewportHeight;
     scrollTopRef.current = scrollRegion.scrollTop;
+    lastDomScrollTopRef.current = scrollRegion.scrollTop;
+    visibleAnchorRef.current = null;
     layoutSyncCountRef.current = 0;
     bumpVersion();
   }, [bumpVersion, listRef, rowSelector, scrollContainerRef]);
 
-  // Commit shifted heights & keys after render (StrictMode-safe).
+  // Commit shifted heights, synchronously measure mounted rows before window resync, and stabilize anchors.
   useLayoutEffect(() => {
     if (resetCache) {
       measuredHeightsRef.current = new Map();
+      visibleAnchorRef.current = null;
       if (keys.length === 0) {
         hasSyncedScrollRef.current = false;
         needsBottomPinRef.current = false;
@@ -568,6 +607,34 @@ export function useSubtitleVirtualWindow({
 
     const scrollRegion = scrollContainerRef.current;
     const list = listRef.current;
+    let rowHeightsChanged = false;
+
+    if (list && shouldVirtualize) {
+      const mountedIndices: number[] = [];
+      for (const segment of segments) {
+        if (segment.type === "item") mountedIndices.push(segment.index);
+      }
+      const rowElements = list.querySelectorAll<HTMLElement>(rowSelector);
+      if (rowElements.length === mountedIndices.length) {
+        for (let position = 0; position < rowElements.length; position += 1) {
+          const index = mountedIndices[position];
+          const measuredHeight = measureRowHeight(rowElements[position]);
+          if (!(measuredHeight > 0)) continue;
+          const previous = measuredHeightsRef.current.get(index);
+          if (previous !== undefined && Math.abs(previous - measuredHeight) <= HEIGHT_CHANGE_EPSILON) {
+            continue;
+          }
+          measuredHeightsRef.current.set(index, measuredHeight);
+          layoutRef.current.heights[index] = measuredHeight;
+          rowHeightsChanged = true;
+        }
+        if (rowHeightsChanged) {
+          layoutRef.current.offsets = computePrefixOffsets(layoutRef.current.heights, gap);
+          if (anchorBottom) needsBottomPinRef.current = true;
+        }
+      }
+    }
+
     if (scrollRegion && list) {
       if (!anchorBottom) {
         needsBottomPinRef.current = false;
@@ -575,6 +642,29 @@ export function useSubtitleVirtualWindow({
         needsBottomPinRef.current = false;
         onStickToBottom?.();
       }
+
+      const prevAnchor = visibleAnchorRef.current;
+      if (
+        !anchorBottom
+        && !disabled
+        && !resetCache
+        && !listPopulated
+        && prependDelta === 0
+        && prevAnchor !== null
+        && Math.abs(scrollRegion.scrollTop - lastDomScrollTopRef.current) <= HEIGHT_CHANGE_EPSILON
+      ) {
+        const anchorRow = findSubtitleRowById(list, prevAnchor.id);
+        if (anchorRow) {
+          const currentOffset = anchorRow.getBoundingClientRect().top - scrollRegion.getBoundingClientRect().top;
+          const drift = currentOffset - prevAnchor.topOffset;
+          if (Math.abs(drift) > HEIGHT_CHANGE_EPSILON) {
+            scrollRegion.scrollTop = Math.max(0, scrollRegion.scrollTop + drift);
+          }
+        } else if (frontEvictionDelta > 0) {
+          scrollRegion.scrollTop = effectiveScrollTop;
+        }
+      }
+
       if (!disabled && keys.length > 0) {
         hasSyncedScrollRef.current = true;
       }
@@ -582,13 +672,17 @@ export function useSubtitleVirtualWindow({
       if (viewportHeightRef.current === 0 && scrollRegion.clientHeight > 0) {
         viewportHeightRef.current = scrollRegion.clientHeight;
       }
-      if (
-        prependDelta === 0
+
+      const scrollMismatch = prependDelta === 0
         && (
           Math.abs(scrollRegion.scrollTop - scrollTopRef.current) > HEIGHT_CHANGE_EPSILON
           || Math.abs(scrollRegion.scrollTop - effectiveScrollTop) > HEIGHT_CHANGE_EPSILON
-        )
-      ) {
+        );
+
+      if (rowHeightsChanged) {
+        scrollTopRef.current = scrollRegion.scrollTop;
+        bumpVersion();
+      } else if (scrollMismatch) {
         if (layoutSyncCountRef.current < MAX_SYNC_LAYOUT_RESYNCS) {
           layoutSyncCountRef.current += 1;
           syncScroll(scrollRegion.scrollTop);
@@ -598,6 +692,11 @@ export function useSubtitleVirtualWindow({
       } else {
         layoutSyncCountRef.current = 0;
       }
+
+      lastDomScrollTopRef.current = scrollRegion.scrollTop;
+      visibleAnchorRef.current = !anchorBottom && !disabled && keys.length > 0
+        ? captureVisibleRowAnchor(scrollRegion, list)
+        : null;
     }
   });
 
@@ -612,6 +711,10 @@ export function useSubtitleVirtualWindow({
 
     const onScroll = () => {
       layoutSyncCountRef.current = 0;
+      lastDomScrollTopRef.current = scrollRegion.scrollTop;
+      if (!anchorBottomRef.current && listRef.current) {
+        visibleAnchorRef.current = captureVisibleRowAnchor(scrollRegion, listRef.current);
+      }
       syncScroll();
     };
     scrollRegion.addEventListener("scroll", onScroll, { passive: true });
@@ -626,12 +729,12 @@ export function useSubtitleVirtualWindow({
       scrollRegion.removeEventListener("scroll", onScroll);
       resizeObserver?.disconnect();
     };
-  }, [scrollContainerRef, syncScroll]);
+  }, [listRef, scrollContainerRef, syncScroll]);
 
   const pinnedKey = pinnedIndices?.length ? pinnedIndices.join(",") : "";
   const mountedRangeKey = `${shouldVirtualize ? 1 : 0}:${windowRange.startIndex}:${windowRange.endIndex}:${items.length}:${pinnedKey}`;
 
-  // Observe mounted subtitle rows with a single ResizeObserver to cache real row heights.
+  // Observe mounted subtitle rows with a single ResizeObserver for async post-mount height changes.
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list || !shouldVirtualize || typeof ResizeObserver === "undefined") return;
@@ -645,7 +748,6 @@ export function useSubtitleVirtualWindow({
     if (rowElements.length !== mountedIndices.length) return;
 
     const elementToIndex = new WeakMap<Element, number>();
-    let changed = false;
 
     const recordHeight = (index: number, measuredHeight: number) => {
       if (!(measuredHeight > 0)) return false;
@@ -668,23 +770,16 @@ export function useSubtitleVirtualWindow({
           updated = true;
         }
       }
-      if (updated) bumpVersion();
+      if (updated) {
+        if (anchorBottomRef.current) needsBottomPinRef.current = true;
+        bumpVersion();
+      }
     });
 
     for (let position = 0; position < rowElements.length; position += 1) {
       const element = rowElements[position];
-      const index = mountedIndices[position];
-      elementToIndex.set(element, index);
-      const rectHeight = measureRowHeight(element);
-      if (recordHeight(index, rectHeight)) {
-        changed = true;
-      }
+      elementToIndex.set(element, mountedIndices[position]);
       observer.observe(element);
-    }
-
-    if (changed) {
-      if (anchorBottomRef.current) needsBottomPinRef.current = true;
-      bumpVersion();
     }
 
     return () => observer.disconnect();

@@ -8,6 +8,7 @@ export function WorkspaceFrame({
   chatbox,
   scrollRef,
   onScroll,
+  followingLive,
   children,
 }: {
   page: Page;
@@ -15,6 +16,7 @@ export function WorkspaceFrame({
   chatbox?: ReactNode;
   scrollRef: RefObject<HTMLDivElement | null>;
   onScroll: UIEventHandler<HTMLDivElement>;
+  followingLive?: boolean;
   children: ReactNode;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -80,6 +82,7 @@ export function WorkspaceFrame({
       <div
         key={page}
         className={`app-scroll-region app-scroll-region-${page}`}
+        data-following-live={page === "live" && followingLive !== undefined ? String(followingLive) : undefined}
         ref={scrollRef}
         onScroll={onScroll}
       >

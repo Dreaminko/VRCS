@@ -1,4 +1,13 @@
 .conversation { display: flex; flex-direction: column; gap: 22px; }
+[data-virtual-spacer],
+.streaming-message {
+  overflow-anchor: none;
+  transition: none;
+}
+.app-scroll-region-live[data-following-live="false"] .message-group:not(.streaming-message),
+.app-scroll-region-live[data-following-live="false"] .world-marker {
+  overflow-anchor: auto;
+}
 .workspace-live > .conversation,
 .conversation-stage > .conversation { flex: 1; }
 .conversation-stage {
