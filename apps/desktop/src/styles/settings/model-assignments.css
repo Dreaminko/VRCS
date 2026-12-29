@@ -648,7 +648,7 @@
   .custom-llama-dialog-form .api-profile-form-grid { grid-template-columns: minmax(0, 1fr); }
   .custom-llama-path-row { flex-wrap: wrap; }
 }
-@media (max-width: 420px) {
+@media (max-width: 480px) {
   .local-models-section .local-translation-device-grid > .field {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
