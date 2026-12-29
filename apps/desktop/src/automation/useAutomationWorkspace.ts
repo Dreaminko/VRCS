@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { subscribeCoreAutomationExecuted } from "../core-client/useCoreEventStream";
 import { automationApi } from "./api";
@@ -11,6 +11,10 @@ import type {
   AutomationUndoInfo,
 } from "./types";
 
+function formatError(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
+}
+
 export function useAutomationWorkspace(active: boolean) {
   const [rules, setRules] = useState<AutomationRule[]>([]);
   const [paused, setPaused] = useState(false);
@@ -18,6 +22,16 @@ export function useAutomationWorkspace(active: boolean) {
   const [context, setContext] = useState<AutomationContext | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const rulesRef = useRef(rules);
+  rulesRef.current = rules;
+
+  const clearError = useCallback(() => {
+    setError(null);
+  }, []);
+
+  const reportError = useCallback((reason: unknown) => {
+    setError(formatError(reason));
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -29,7 +43,7 @@ export function useAutomationWorkspace(active: boolean) {
       setContext(data.context);
       setError(null);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(formatError(reason));
     } finally {
       setLoading(false);
     }
@@ -48,34 +62,57 @@ export function useAutomationWorkspace(active: boolean) {
   }, [active, refresh]);
 
   const createRule = useCallback(async (input: AutomationInput): Promise<AutomationRule> => {
-    const created = await automationApi.create(input);
-    setRules((prev) => [...prev, created]);
-    return created;
+    setError(null);
+    try {
+      const created = await automationApi.create(input);
+      setRules((prev) => [...prev, created]);
+      return created;
+    } catch (reason) {
+      setError(formatError(reason));
+      throw reason;
+    }
   }, []);
 
   const updateRule = useCallback(async (id: string, input: AutomationInput): Promise<AutomationRule> => {
-    const updated = await automationApi.update(id, input);
-    setRules((prev) => prev.map((item) => (item.id === id ? updated : item)));
-    return updated;
+    setError(null);
+    try {
+      const updated = await automationApi.update(id, input);
+      setRules((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      return updated;
+    } catch (reason) {
+      setError(formatError(reason));
+      throw reason;
+    }
   }, []);
 
   const toggleRule = useCallback(async (id: string, enabled: boolean) => {
+    setError(null);
     setRules((prev) => prev.map((item) => (item.id === id ? { ...item, enabled } : item)));
     try {
       await automationApi.setEnabled(id, enabled);
     } catch (reason) {
       setRules((prev) => prev.map((item) => (item.id === id ? { ...item, enabled: !enabled } : item)));
+      setError(formatError(reason));
       throw reason;
     }
   }, []);
 
   const deleteRule = useCallback(async (id: string) => {
-    await automationApi.delete(id);
-    setRules((prev) => prev.filter((item) => item.id !== id));
+    setError(null);
+    try {
+      await automationApi.delete(id);
+      setRules((prev) => prev.filter((item) => item.id !== id));
+    } catch (reason) {
+      setError(formatError(reason));
+      throw reason;
+    }
   }, []);
 
   const reorderRules = useCallback(async (ids: string[]) => {
+    let previousRules = rulesRef.current;
+    setError(null);
     setRules((prev) => {
+      previousRules = prev;
       const byId = new Map(prev.map((rule) => [rule.id, rule]));
       return ids
         .map((id, index) => {
@@ -84,18 +121,36 @@ export function useAutomationWorkspace(active: boolean) {
         })
         .filter((rule): rule is AutomationRule => rule !== null);
     });
-    await automationApi.reorder(ids);
+    try {
+      await automationApi.reorder(ids);
+    } catch (reason) {
+      setRules(previousRules);
+      setError(formatError(reason));
+      throw reason;
+    }
   }, []);
 
   const togglePaused = useCallback(async (nextPaused: boolean) => {
-    const res = await automationApi.setPaused(nextPaused);
-    setPaused(res.paused);
+    setError(null);
+    try {
+      const res = await automationApi.setPaused(nextPaused);
+      setPaused(res.paused);
+    } catch (reason) {
+      setError(formatError(reason));
+      throw reason;
+    }
   }, []);
 
   const runRuleNow = useCallback(async (id: string): Promise<AutomationRunRecord> => {
-    const res = await automationApi.runNow(id);
-    setUndo(res.undo);
-    return res.run;
+    setError(null);
+    try {
+      const res = await automationApi.runNow(id);
+      setUndo(res.undo);
+      return res.run;
+    } catch (reason) {
+      setError(formatError(reason));
+      throw reason;
+    }
   }, []);
 
   const testRule = useCallback((id: string, input: AutomationTestInput) => {
@@ -103,9 +158,15 @@ export function useAutomationWorkspace(active: boolean) {
   }, []);
 
   const undoLast = useCallback(async () => {
-    const res = await automationApi.undo();
-    if (res.undone) setUndo(null);
-    return res;
+    setError(null);
+    try {
+      const res = await automationApi.undo();
+      if (res.undone) setUndo(null);
+      return res;
+    } catch (reason) {
+      setError(formatError(reason));
+      throw reason;
+    }
   }, []);
 
   const loadRuns = useCallback((id: string) => {
@@ -119,6 +180,8 @@ export function useAutomationWorkspace(active: boolean) {
     context,
     loading,
     error,
+    clearError,
+    reportError,
     refresh,
     createRule,
     updateRule,

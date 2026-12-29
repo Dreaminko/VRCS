@@ -4236,7 +4236,8 @@
         "executed": "已执行自动化：{{name}}",
         "failed": "自动化执行失败：{{name}}",
         "ruleDeleted": "已删除自动化“{{name}}”。",
-        "flowDeleted": "已删除流程。"
+        "flowDeleted": "已删除流程。",
+        "undoFailed": "无法撤销上一次自动化操作。"
       },
       "templates": {
         "worldJapanese": {

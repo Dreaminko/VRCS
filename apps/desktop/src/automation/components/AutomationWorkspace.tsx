@@ -93,6 +93,22 @@ export function AutomationWorkspace({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [wristBusyId, setWristBusyId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [reordering, setReordering] = useState(false);
+  const [togglingPaused, setTogglingPaused] = useState(false);
+  const [undoingLast, setUndoingLast] = useState(false);
+  const [duplicatingIds, setDuplicatingIds] = useState<Set<string>>(() => new Set());
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+  const [togglingIds, setTogglingIds] = useState<Set<string>>(() => new Set());
+  const busyIdRef = useRef<string | null>(null);
+  const wristBusyIdRef = useRef<string | null>(null);
+  const creatingRef = useRef(false);
+  const reorderingRef = useRef(false);
+  const togglingPausedRef = useRef(false);
+  const undoingLastRef = useRef(false);
+  const duplicatingIdsRef = useRef<Set<string>>(new Set());
+  const deletingIdsRef = useRef<Set<string>>(new Set());
+  const togglingIdsRef = useRef<Set<string>>(new Set());
 
   const effectiveWristItems = useMemo<VrOverlayWristMenuItemId[]>(
     () => (wristMenuItems && wristMenuItems.length > 0 ? [...wristMenuItems] : [...FALLBACK_WRIST_MENU_ITEMS]),
@@ -110,7 +126,7 @@ export function AutomationWorkspace({
     effectiveWristItems.includes(makeAutomationWristMenuItemId(ruleId));
 
   const handleToggleWristMenu = async (ruleId: string) => {
-    if (!onUpdateWristMenuItems) return;
+    if (!onUpdateWristMenuItems || wristBusyIdRef.current === ruleId) return;
     const itemId = makeAutomationWristMenuItemId(ruleId);
     const pinned = effectiveWristItems.includes(itemId);
     if (pinned && effectiveWristItems.length <= 1) return;
@@ -118,10 +134,15 @@ export function AutomationWorkspace({
     const next = pinned
       ? effectiveWristItems.filter((item) => item !== itemId)
       : [...effectiveWristItems, itemId];
+    wristBusyIdRef.current = ruleId;
     setWristBusyId(ruleId);
     try {
+      ws.clearError();
       await onUpdateWristMenuItems(next);
+    } catch (reason) {
+      ws.reportError(reason);
     } finally {
+      wristBusyIdRef.current = null;
       setWristBusyId(null);
     }
   };
@@ -129,17 +150,33 @@ export function AutomationWorkspace({
   const handleDeleteRule = async (ruleId: string) => {
     const latestRules = rulesRef.current;
     const removedIndex = latestRules.findIndex((item) => item.id === ruleId);
-    if (removedIndex === -1) return;
+    if (removedIndex === -1) {
+      deletingIdsRef.current.delete(ruleId);
+      setDeletingIds(new Set(deletingIdsRef.current));
+      return;
+    }
     const removedRule = structuredClone(latestRules[removedIndex]);
     const itemId = makeAutomationWristMenuItemId(ruleId);
     const latestWristItems = effectiveWristItemsRef.current;
     const removedWristIndex = latestWristItems.indexOf(itemId);
     const wasPinned = removedWristIndex !== -1;
 
-    await ws.deleteRule(ruleId);
+    try {
+      await ws.deleteRule(ruleId);
+    } catch {
+      return;
+    } finally {
+      deletingIdsRef.current.delete(ruleId);
+      setDeletingIds(new Set(deletingIdsRef.current));
+    }
+
     const updateWrist = onUpdateWristMenuItemsRef.current;
     if (wasPinned && updateWrist && latestWristItems.length > 1) {
-      await updateWrist(latestWristItems.filter((item) => item !== itemId)).catch(() => undefined);
+      try {
+        await updateWrist(latestWristItems.filter((item) => item !== itemId));
+      } catch (reason) {
+        ws.reportError(reason);
+      }
     }
 
     showUndoToast({
@@ -158,7 +195,11 @@ export function AutomationWorkspace({
         const insertAt = Math.min(Math.max(0, removedIndex), currentIds.length);
         currentIds.splice(insertAt, 0, restored.id);
         if (currentIds.length > 1) {
-          await ws.reorderRules(currentIds).catch(() => undefined);
+          try {
+            await ws.reorderRules(currentIds);
+          } catch {
+            // Reorder rollback and error reporting are handled by useAutomationWorkspace.
+          }
         }
         const latestUpdateWrist = onUpdateWristMenuItemsRef.current;
         if (wasPinned && latestUpdateWrist) {
@@ -171,10 +212,23 @@ export function AutomationWorkspace({
             MAX_WRIST_MENU_ITEMS,
           );
           if (nextWristItems !== effectiveWristItemsRef.current) {
-            await latestUpdateWrist(nextWristItems).catch(() => undefined);
+            try {
+              await latestUpdateWrist(nextWristItems);
+            } catch (reason) {
+              ws.reportError(reason);
+            }
           }
         }
       },
+    });
+  };
+
+  const requestDeleteRule = (ruleId: string) => {
+    if (deletingIdsRef.current.has(ruleId)) return;
+    deletingIdsRef.current.add(ruleId);
+    setDeletingIds(new Set(deletingIdsRef.current));
+    ruleListMotion.scheduleRemove(ruleId, () => {
+      void handleDeleteRule(ruleId);
     });
   };
 
@@ -193,49 +247,145 @@ export function AutomationWorkspace({
   }, [onDirtyChange]);
 
   const handleCreateBlank = async () => {
-    const created = await ws.createRule({
-      name: t("automation.defaults.newName"),
-      icon: "workflow",
-      color: "blue",
-      enabled: true,
-      definition: {
-        format_version: 1,
-        trigger: {
-          type: "condition.matched",
-          cooldown_ms: 1500,
-          stop_propagation_on_match: false,
-          combinator: "all",
-          conditions: [],
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    setCreating(true);
+    try {
+      const created = await ws.createRule({
+        name: t("automation.defaults.newName"),
+        icon: "workflow",
+        color: "blue",
+        enabled: true,
+        definition: {
+          format_version: 1,
+          trigger: {
+            type: "condition.matched",
+            cooldown_ms: 1500,
+            stop_propagation_on_match: false,
+            combinator: "all",
+            conditions: [],
+          },
+          blocks: [],
+          flows: [],
         },
-        blocks: [],
-        flows: [],
-      },
-    });
-    setEditingId(created.id);
+      });
+      setEditingId(created.id);
+    } catch {
+      // Error state is recorded by useAutomationWorkspace.
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
   };
 
   const handleCreateFromTemplate = async (template: AutomationTemplate) => {
-    const created = await ws.createRule(template.build(presets, t));
-    setEditingId(created.id);
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    setCreating(true);
+    try {
+      const created = await ws.createRule(template.build(presets, t));
+      setEditingId(created.id);
+    } catch {
+      // Error state is recorded by useAutomationWorkspace.
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
   };
 
   const handleDuplicate = async (rule: AutomationRule) => {
-    await ws.createRule({
-      name: `${rule.name} (${t("automation.actions.copySuffix")})`,
-      icon: rule.icon,
-      color: rule.color,
-      enabled: false,
-      definition: structuredClone(rule.definition),
-    });
+    if (duplicatingIdsRef.current.has(rule.id)) return;
+    duplicatingIdsRef.current.add(rule.id);
+    setDuplicatingIds(new Set(duplicatingIdsRef.current));
+    try {
+      await ws.createRule({
+        name: `${rule.name} (${t("automation.actions.copySuffix")})`,
+        icon: rule.icon,
+        color: rule.color,
+        enabled: false,
+        definition: structuredClone(rule.definition),
+      });
+    } catch {
+      // Error state is recorded by useAutomationWorkspace.
+    } finally {
+      duplicatingIdsRef.current.delete(rule.id);
+      setDuplicatingIds(new Set(duplicatingIdsRef.current));
+    }
   };
 
   const handleReorder = async (index: number, delta: -1 | 1) => {
+    if (reorderingRef.current) return;
     const nextIndex = index + delta;
     if (nextIndex < 0 || nextIndex >= ws.rules.length) return;
     const ids = ws.rules.map((r) => r.id);
     const [moved] = ids.splice(index, 1);
     ids.splice(nextIndex, 0, moved);
-    await ws.reorderRules(ids);
+    reorderingRef.current = true;
+    setReordering(true);
+    try {
+      await ws.reorderRules(ids);
+    } catch {
+      // Rollback and error state are handled by useAutomationWorkspace.
+    } finally {
+      reorderingRef.current = false;
+      setReordering(false);
+    }
+  };
+
+  const handleTogglePaused = async () => {
+    if (togglingPausedRef.current) return;
+    togglingPausedRef.current = true;
+    setTogglingPaused(true);
+    try {
+      await ws.togglePaused(!ws.paused);
+    } catch {
+      // Error state is recorded by useAutomationWorkspace.
+    } finally {
+      togglingPausedRef.current = false;
+      setTogglingPaused(false);
+    }
+  };
+
+  const handleUndoLast = async () => {
+    if (undoingLastRef.current) return;
+    undoingLastRef.current = true;
+    setUndoingLast(true);
+    try {
+      await ws.undoLast();
+    } catch {
+      // Error state is recorded by useAutomationWorkspace.
+    } finally {
+      undoingLastRef.current = false;
+      setUndoingLast(false);
+    }
+  };
+
+  const handleToggleRule = async (ruleId: string, checked: boolean) => {
+    if (togglingIdsRef.current.has(ruleId)) return;
+    togglingIdsRef.current.add(ruleId);
+    setTogglingIds(new Set(togglingIdsRef.current));
+    try {
+      await ws.toggleRule(ruleId, checked);
+    } catch {
+      // Rollback and error state are handled by useAutomationWorkspace.
+    } finally {
+      togglingIdsRef.current.delete(ruleId);
+      setTogglingIds(new Set(togglingIdsRef.current));
+    }
+  };
+
+  const handleRunRuleNow = async (ruleId: string) => {
+    if (busyIdRef.current === ruleId) return;
+    busyIdRef.current = ruleId;
+    setBusyId(ruleId);
+    try {
+      await ws.runRuleNow(ruleId);
+    } catch {
+      // Error state is recorded by useAutomationWorkspace.
+    } finally {
+      busyIdRef.current = null;
+      setBusyId(null);
+    }
   };
 
   if (editingRule) {
@@ -292,7 +442,8 @@ export function AutomationWorkspace({
               type="button"
               className="secondary-button automation-compact-button automation-undo-btn"
               data-tooltip={t("automation.actions.undoLast", { name: ws.undo.automation_name })}
-              onClick={() => void ws.undoLast()}
+              disabled={undoingLast}
+              onClick={() => void handleUndoLast()}
             >
               <Undo2 size={14} aria-hidden="true" />
               <span>{t("automation.actions.undoLast", { name: ws.undo.automation_name })}</span>
@@ -301,7 +452,8 @@ export function AutomationWorkspace({
           <button
             type="button"
             className={`secondary-button automation-compact-button ${ws.paused ? "is-warning" : ""}`}
-            onClick={() => void ws.togglePaused(!ws.paused)}
+            disabled={togglingPaused}
+            onClick={() => void handleTogglePaused()}
           >
             {ws.paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
             <span>{t(ws.paused ? "automation.actions.resumeAll" : "automation.actions.pauseAll")}</span>
@@ -309,6 +461,7 @@ export function AutomationWorkspace({
           <button
             type="button"
             className="primary-button automation-compact-button"
+            disabled={creating}
             onClick={() => void handleCreateBlank()}
           >
             <Plus size={15} aria-hidden="true" />
@@ -353,7 +506,7 @@ export function AutomationWorkspace({
 
       <div className="automation-surface-body">
         {ws.error && (
-          <InlineAlert tone="error" compact>
+          <InlineAlert tone="error" compact onClose={ws.clearError}>
             {ws.error}
           </InlineAlert>
         )}
@@ -372,6 +525,7 @@ export function AutomationWorkspace({
               primaryAction={{
                 label: t("automation.actions.new"),
                 icon: <Plus size={14} aria-hidden="true" />,
+                disabled: creating,
                 onClick: () => void handleCreateBlank(),
               }}
             />
@@ -379,6 +533,9 @@ export function AutomationWorkspace({
             <div className="automation-card-grid" ref={ruleListMotion.bindContainerRef}>
               {ws.rules.map((rule, index) => {
                 const removing = ruleListMotion.isRemoving(rule.id);
+                const deleting = deletingIds.has(rule.id);
+                const duplicating = duplicatingIds.has(rule.id);
+                const toggling = togglingIds.has(rule.id);
                 return (
                 <article
                   key={rule.id}
@@ -393,6 +550,7 @@ export function AutomationWorkspace({
                     <button
                       type="button"
                       className="automation-shortcut-card-main"
+                      disabled={removing || deleting}
                       onClick={() => setEditingId(rule.id)}
                     >
                       <span className={`automation-badge automation-accent-${rule.color}`}>
@@ -448,8 +606,8 @@ export function AutomationWorkspace({
                         title={t("automation.editor.enabled")}
                         hideLabel
                         checked={rule.enabled}
-                        disabled={false}
-                        onChange={(checked) => void ws.toggleRule(rule.id, checked)}
+                        disabled={toggling || removing || deleting}
+                        onChange={(checked) => void handleToggleRule(rule.id, checked)}
                       />
                     </div>
                   </div>
@@ -458,15 +616,8 @@ export function AutomationWorkspace({
                     <button
                       type="button"
                       className="secondary-button automation-card-run-btn"
-                      disabled={busyId === rule.id}
-                      onClick={async () => {
-                        setBusyId(rule.id);
-                        try {
-                          await ws.runRuleNow(rule.id);
-                        } finally {
-                          setBusyId(null);
-                        }
-                      }}
+                      disabled={busyId === rule.id || removing || deleting}
+                      onClick={() => void handleRunRuleNow(rule.id)}
                     >
                       <Play size={12} aria-hidden="true" />
                       <span>{t("automation.actions.runNow")}</span>
@@ -475,7 +626,9 @@ export function AutomationWorkspace({
                       {vrOverlayEnabled && onUpdateWristMenuItems && (() => {
                         const pinned = isPinnedToWristMenu(rule.id);
                         const disabled =
-                          wristBusyId === rule.id
+                          removing
+                          || deleting
+                          || wristBusyId === rule.id
                           || (pinned ? effectiveWristItems.length <= 1 : wristMenuFull);
                         const tooltip = pinned
                           ? t("automation.vrMenu.removeTooltip")
@@ -499,7 +652,7 @@ export function AutomationWorkspace({
                       <button
                         type="button"
                         className="automation-block-tool"
-                        disabled={index === 0}
+                        disabled={index === 0 || reordering || removing || deleting}
                         data-tooltip={t("automation.actions.moveUp")}
                         aria-label={t("automation.actions.moveUp")}
                         onClick={() => void handleReorder(index, -1)}
@@ -509,7 +662,7 @@ export function AutomationWorkspace({
                       <button
                         type="button"
                         className="automation-block-tool"
-                        disabled={index === ws.rules.length - 1}
+                        disabled={index === ws.rules.length - 1 || reordering || removing || deleting}
                         data-tooltip={t("automation.actions.moveDown")}
                         aria-label={t("automation.actions.moveDown")}
                         onClick={() => void handleReorder(index, 1)}
@@ -519,6 +672,7 @@ export function AutomationWorkspace({
                       <button
                         type="button"
                         className="automation-block-tool"
+                        disabled={duplicating || removing || deleting}
                         data-tooltip={t("automation.actions.duplicate")}
                         aria-label={t("automation.actions.duplicate")}
                         onClick={() => void handleDuplicate(rule)}
@@ -530,8 +684,8 @@ export function AutomationWorkspace({
                         className="automation-block-tool danger"
                         data-tooltip={t("common.delete")}
                         aria-label={t("common.delete")}
-                        disabled={removing}
-                        onClick={() => ruleListMotion.scheduleRemove(rule.id, () => void handleDeleteRule(rule.id))}
+                        disabled={removing || deleting}
+                        onClick={() => requestDeleteRule(rule.id)}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -554,6 +708,7 @@ export function AutomationWorkspace({
                 key={tpl.id}
                 type="button"
                 className="automation-template-card"
+                disabled={creating}
                 onClick={() => void handleCreateFromTemplate(tpl)}
               >
                 <span className={`automation-badge automation-accent-${tpl.color}`}>

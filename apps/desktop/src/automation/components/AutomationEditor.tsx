@@ -18,6 +18,7 @@ import {
   Layers3,
   LayoutGrid,
   ListFilter,
+  LoaderCircle,
   LogOut,
   MessageSquarePlus,
   MessageSquareText,
@@ -386,7 +387,9 @@ export function AutomationEditor({
   const [aiOpen, setAiOpen] = useState(false);
   const [aiInitialized, setAiInitialized] = useState(false);
   const [runsLoading, setRunsLoading] = useState(false);
+  const [runsError, setRunsError] = useState<string | null>(null);
   const [runs, setRuns] = useState<AutomationRunRecord[]>([]);
+  const runsRequestIdRef = useRef(0);
   const [drag, setDrag] = useState<DragSession | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [conditionDropTarget, setConditionDropTarget] = useState<ConditionDropSlot | null>(null);
@@ -410,7 +413,7 @@ export function AutomationEditor({
   const historyFadesRef = useRef<HTMLDivElement | null>(null);
   const historyScrollEdges = useScrollEdges(
     historyScrollRef,
-    `${historyPresence.mounted ? 1 : 0}:${runs.length}`,
+    `${historyPresence.mounted ? 1 : 0}:${runs.length}:${runsLoading ? 1 : 0}:${runsError ? 1 : 0}`,
     { targetRef: historyFadesRef },
   );
   const settleTimerRef = useRef<number | null>(null);
@@ -983,14 +986,20 @@ export function AutomationEditor({
   }, [dirty, draft, onRunNow, onSave, rule.id]);
 
   const refreshHistory = useCallback(async () => {
+    const requestId = ++runsRequestIdRef.current;
     try {
       setRunsLoading(true);
+      setRunsError(null);
       const list = await onLoadRuns(rule.id);
+      if (!mountedRef.current || runsRequestIdRef.current !== requestId) return;
       setRuns(list);
-    } catch {
-      // Ignore transient load error in drawer
+    } catch (reason) {
+      if (!mountedRef.current || runsRequestIdRef.current !== requestId) return;
+      setRunsError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      setRunsLoading(false);
+      if (mountedRef.current && runsRequestIdRef.current === requestId) {
+        setRunsLoading(false);
+      }
     }
   }, [onLoadRuns, rule.id]);
 
@@ -2504,11 +2513,29 @@ export function AutomationEditor({
                 className="automation-library-scroll"
                 onScroll={historyScrollEdges.update}
               >
-                {runs.length === 0 ? (
-                  <div className="automation-history-empty">
-                    <History size={20} aria-hidden="true" />
-                    <p>{t("automation.history.empty")}</p>
+                {runsError && (
+                  <InlineAlert
+                    tone="error"
+                    compact
+                    className="automation-history-alert"
+                    actionLabel={t("common.retry")}
+                    onAction={() => void refreshHistory()}
+                  >
+                    {runsError}
+                  </InlineAlert>
+                )}
+                {runsLoading && runs.length === 0 ? (
+                  <div className="automation-history-loading" role="status">
+                    <LoaderCircle size={20} className="spinning" aria-hidden="true" />
+                    <p>{t("common.loading")}</p>
                   </div>
+                ) : runs.length === 0 ? (
+                  runsError ? null : (
+                    <div className="automation-history-empty">
+                      <History size={20} aria-hidden="true" />
+                      <p>{t("automation.history.empty")}</p>
+                    </div>
+                  )
                 ) : (
                   <ul className="automation-history-list">
                     {runs.map((run) => {

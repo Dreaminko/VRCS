@@ -4236,7 +4236,8 @@
         "executed": "Automation ran: {{name}}",
         "failed": "Automation failed: {{name}}",
         "ruleDeleted": "Deleted automation “{{name}}”.",
-        "flowDeleted": "Deleted flow."
+        "flowDeleted": "Deleted flow.",
+        "undoFailed": "Could not undo the last automation."
       },
       "templates": {
         "worldJapanese": {
