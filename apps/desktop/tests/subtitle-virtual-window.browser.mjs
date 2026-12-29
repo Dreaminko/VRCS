@@ -8,6 +8,9 @@ import { build } from "esbuild";
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const browser = [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
   "/usr/bin/google-chrome",
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
@@ -134,13 +137,14 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
           );
         }
 
-        let liveScrollApi, setLiveScrollFocus, setLiveScrollPage;
+        let liveScrollApi, setLiveScrollFocus, setLiveScrollPage, setFocusHarnessSubs;
         function LiveScrollFocusHarness() {
           const [page, setPage] = useState('live');
           const [focusedId, setFocusedId] = useState(null);
-          const [subs] = useState(() => Array.from({ length: 60 }, (_, i) => makeSub(60 - i)));
+          const [subs, setSubs] = useState(() => Array.from({ length: 60 }, (_, i) => makeSub(60 - i)));
           setLiveScrollFocus = (id) => flushSync(() => setFocusedId(id));
           setLiveScrollPage = (next) => flushSync(() => setPage(next));
+          setFocusHarnessSubs = (updater) => flushSync(() => setSubs(updater));
           liveScrollApi = useLiveConversationScroll({
             page,
             activeConversationId: 'virtual-test',
@@ -153,7 +157,8 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
             <div
               ref={liveScrollApi.liveScrollRef}
               onScroll={liveScrollApi.onLiveScroll}
-              className="app-scroll-region live-scroll-focus-harness"
+              data-following-live={String(liveScrollApi.followingLiveSubtitles)}
+              className="app-scroll-region app-scroll-region-live live-scroll-focus-harness"
               style={{ height: 520, overflowY: 'auto', padding: 24 }}
             >
               {page === 'live' ? (
@@ -307,6 +312,97 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
           check(focusRegion().scrollTop === 300, 'Clearing focusedSubtitleId off-live must not reset non-live scrollTop');
           setLiveScrollPage('live');
           await wait(() => Boolean(focusRegion().querySelector('[data-subtitle-id="60"]')) && liveScrollApi.followingLiveSubtitles, 'returning to live re-anchors at bottom');
+
+          // 9. History anchoring & downward-intent guard across upward scroll, delayed translation, and 400-item front eviction
+          const makeTallSub = (id, withLongTranslation = true) => ({
+            id,
+            conversation_id: 'virtual-test',
+            text: 'Conversational utterance #' + id + ' that wraps onto multiple lines so its real rendered height significantly exceeds the 72px bubble estimate used before measurement.',
+            source: id % 2 === 0 ? 'microphone' : 'speaker',
+            language: 'en',
+            created_at: '2026-10-31T00:00:00Z',
+            started_at: null,
+            ended_at: null,
+            translations: withLongTranslation ? [{
+              text: '这是一段多行双语延迟译文测试内容（编号 ' + id + '），用于验证虚拟列表在重新测量高度、异步插入多行译文以及 400 条上限淘汰最旧消息时，当前阅读锚点不会发生额外跳动。',
+              source_language: 'en',
+              target_language: 'zh-CN',
+              provider: 'local',
+              model: null,
+              created_at: '2026-10-31T00:00:00Z',
+            }] : [],
+          });
+
+          setFocusHarnessSubs(() => Array.from({ length: 400 }, (_, i) => makeTallSub(400 - i, (400 - i) <= 350 || (400 - i) > 395)));
+          await wait(() => Boolean(focusRegion().querySelector('[data-subtitle-id="400"]')), '400 tall items mounted at bottom');
+          const fRegion = focusRegion();
+          fRegion.scrollTop = fRegion.scrollHeight;
+          await new Promise((r) => setTimeout(r, 60));
+
+          // 9a. Pause near bottom (within 48px threshold) and ensure anchor-driven scrollTop increase does NOT falsely resume following
+          fRegion.dispatchEvent(new WheelEvent('wheel', { deltaY: -36, bubbles: true }));
+          fRegion.scrollTop = Math.max(0, fRegion.scrollHeight - fRegion.clientHeight - 36);
+          await new Promise((r) => setTimeout(r, 60));
+          check(liveScrollApi.followingLiveSubtitles === false, 'Expected following to pause after upward wheel');
+          const findFirstVisibleIn = (el) => {
+            const topEdge = el.getBoundingClientRect().top;
+            for (const row of el.querySelectorAll('[data-subtitle-id]')) {
+              const rect = row.getBoundingClientRect();
+              if (rect.bottom > topEdge + 4) {
+                return { id: row.dataset.subtitleId, offset: rect.top - topEdge };
+              }
+            }
+            return null;
+          };
+          const nearBottomAnchorBefore = findFirstVisibleIn(fRegion);
+          check(Boolean(nearBottomAnchorBefore), 'Expected visible anchor near bottom');
+
+          // Inject delayed multiline translations into mounted rows above the anchor
+          setFocusHarnessSubs((cur) => cur.map((item) => (
+            item.id >= 391 && item.id <= 394 ? makeTallSub(item.id, true) : item
+          )));
+          await new Promise((r) => setTimeout(r, 80));
+          const nearBottomAnchorAfter = fRegion.querySelector('[data-subtitle-id="' + nearBottomAnchorBefore.id + '"]');
+          check(Boolean(nearBottomAnchorAfter), 'Near-bottom anchor stayed mounted after delayed translation');
+          const nearBottomDrift = Math.abs(
+            (nearBottomAnchorAfter.getBoundingClientRect().top - fRegion.getBoundingClientRect().top) - nearBottomAnchorBefore.offset,
+          );
+          check(nearBottomDrift <= 1.5, 'Expected <=1.5px drift on delayed translation, got ' + nearBottomDrift);
+          check(liveScrollApi.followingLiveSubtitles === false, 'Scroll anchoring must not falsely resume following near bottom');
+
+          // 9b. Continuous upward scroll across unmeasured virtual rows must not jump by 46-120px
+          for (let step = 0; step < 8; step++) {
+            const beforeStepAnchor = findFirstVisibleIn(fRegion);
+            fRegion.dispatchEvent(new WheelEvent('wheel', { deltaY: -180, bubbles: true }));
+            fRegion.scrollTop -= 180;
+            await new Promise((r) => setTimeout(r, 40));
+            const sameRow = fRegion.querySelector('[data-subtitle-id="' + beforeStepAnchor.id + '"]');
+            if (sameRow) {
+              const actualDelta = (sameRow.getBoundingClientRect().top - fRegion.getBoundingClientRect().top) - beforeStepAnchor.offset;
+              check(Math.abs(actualDelta - 180) <= 2,
+                'Upward step ' + step + ' expected ~180px visual delta without unmeasured row jump, got ' + actualDelta);
+            }
+          }
+
+          // 9c. Evicting tall oldest items at 400-item cap must keep history reading anchor stable
+          const evictionAnchorBefore = findFirstVisibleIn(fRegion);
+          check(Boolean(evictionAnchorBefore), 'Expected visible anchor before 400-item eviction');
+          for (let k = 1; k <= 3; k++) {
+            setFocusHarnessSubs((cur) => [makeTallSub(400 + k, true), ...cur.slice(0, 399)]);
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          const evictionAnchorRow = fRegion.querySelector('[data-subtitle-id="' + evictionAnchorBefore.id + '"]');
+          check(Boolean(evictionAnchorRow), 'Anchor stayed mounted after 400-item front eviction');
+          const evictionDrift = Math.abs(
+            (evictionAnchorRow.getBoundingClientRect().top - fRegion.getBoundingClientRect().top) - evictionAnchorBefore.offset,
+          );
+          check(evictionDrift <= 1.5, 'Expected <=1.5px drift after 400-item front eviction, got ' + evictionDrift);
+          check(liveScrollApi.followingLiveSubtitles === false, 'Front eviction must keep following paused');
+
+          // 9d. Confirmed user downward wheel back to bottom resumes following
+          fRegion.dispatchEvent(new WheelEvent('wheel', { deltaY: 50000, bubbles: true }));
+          fRegion.scrollTop = fRegion.scrollHeight;
+          await wait(() => liveScrollApi.followingLiveSubtitles === true, 'Downward wheel to bottom resumes following');
 
           document.getElementById('result').textContent = JSON.stringify({
             status: 'PASS',

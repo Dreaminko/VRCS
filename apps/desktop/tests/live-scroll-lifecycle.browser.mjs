@@ -7,11 +7,19 @@ import test from "node:test";
 import { build } from "esbuild";
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
-const browser = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]
-  .filter(Boolean).flatMap(root => [
-    join(root, "Google/Chrome/Application/chrome.exe"),
-    join(root, "Microsoft/Edge/Application/msedge.exe"),
-  ]).find(existsSync);
+const browser = [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  ...[process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]
+    .filter(Boolean).flatMap(root => [
+      join(root, "Google/Chrome/Application/chrome.exe"),
+      join(root, "Microsoft/Edge/Application/msedge.exe"),
+    ]),
+].find(existsSync);
 
 for (const [label, width, height] of [["desktop", 1180, 760], ["small window at 150% scale", 573, 413]]) {
   test("live subtitles follow the Chatbox and return to latest after remount: " + label, {
@@ -155,10 +163,17 @@ async function checkLiveScroll(width, height) {
         const centerX = composerBounds.left + composerBounds.width / 2;
         checkPoint(centerX, belowY, 'pointer input below the floating Chatbox');
       };
+      const dock = () => document.querySelector('.bottom-dock');
+      const toolbar = () => document.querySelector('.live-toolbar');
       const checkChatboxLayout = async () => {
         const baseline = latestBottom();
         const fullHeight = region().parentElement.clientHeight;
         check(region().clientHeight === fullHeight, 'The closed Chatbox leaves the full scroll area available');
+        check(getComputedStyle(toolbar()).backgroundColor === 'rgba(0, 0, 0, 0)'
+          && getComputedStyle(toolbar()).pointerEvents === 'none',
+          'The top status bar floats over the conversation without a background row');
+        check(baseline < dock().getBoundingClientRect().top,
+          'The latest bubble clears the floating bottom dock');
         const positions = new Set();
         let frame;
         const sample = () => { positions.add(Math.round(latestBottom())); frame = requestAnimationFrame(sample); };
@@ -191,6 +206,8 @@ async function checkLiveScroll(width, height) {
         check(panel.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)),
           'The floating settings receive pointer input');
         const details = composer().querySelector('.chatbox-details');
+        check(details.offsetWidth === details.clientWidth,
+          'Send settings hide their scrollbar to avoid layout reflow');
         details.scrollTop = details.scrollHeight;
         check(details.clientHeight >= 30 && details.lastElementChild.getBoundingClientRect().bottom <= details.getBoundingClientRect().bottom + 1,
           'All send settings are reachable');
@@ -228,6 +245,9 @@ async function checkLiveScroll(width, height) {
           check(scroll.clientHeight === scroll.parentElement.clientHeight,
             phase + ': open Chatbox keeps full scroll height while reading history');
           checkFloatingHitTest(phase + ': ');
+          await wait(() => button() && button().getBoundingClientRect().bottom <= composer().parentElement.getBoundingClientRect().top + 1);
+          check(button() && !button().classList.contains('closing'),
+            phase + ': return-to-bottom button remains visible above .live-chatbox-slot when Chatbox is open');
           await toggleSendSettings();
           await toggleSendSettings();
           toggleChatbox(); await wait(() => !composer());
