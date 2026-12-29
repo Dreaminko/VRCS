@@ -11,7 +11,7 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::watch;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use vrcs_core::ocr::{BlockUpdate, Phase, ScanOutcome, TranslatedBlock};
-use vrcs_core::{VrOcrConfig, VrOverlayConfig, ocr::VrOcrService};
+use vrcs_core::{CommittedConfigSnapshot, VrOcrConfig, ocr::VrOcrService};
 
 const STATUS_EVENT: &str = "desktop-ocr-status-changed";
 
@@ -137,7 +137,7 @@ impl Manager {
     pub fn start(
         &self,
         service: Option<VrOcrService>,
-        mut config: watch::Receiver<(VrOverlayConfig, VrOcrConfig)>,
+        mut config: watch::Receiver<CommittedConfigSnapshot>,
     ) {
         self.stop();
         {
@@ -169,12 +169,12 @@ impl Manager {
                 }
             }
         }
-        self.configure(config.borrow_and_update().1.clone());
+        self.configure(config.borrow_and_update().ocr().clone());
         let app = self.app.clone();
         *self.bridge.lock().unwrap() = Some(tauri::async_runtime::spawn(async move {
             while config.changed().await.is_ok() {
                 app.state::<Self>()
-                    .configure(config.borrow_and_update().1.clone());
+                    .configure(config.borrow_and_update().ocr().clone());
             }
         }));
     }

@@ -6,7 +6,7 @@ use std::sync::{
 use tauri::{AppHandle, Emitter, Manager as _, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::{oneshot, watch};
 use vrcs_core::{
-    VisionConfig, VrOcrConfig, VrOverlayConfig,
+    CommittedConfigSnapshot, VisionConfig, VrOcrConfig,
     vision::{VisionMode, VisionService, VisionSession},
 };
 
@@ -139,8 +139,7 @@ impl Manager {
     pub fn start(
         &self,
         service: VisionService,
-        mut config: watch::Receiver<VisionConfig>,
-        mut ocr: watch::Receiver<(VrOverlayConfig, VrOcrConfig)>,
+        mut config: watch::Receiver<CommittedConfigSnapshot>,
     ) {
         self.stop();
         let lifecycle = {
@@ -170,23 +169,16 @@ impl Manager {
                 }
             }
         }
-        self.configure(
-            lifecycle,
-            &config.borrow_and_update(),
-            &ocr.borrow_and_update().1,
-        );
+        {
+            let snapshot = config.borrow_and_update().clone();
+            self.configure(lifecycle, snapshot.vision(), snapshot.ocr());
+        }
         let app = self.app.clone();
         *self.bridge.lock().unwrap() = Some(tauri::async_runtime::spawn(async move {
-            loop {
-                tokio::select! {
-                    result = config.changed() => if result.is_err() { break; },
-                    result = ocr.changed() => if result.is_err() { break; },
-                }
-                app.state::<Self>().configure(
-                    lifecycle,
-                    &config.borrow_and_update(),
-                    &ocr.borrow_and_update().1,
-                );
+            while config.changed().await.is_ok() {
+                let snapshot = config.borrow_and_update().clone();
+                app.state::<Self>()
+                    .configure(lifecycle, snapshot.vision(), snapshot.ocr());
             }
         }));
     }

@@ -429,7 +429,7 @@ mod tests {
             cfg.server.port = handle.address().port();
             cfg.clone()
         };
-        handle.state.config.publish_committed(updated, None);
+        handle.state.config.publish_committed(updated);
         let client = crate::http_client();
         let base = format!("http://{}", handle.address());
         assert_eq!(

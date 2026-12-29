@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use tokio::sync::{Mutex as AsyncMutex, Semaphore, broadcast, watch};
 
-use crate::config::{AppConfig, LanDisplayConfig, McpConfig, VrOcrConfig, VrOverlayConfig};
+use crate::config::{
+    AppConfig, FeatureConfig, LanDisplayConfig, McpConfig, VisionConfig, VrOcrConfig,
+    VrOverlayConfig,
+};
 use crate::conversation_catalog::CatalogBroadcast;
 use crate::db::{Database, db_call};
 use crate::microphone_monitor::MicrophoneMonitor;
@@ -34,17 +37,56 @@ pub(crate) fn revision_token_for(config: &ConfigRuntime, revision: u64) -> Strin
     format!("{}:{revision}", config.config_epoch)
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct VrOverlayVisibilityOverride {
+    pub headset_enabled: Option<bool>,
+    pub wrist_enabled: Option<bool>,
+}
+
+impl VrOverlayVisibilityOverride {
+    pub fn apply_to(&self, mut config: VrOverlayConfig) -> VrOverlayConfig {
+        if let Some(enabled) = self.headset_enabled {
+            config.headset.enabled = enabled;
+        }
+        if let Some(enabled) = self.wrist_enabled {
+            config.wrist.enabled = enabled;
+        }
+        config
+    }
+}
+
 #[derive(Clone)]
-pub(crate) struct CommittedConfigSnapshot {
+pub struct CommittedConfigSnapshot {
     pub(crate) config: Arc<AppConfig>,
+    pub(crate) effective: Arc<AppConfig>,
     pub(crate) revision: u64,
 }
 
+impl CommittedConfigSnapshot {
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn vision(&self) -> &VisionConfig {
+        &self.effective.vision
+    }
+
+    pub fn ocr(&self) -> &VrOcrConfig {
+        &self.effective.ocr
+    }
+
+    pub fn vr_overlay(&self) -> &VrOverlayConfig {
+        &self.effective.vr_overlay
+    }
+
+    pub fn features(&self) -> &FeatureConfig {
+        &self.config.features
+    }
+}
+
 pub(crate) struct ConfigRuntime {
-    pub(crate) features_tx: watch::Sender<crate::config::FeatureConfig>,
-    pub(crate) vision_config_tx: watch::Sender<crate::config::VisionConfig>,
-    pub(crate) ruby_config_tx: watch::Sender<crate::config::RubyConfig>,
-    pub(crate) vr_overlay_config_tx: watch::Sender<(VrOverlayConfig, VrOcrConfig)>,
+    pub(crate) features_tx: watch::Sender<FeatureConfig>,
+    pub(crate) vr_overlay_override_tx: watch::Sender<VrOverlayVisibilityOverride>,
     committed_tx: watch::Sender<CommittedConfigSnapshot>,
     pub(crate) question_microphone: Arc<AtomicBool>,
     pub(crate) local_ocr: Arc<crate::ocr::LocalOcrRuntime>,
@@ -87,15 +129,10 @@ impl ConfigRuntime {
         let initial_effective = crate::config::apply_feature_gates(&initial_snapshot);
         Self {
             features_tx: watch::channel(config.features.clone()).0,
-            vision_config_tx: watch::channel(initial_effective.vision).0,
-            ruby_config_tx: watch::channel(config.ruby.clone()).0,
-            vr_overlay_config_tx: watch::channel((
-                initial_effective.vr_overlay,
-                initial_effective.ocr,
-            ))
-            .0,
+            vr_overlay_override_tx: watch::channel(VrOverlayVisibilityOverride::default()).0,
             committed_tx: watch::channel(CommittedConfigSnapshot {
                 config: Arc::new(initial_snapshot),
+                effective: Arc::new(initial_effective),
                 revision: 0,
             })
             .0,
@@ -133,28 +170,28 @@ impl ConfigRuntime {
         self.committed_tx.subscribe()
     }
 
-    pub(crate) fn publish_committed(
+    pub(crate) fn subscribe_vr_overlay_override(
         &self,
-        mut config: AppConfig,
-        changed_profile_id: Option<&str>,
-    ) -> u64 {
+    ) -> watch::Receiver<VrOverlayVisibilityOverride> {
+        self.vr_overlay_override_tx.subscribe()
+    }
+
+    pub(crate) fn effective_vr_overlay_config(&self) -> VrOverlayConfig {
+        let persisted = self.committed_tx.borrow().effective.vr_overlay.clone();
+        self.vr_overlay_override_tx.borrow().apply_to(persisted)
+    }
+
+    pub(crate) fn publish_committed(&self, mut config: AppConfig) -> u64 {
         config.resolve_model_assignments();
         let next_config = Arc::new(config);
-        let mut previous_config: Option<Arc<AppConfig>> = None;
+        let next_effective = Arc::new(crate::config::apply_feature_gates(&next_config));
         let mut revision = 0;
         self.committed_tx.send_modify(|snapshot| {
-            previous_config = Some(Arc::clone(&snapshot.config));
             snapshot.revision = snapshot.revision.wrapping_add(1);
             snapshot.config = Arc::clone(&next_config);
+            snapshot.effective = Arc::clone(&next_effective);
             revision = snapshot.revision;
         });
-        let previous_config = previous_config.expect("committed snapshot update");
-        let prev_effective = crate::config::apply_feature_gates(&previous_config);
-        let next_effective = crate::config::apply_feature_gates(&next_config);
-
-        let vision_changed =
-            vision_config_changed(&prev_effective, &next_effective, changed_profile_id);
-        let vr_overlay_changed = vr_overlay_config_changed(&prev_effective, &next_effective);
 
         self.features_tx.send_if_modified(|features| {
             if *features == next_config.features {
@@ -163,51 +200,8 @@ impl ConfigRuntime {
             *features = next_config.features.clone();
             true
         });
-        if vision_changed {
-            self.vision_config_tx.send_replace(next_effective.vision);
-        }
-        self.ruby_config_tx.send_if_modified(|ruby| {
-            if *ruby == next_config.ruby {
-                return false;
-            }
-            *ruby = next_config.ruby.clone();
-            true
-        });
-        if vr_overlay_changed {
-            self.vr_overlay_config_tx
-                .send_replace((next_effective.vr_overlay, next_effective.ocr));
-        }
         revision
     }
-}
-
-fn vision_config_changed(
-    prev_effective: &AppConfig,
-    next_effective: &AppConfig,
-    changed_profile_id: Option<&str>,
-) -> bool {
-    changed_profile_id.is_some_and(|id| next_effective.vision.profile_id.as_deref() == Some(id))
-        || next_effective.vision != prev_effective.vision
-        || next_effective.features != prev_effective.features
-        || prev_effective.vision.profile_id.as_ref().is_some_and(|id| {
-            prev_effective
-                .asr
-                .api_profiles
-                .iter()
-                .find(|profile| &profile.id == id)
-                != next_effective
-                    .asr
-                    .api_profiles
-                    .iter()
-                    .find(|profile| &profile.id == id)
-        })
-}
-
-fn vr_overlay_config_changed(prev_effective: &AppConfig, next_effective: &AppConfig) -> bool {
-    next_effective.vr_overlay != prev_effective.vr_overlay
-        || !next_effective
-            .ocr
-            .same_runtime_settings(&prev_effective.ocr)
 }
 
 pub(crate) struct CaptureRuntime {
@@ -404,34 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn selected_profile_metadata_changes_notify_vision() {
-        let mut current = AppConfig::default();
-        current.vision.profile_id = Some("images".into());
-        current.asr.api_profiles.push(crate::config::ApiProfile {
-            id: "images".into(),
-            name: "Images".into(),
-            ..Default::default()
-        });
-        let mut candidate = current.clone();
-        candidate.asr.api_profiles[0].name = "Renamed images".into();
-        assert_eq!(candidate.vision, current.vision);
-        assert!(vision_config_changed(&current, &candidate, None));
-
-        candidate = current.clone();
-        candidate.asr.api_profiles.clear();
-        assert!(vision_config_changed(&current, &candidate, None));
-
-        candidate = current.clone();
-        candidate.asr.api_profiles.push(crate::config::ApiProfile {
-            id: "unrelated".into(),
-            name: "Other service".into(),
-            ..Default::default()
-        });
-        assert!(!vision_config_changed(&current, &candidate, None));
-    }
-
-    #[test]
-    fn publish_committed_fans_out_slices_and_preserves_ephemeral_overlay_override() {
+    fn publish_committed_notifies_committed_and_preserves_vr_overlay_override() {
         let mut initial = AppConfig::default();
         initial.vision.use_default_model = false;
         initial.vision.profile_id = Some("vision-prof".into());
@@ -444,48 +411,72 @@ mod tests {
 
         let mut committed_rx = runtime.subscribe_committed();
         let features_rx = runtime.features_tx.subscribe();
-        let mut vision_rx = runtime.vision_config_tx.subscribe();
-        let mut overlay_rx = runtime.vr_overlay_config_tx.subscribe();
+        let mut override_rx = runtime.subscribe_vr_overlay_override();
 
-        // Simulate ephemeral automation override on vr_overlay_config_tx.
-        let (mut ephemeral_overlay, ocr_cfg) = runtime.vr_overlay_config_tx.borrow().clone();
-        ephemeral_overlay.headset.enabled = !ephemeral_overlay.headset.enabled;
-        let expected_ephemeral = ephemeral_overlay.headset.enabled;
+        // Simulate ephemeral automation override on vr_overlay_override_tx.
+        let expected_ephemeral = !initial.vr_overlay.headset.enabled;
         runtime
-            .vr_overlay_config_tx
-            .send_replace((ephemeral_overlay, ocr_cfg));
-        let _ = overlay_rx.borrow_and_update();
-
-        // Credential change for matching vision profile with no AppConfig diff must bump revision
-        // and notify vision_config_tx, without clobbering vr_overlay_config_tx or notifying features_tx.
-        let rev1 = runtime.publish_committed(initial.clone(), Some("vision-prof"));
-        assert_eq!(rev1, 1);
-        assert_eq!(runtime.committed_revision(), 1);
-        assert_eq!(runtime.committed_snapshot().revision, 1);
-        assert!(committed_rx.has_changed().unwrap());
-        assert_eq!(committed_rx.borrow_and_update().revision, 1);
-        assert!(vision_rx.has_changed().unwrap());
-        let _ = vision_rx.borrow_and_update();
-        assert!(!features_rx.has_changed().unwrap());
-        assert!(!overlay_rx.has_changed().unwrap());
+            .vr_overlay_override_tx
+            .send_replace(VrOverlayVisibilityOverride {
+                headset_enabled: Some(expected_ephemeral),
+                wrist_enabled: None,
+            });
+        let _ = override_rx.borrow_and_update();
         assert_eq!(
-            runtime.vr_overlay_config_tx.borrow().0.headset.enabled,
+            runtime.effective_vr_overlay_config().headset.enabled,
             expected_ephemeral
         );
 
-        // Changing ocr.keep_loaded only does not change overlay runtime settings.
-        let mut keep_loaded = initial.clone();
-        keep_loaded.ocr.keep_loaded = !keep_loaded.ocr.keep_loaded;
-        let rev2 = runtime.publish_committed(keep_loaded.clone(), None);
-        assert_eq!(rev2, 2);
-        assert!(!overlay_rx.has_changed().unwrap());
-        assert!(!vision_rx.has_changed().unwrap());
+        // Credential change with no AppConfig diff must still bump committed revision and
+        // notify committed_tx, without clobbering vr_overlay_override_tx or notifying features_tx.
+        let rev1 = runtime.publish_committed(initial.clone());
+        assert_eq!(rev1, 1);
+        assert_eq!(runtime.committed_revision(), 1);
+        assert_eq!(runtime.committed_snapshot().revision(), 1);
+        assert!(committed_rx.has_changed().unwrap());
+        assert_eq!(committed_rx.borrow_and_update().revision(), 1);
+        assert!(!features_rx.has_changed().unwrap());
+        assert!(!override_rx.has_changed().unwrap());
+        assert_eq!(
+            runtime.vr_overlay_override_tx.borrow().headset_enabled,
+            Some(expected_ephemeral)
+        );
+        assert_eq!(
+            runtime.effective_vr_overlay_config().headset.enabled,
+            expected_ephemeral
+        );
 
-        // Changing vr_overlay settings updates vr_overlay_config_tx.
-        let mut overlay_update = keep_loaded;
+        // Changing persisted vr_overlay settings updates committed_tx without clobbering the
+        // active visibility override.
+        let mut overlay_update = initial;
         overlay_update.vr_overlay.enabled = !overlay_update.vr_overlay.enabled;
-        let rev3 = runtime.publish_committed(overlay_update, None);
-        assert_eq!(rev3, 3);
-        assert!(overlay_rx.has_changed().unwrap());
+        overlay_update.vr_overlay.wrist.max_entries = 5;
+        let rev2 = runtime.publish_committed(overlay_update.clone());
+        assert_eq!(rev2, 2);
+        assert!(committed_rx.has_changed().unwrap());
+        let snapshot = committed_rx.borrow_and_update().clone();
+        assert_eq!(
+            snapshot.vr_overlay().enabled,
+            overlay_update.vr_overlay.enabled
+        );
+        assert_eq!(snapshot.vr_overlay().wrist.max_entries, 5);
+        assert!(!override_rx.has_changed().unwrap());
+        let effective = runtime.effective_vr_overlay_config();
+        assert_eq!(effective.enabled, overlay_update.vr_overlay.enabled);
+        assert_eq!(effective.wrist.max_entries, 5);
+        assert_eq!(effective.headset.enabled, expected_ephemeral);
+
+        // Clearing the override restores the persisted headset visibility while keeping newer
+        // persisted overlay settings intact.
+        runtime
+            .vr_overlay_override_tx
+            .send_replace(VrOverlayVisibilityOverride::default());
+        assert!(override_rx.has_changed().unwrap());
+        let restored = runtime.effective_vr_overlay_config();
+        assert_eq!(
+            restored.headset.enabled,
+            overlay_update.vr_overlay.headset.enabled
+        );
+        assert_eq!(restored.wrist.max_entries, 5);
     }
 }

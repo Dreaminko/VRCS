@@ -14,13 +14,13 @@ use crate::app_ops::AppOpResult;
 use crate::app_ops::language_session::{
     set_runtime_osc_enabled, set_runtime_unitext_enabled, switch_active_language_session,
 };
-use crate::config::{GlossaryConfig, GlossarySource, TranslationTargetConfig, VrOverlayConfig};
+use crate::config::{GlossaryConfig, GlossarySource, TranslationTargetConfig};
 use crate::conversation_catalog::publish_catalog;
 use crate::db::db_call;
 use crate::error::AppResult;
 use crate::language_session::ActiveLanguageSession;
 use crate::models::now_iso8601;
-use crate::runtime::AppState;
+use crate::runtime::{AppState, VrOverlayVisibilityOverride};
 
 use super::eval::{
     ActionExecutor, ActionOutcome, EmittedNotification, evaluate_conditions, render_template,
@@ -129,7 +129,7 @@ pub(crate) fn live_context(
     let capture_running = state.capture.capture_requested.load(Ordering::SeqCst);
     let osc_enabled = state.integrations.osc.is_enabled();
     let unitext_enabled = state.integrations.unitext.is_enabled();
-    let (vr_overlay, _) = state.config.vr_overlay_config_tx.borrow().clone();
+    let vr_overlay = state.config.effective_vr_overlay_config();
     let global = state.config.config.read().expect("config lock").clone();
     let session = state
         .config
@@ -215,7 +215,7 @@ struct LiveExecutor {
     undo_unitext: Mutex<Option<bool>>,
     undo_capture: Mutex<Option<bool>>,
     undo_glossary: Mutex<Option<GlossaryConfig>>,
-    undo_vr_overlay: Mutex<Option<VrOverlayConfig>>,
+    undo_vr_overlay: Mutex<Option<VrOverlayVisibilityOverride>>,
 }
 
 impl LiveExecutor {
@@ -704,24 +704,29 @@ impl ActionExecutor for LiveExecutor {
                             notification: None,
                         });
                     }
-                    let (current_overlay, ocr_cfg) =
-                        self.state.config.vr_overlay_config_tx.borrow().clone();
-                    let mut next_overlay = current_overlay.clone();
+                    let previous_override = *self.state.config.vr_overlay_override_tx.borrow();
+                    let mut next_override = previous_override;
                     match target {
-                        VrOverlayTarget::Headset => next_overlay.headset.enabled = *visible,
-                        VrOverlayTarget::Wrist => next_overlay.wrist.enabled = *visible,
+                        VrOverlayTarget::Headset => next_override.headset_enabled = Some(*visible),
+                        VrOverlayTarget::Wrist => next_override.wrist_enabled = Some(*visible),
                         VrOverlayTarget::Both => {
-                            next_overlay.headset.enabled = *visible;
-                            next_overlay.wrist.enabled = *visible;
+                            next_override.headset_enabled = Some(*visible);
+                            next_override.wrist_enabled = Some(*visible);
                         }
                     }
                     self.state
                         .config
-                        .vr_overlay_config_tx
-                        .send_replace((next_overlay, ocr_cfg));
+                        .vr_overlay_override_tx
+                        .send_if_modified(|current| {
+                            if *current == next_override {
+                                return false;
+                            }
+                            *current = next_override;
+                            true
+                        });
                     let mut undo = self.undo_vr_overlay.lock().unwrap();
                     if undo.is_none() {
-                        *undo = Some(current_overlay);
+                        *undo = Some(previous_override);
                     }
                     Ok(ActionOutcome {
                         detail: format!("Set VR overlay ({target_name}) visible = {visible}"),
@@ -965,12 +970,17 @@ pub(crate) async fn undo_last(state: &AppState) -> AppOpResult<Option<String>> {
             .set_config_async(previous_glossary)
             .await;
     }
-    if let Some(previous_overlay) = snapshot.previous_vr_overlay {
-        let (_, ocr_cfg) = state.config.vr_overlay_config_tx.borrow().clone();
+    if let Some(previous_override) = snapshot.previous_vr_overlay {
         state
             .config
-            .vr_overlay_config_tx
-            .send_replace((previous_overlay, ocr_cfg));
+            .vr_overlay_override_tx
+            .send_if_modified(|current| {
+                if *current == previous_override {
+                    return false;
+                }
+                *current = previous_override;
+                true
+            });
     }
     Ok(Some(snapshot.automation_name))
 }
@@ -1212,14 +1222,16 @@ pub(crate) fn spawn_automation_engine(
     let mut log_rx = state.capture.vrchat_log.subscribe();
     let mut mute_rx = state.integrations.vrchat_mute_sync.subscribe();
     let mut capture_rx = state.capture.subscribe_capture_requested();
-    let mut overlay_rx = state.config.vr_overlay_config_tx.subscribe();
+    let mut committed_rx = state.config.subscribe_committed();
+    let mut overlay_override_rx = state.config.subscribe_vr_overlay_override();
     let mut lifecycle_rx = state.content.subtitle_output.subscribe();
 
     tokio::spawn(async move {
         let initial_room = room_rx.borrow_and_update().clone();
         let _ = log_rx.borrow_and_update();
         let _ = capture_rx.borrow_and_update();
-        let _ = overlay_rx.borrow_and_update();
+        let _ = committed_rx.borrow_and_update();
+        let _ = overlay_override_rx.borrow_and_update();
         let mut last_scope_id = initial_room.scope_id;
         let mut last_world_name = initial_room.world_name;
         let mut last_muted = mute_rx.borrow_and_update().muted;
@@ -1340,9 +1352,15 @@ pub(crate) fn spawn_automation_engine(
                         evaluate_condition_triggers(&state, true).await;
                     }
                 }
-                changed = overlay_rx.changed() => {
+                changed = committed_rx.changed() => {
                     if changed.is_ok() {
-                        let _ = overlay_rx.borrow_and_update();
+                        let _ = committed_rx.borrow_and_update();
+                        evaluate_condition_triggers(&state, true).await;
+                    }
+                }
+                changed = overlay_override_rx.changed() => {
+                    if changed.is_ok() {
+                        let _ = overlay_override_rx.borrow_and_update();
                         evaluate_condition_triggers(&state, true).await;
                     }
                 }
@@ -1393,5 +1411,104 @@ mod tests {
         assert_eq!(weekday_key(Weekday::Friday), "fri");
         assert_eq!(weekday_key(Weekday::Saturday), "sat");
         assert_eq!(weekday_key(Weekday::Sunday), "sun");
+    }
+
+    #[tokio::test]
+    async fn vr_overlay_override_survives_settings_commit_and_undo_restores_persisted_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = crate::start(crate::CoreOptions {
+            config_path: dir.path().join("config.json"),
+            host: Some("127.0.0.1".into()),
+            port: Some(0),
+            session_token: Some("automation-overlay-override".into()),
+            vad_model_path: Some(dir.path().join("missing.onnx")),
+            asr_model_dir: None,
+        })
+        .await
+        .unwrap();
+
+        let state = Arc::clone(&handle.state);
+        let initial_headset = state.config.effective_vr_overlay_config().headset.enabled;
+        let toggled_headset = !initial_headset;
+
+        let rule = AutomationRule {
+            id: "rule-hide-headset".into(),
+            name: "Toggle headset overlay".into(),
+            icon: String::new(),
+            color: String::new(),
+            enabled: true,
+            sort_order: 0,
+            definition: crate::models::automation::AutomationDefinition {
+                format_version: crate::models::automation::AUTOMATION_FORMAT_VERSION,
+                trigger: crate::models::automation::TriggerConfig {
+                    trigger_type: TriggerType::Manual,
+                    cooldown_ms: 0,
+                    stop_propagation_on_match: false,
+                    combinator: crate::models::automation::ConditionCombinator::All,
+                    conditions: Vec::new(),
+                },
+                blocks: vec![Block::SetVrOverlayVisible {
+                    id: "block-1".into(),
+                    target: VrOverlayTarget::Headset,
+                    visible: toggled_headset,
+                    disabled: false,
+                }],
+                flows: None,
+                notify_on_success: false,
+            },
+            created_at: "2026-01-01T00:00:00Z".into(),
+            updated_at: "2026-01-01T00:00:00Z".into(),
+        };
+
+        let ctx = live_context(&state, TriggerType::Manual, None);
+        assert_eq!(ctx.vr_overlay_headset_visible, initial_headset);
+
+        let (record, _) = execute_rule(&state, &rule, ctx, false, false, None, 0).await;
+        assert_eq!(record.status, RunStatus::Succeeded);
+        assert_eq!(
+            *state.config.vr_overlay_override_tx.borrow(),
+            VrOverlayVisibilityOverride {
+                headset_enabled: Some(toggled_headset),
+                wrist_enabled: None,
+            }
+        );
+        assert_eq!(
+            state.config.effective_vr_overlay_config().headset.enabled,
+            toggled_headset
+        );
+        assert_eq!(
+            live_context(&state, TriggerType::Manual, None).vr_overlay_headset_visible,
+            toggled_headset
+        );
+
+        // Commit a settings update that modifies persisted vr_overlay settings.
+        let updated = {
+            let mut cfg = state.config.config.write().unwrap();
+            cfg.vr_overlay.enabled = true;
+            cfg.vr_overlay.wrist.max_entries = 5;
+            cfg.vr_overlay.headset.enabled = initial_headset;
+            cfg.clone()
+        };
+        state.config.publish_committed(updated);
+
+        // Active override must survive the settings commit while newer persisted fields apply.
+        let effective_after_commit = state.config.effective_vr_overlay_config();
+        assert_eq!(effective_after_commit.headset.enabled, toggled_headset);
+        assert!(effective_after_commit.enabled);
+        assert_eq!(effective_after_commit.wrist.max_entries, 5);
+
+        // Undoing the automation clears only the override without overwriting newer persisted settings.
+        let undone = undo_last(&state).await.unwrap();
+        assert_eq!(undone.as_deref(), Some("Toggle headset overlay"));
+        assert_eq!(
+            *state.config.vr_overlay_override_tx.borrow(),
+            VrOverlayVisibilityOverride::default()
+        );
+        let effective_after_undo = state.config.effective_vr_overlay_config();
+        assert_eq!(effective_after_undo.headset.enabled, initial_headset);
+        assert!(effective_after_undo.enabled);
+        assert_eq!(effective_after_undo.wrist.max_entries, 5);
+
+        handle.shutdown().await.unwrap();
     }
 }

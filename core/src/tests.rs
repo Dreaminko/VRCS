@@ -494,10 +494,10 @@ async fn feature_switches_project_runtime_and_block_business_routes() {
     })
     .await
     .unwrap();
-    let updates = handle.subscribe_vr_overlay_config();
-    assert!(!updates.borrow().0.enabled);
-    assert!(!updates.borrow().1.enabled);
-    assert!(!updates.borrow().1.desktop_enabled);
+    let updates = handle.subscribe_effective_config();
+    assert!(!updates.borrow().vr_overlay().enabled);
+    assert!(!updates.borrow().ocr().enabled);
+    assert!(!updates.borrow().ocr().desktop_enabled);
     assert!(handle.external_api_address().is_none());
     let client = crate::http_client();
     let base = format!("http://{}", handle.address());
@@ -576,9 +576,9 @@ async fn feature_switches_project_runtime_and_block_business_routes() {
         let body: serde_json::Value = response.json().await.unwrap();
         assert_eq!(status, reqwest::StatusCode::OK, "{body}");
         saved = serde_json::from_value(body).unwrap();
-        assert_eq!(updates.borrow().0.enabled, vr_available);
-        assert_eq!(updates.borrow().1.enabled, vr_enabled);
-        assert_eq!(updates.borrow().1.desktop_enabled, desktop_enabled);
+        assert_eq!(updates.borrow().vr_overlay().enabled, vr_available);
+        assert_eq!(updates.borrow().ocr().enabled, vr_enabled);
+        assert_eq!(updates.borrow().ocr().desktop_enabled, desktop_enabled);
         assert!(saved.ocr.enabled && saved.ocr.desktop_enabled && saved.vr_overlay.enabled);
     }
     assert_eq!(
@@ -850,9 +850,12 @@ async fn vr_overlay_watch_starts_with_current_config_and_updates_after_commit() 
     })
     .await
     .unwrap();
-    let mut updates = handle.subscribe_vr_overlay_config();
+    let mut updates = handle.subscribe_effective_config();
     assert_eq!(
-        *updates.borrow(),
+        (
+            updates.borrow().vr_overlay().clone(),
+            updates.borrow().ocr().clone(),
+        ),
         (
             VrOverlayConfig::default(),
             VrOcrConfig {
@@ -906,8 +909,14 @@ async fn vr_overlay_watch_starts_with_current_config_and_updates_after_commit() 
         .await
         .unwrap()
         .unwrap();
-    assert!(updates.borrow().0.enabled);
-    assert!(updates.borrow().0.headset.show_translation_partials);
+    assert!(updates.borrow().vr_overlay().enabled);
+    assert!(
+        updates
+            .borrow()
+            .vr_overlay()
+            .headset
+            .show_translation_partials
+    );
     settings["ocr"]["desktop_enabled"] = serde_json::json!(true);
     let response = client
         .put(&settings_url)
@@ -921,7 +930,7 @@ async fn vr_overlay_watch_starts_with_current_config_and_updates_after_commit() 
         .await
         .unwrap()
         .unwrap();
-    assert!(updates.borrow().1.desktop_enabled);
+    assert!(updates.borrow().ocr().desktop_enabled);
     handle.shutdown().await.unwrap();
 }
 
@@ -3418,7 +3427,7 @@ async fn get_settings_and_mcp_snapshot_do_not_wait_on_config_control_and_hide_un
 
     // Revision bump via publish_committed must atomically advance the committed snapshot.
     let current = handle.state.config.config.read().unwrap().clone();
-    let bumped = handle.state.config.publish_committed(current, None);
+    let bumped = handle.state.config.publish_committed(current);
     let expected_bumped_token = format!("{}:{bumped}", handle.state.config.config_epoch);
     let after_bump = client
         .get(format!("{base_url}/api/settings"))
@@ -3596,14 +3605,18 @@ async fn failed_settings_change_plan_apply_leaves_committed_watch_and_slices_unc
 
     let committed_rx = handle.state.config.subscribe_committed();
     let features_rx = handle.subscribe_features();
-    let vision_rx = handle.subscribe_vision_config();
-    let vr_overlay_rx = handle.subscribe_vr_overlay_config();
+    let effective_rx = handle.subscribe_effective_config();
+    let vr_overlay_override_rx = handle.subscribe_vr_overlay_override();
 
     let initial_revision = handle.state.config.committed_revision();
     let initial_snapshot = handle.state.config.committed_snapshot();
     let initial_features = features_rx.borrow().clone();
-    let initial_vision = vision_rx.borrow().clone();
-    let initial_vr_overlay = vr_overlay_rx.borrow().clone();
+    let initial_vision = effective_rx.borrow().vision().clone();
+    let initial_vr_overlay = (
+        effective_rx.borrow().vr_overlay().clone(),
+        effective_rx.borrow().ocr().clone(),
+    );
+    let initial_overlay_override = *vr_overlay_override_rx.borrow();
 
     let client = crate::http_client();
     let base_url = format!("http://{}", handle.address());
@@ -3652,11 +3665,18 @@ async fn failed_settings_change_plan_apply_leaves_committed_watch_and_slices_unc
     assert_eq!(after_snapshot.config, initial_snapshot.config);
     assert!(!committed_rx.has_changed().unwrap());
     assert!(!features_rx.has_changed().unwrap());
-    assert!(!vision_rx.has_changed().unwrap());
-    assert!(!vr_overlay_rx.has_changed().unwrap());
+    assert!(!effective_rx.has_changed().unwrap());
+    assert!(!vr_overlay_override_rx.has_changed().unwrap());
     assert_eq!(*features_rx.borrow(), initial_features);
-    assert_eq!(*vision_rx.borrow(), initial_vision);
-    assert_eq!(*vr_overlay_rx.borrow(), initial_vr_overlay);
+    assert_eq!(*effective_rx.borrow().vision(), initial_vision);
+    assert_eq!(
+        (
+            effective_rx.borrow().vr_overlay().clone(),
+            effective_rx.borrow().ocr().clone(),
+        ),
+        initial_vr_overlay
+    );
+    assert_eq!(*vr_overlay_override_rx.borrow(), initial_overlay_override);
 
     drop(occupied);
     handle.shutdown().await.unwrap();

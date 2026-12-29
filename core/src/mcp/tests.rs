@@ -994,7 +994,7 @@ async fn dynamic_allow_read_toggle_updates_discovery_and_stops_sse_resource_upda
         cfg.mcp.permissions.allow_read = false;
         cfg.clone()
     };
-    handle.state.config.publish_committed(updated, None);
+    handle.state.config.publish_committed(updated);
 
     let msgs = read_sse_messages(&mut stream, &mut sse_buf, Duration::from_millis(300)).await;
     let methods: Vec<&str> = msgs
@@ -1044,7 +1044,7 @@ async fn dynamic_allow_read_toggle_updates_discovery_and_stops_sse_resource_upda
         cfg.mcp.permissions.allow_read = true;
         cfg.clone()
     };
-    handle.state.config.publish_committed(updated, None);
+    handle.state.config.publish_committed(updated);
 
     let msgs_on = read_sse_messages(&mut stream, &mut sse_buf, Duration::from_millis(300)).await;
     let methods_on: Vec<&str> = msgs_on
@@ -1058,6 +1058,37 @@ async fn dynamic_allow_read_toggle_updates_discovery_and_stops_sse_resource_upda
     assert!(
         methods_on.contains(&"notifications/resources/updated"),
         "expected resources/updated once allow_read=true, got {msgs_on:?}"
+    );
+
+    // 3. Toggle a feature flag and verify list_changed notifications are emitted exactly once each
+    let updated_feature = {
+        let mut cfg = handle.state.config.config.write().unwrap();
+        cfg.features.learning = !cfg.features.learning;
+        cfg.clone()
+    };
+    handle.state.config.publish_committed(updated_feature);
+
+    let msgs_feature =
+        read_sse_messages(&mut stream, &mut sse_buf, Duration::from_millis(300)).await;
+    let methods_feature: Vec<&str> = msgs_feature
+        .iter()
+        .filter_map(|m| m.get("method").and_then(Value::as_str))
+        .collect();
+    let tools_changed_count = methods_feature
+        .iter()
+        .filter(|&&m| m == "notifications/tools/list_changed")
+        .count();
+    let resources_changed_count = methods_feature
+        .iter()
+        .filter(|&&m| m == "notifications/resources/list_changed")
+        .count();
+    assert_eq!(
+        tools_changed_count, 1,
+        "expected exactly one tools/list_changed on feature toggle, got {msgs_feature:?}"
+    );
+    assert_eq!(
+        resources_changed_count, 1,
+        "expected exactly one resources/list_changed on feature toggle, got {msgs_feature:?}"
     );
 
     let (_, _, read_on) = mcp_post(

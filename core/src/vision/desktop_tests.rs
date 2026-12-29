@@ -405,10 +405,10 @@ async fn text_cancels_pending_work_on_related_config_or_profile_changes_and_futu
 #[tokio::test]
 async fn vision_watch_reports_common_settings_and_committed_feature_and_shortcut_updates() {
     let fixture = Fixture::new().await;
-    let mut updates = fixture.handle.subscribe_vision_config();
-    assert!(updates.borrow().enabled);
-    assert!(!updates.borrow().vr_enabled);
-    assert!(updates.borrow().desktop_enabled);
+    let mut updates = fixture.handle.subscribe_effective_config();
+    assert!(updates.borrow().vision().enabled);
+    assert!(!updates.borrow().vision().vr_enabled);
+    assert!(updates.borrow().vision().desktop_enabled);
     let client = crate::http_client();
     let url = format!("http://{}/api/settings", fixture.handle.address());
     for (field, value) in [
@@ -441,9 +441,9 @@ async fn vision_watch_reports_common_settings_and_committed_feature_and_shortcut
             .await
             .unwrap()
             .unwrap();
-        let effective = serde_json::to_value(updates.borrow().clone()).unwrap();
+        let effective = serde_json::to_value(updates.borrow().vision()).unwrap();
         assert_eq!(effective[field], value);
-        assert!(updates.borrow().enabled);
+        assert!(updates.borrow().vision().enabled);
     }
     let mut settings: Value = client
         .get(&url)
@@ -471,7 +471,7 @@ async fn vision_watch_reports_common_settings_and_committed_feature_and_shortcut
         .await
         .unwrap()
         .unwrap();
-    assert!(!updates.borrow().enabled);
+    assert!(!updates.borrow().vision().enabled);
     assert!(
         fixture
             .handle
