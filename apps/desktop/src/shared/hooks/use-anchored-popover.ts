@@ -58,12 +58,21 @@ export function detectStickyViewportInsets(anchorNode?: Node | null): {
   const bottomDock = inScrollRegion
     ? document.querySelector<HTMLElement>(".app-shell:not([hidden]) .bottom-dock")
     : null;
+  const chatboxComposer = inScrollRegion
+    ? document.querySelector<HTMLElement>(".app-shell:not([hidden]) .live-chatbox-slot > .chatbox-composer:not(.closing)")
+    : null;
   const topHeight = topChrome ? Math.max(40, Math.round(topChrome.getBoundingClientRect().bottom)) : 40;
   let bottomInset = 0;
   if (bottomDock && typeof window !== "undefined") {
     const dockRect = bottomDock.getBoundingClientRect();
     if (dockRect.height > 0 && dockRect.top < window.innerHeight) {
       bottomInset = Math.max(0, Math.round(window.innerHeight - dockRect.top + 8));
+    }
+  }
+  if (chatboxComposer && typeof window !== "undefined") {
+    const composerRect = chatboxComposer.getBoundingClientRect();
+    if (composerRect.height > 0 && composerRect.top < window.innerHeight) {
+      bottomInset = Math.max(bottomInset, Math.round(window.innerHeight - composerRect.top + 8));
     }
   }
   return {

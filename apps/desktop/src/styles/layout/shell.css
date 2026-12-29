@@ -216,7 +216,9 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 
 .live-toolbar .top-status-row { margin-bottom: 0; }
 .live-toolbar .top-status-row > * { pointer-events: auto; }
-.live-toolbar + .app-scroll-region > .workspace-live { padding-top: 76px; }
+.live-toolbar + .app-scroll-region > .workspace-live {
+  padding-top: var(--live-top-clearance, 76px);
+}
 .workspace > .error-banner { margin-bottom: 20px; }
 .workspace > .error-banner + .error-banner { margin-top: -10px; }
 
@@ -228,6 +230,12 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
   overflow-y: auto;
   overflow-anchor: none;
   scrollbar-gutter: stable;
+}
+
+.app-scroll-region-live {
+  --live-bottom-clearance: calc(var(--live-dock-clearance, var(--bottom-dock-clearance)) + var(--chatbox-clearance, 0px) + 16px);
+  scroll-padding-top: var(--live-top-clearance, 76px);
+  scroll-padding-bottom: var(--live-bottom-clearance);
 }
 
 .app-scroll-region-settings,
@@ -262,15 +270,17 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
   width: 100%;
   flex-direction: column;
   padding-top: 12px;
-  padding-bottom: calc(clamp(108px, 25vh, 128px) + var(--chatbox-clearance, 0px));
+  padding-bottom: var(--live-bottom-clearance, calc(var(--bottom-dock-clearance) + 16px));
   transition: padding-bottom 130ms var(--motion-ease-exit);
 }
+.workspace-frame:has(> .live-chatbox-slot > .chatbox-composer:not(.closing)) .app-scroll-region-live {
+  --chatbox-clearance: calc(var(--chatbox-composer-height, 0px) + 8px);
+}
 .workspace-frame:has(> .live-chatbox-slot > .chatbox-composer:not(.closing)) .workspace-live {
-  --chatbox-clearance: var(--chatbox-composer-height, 0px);
   transition: padding-bottom var(--motion-duration-normal) var(--motion-ease-enter);
 }
 .live-chatbox-slot {
-  --chatbox-dock-clearance: 100px;
+  --chatbox-dock-clearance: var(--live-dock-clearance, var(--bottom-dock-clearance));
   position: absolute;
   z-index: var(--z-panel);
   inset: auto 0 var(--chatbox-dock-clearance);
@@ -306,7 +316,7 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
   padding-top: calc(var(--window-chrome-height, 54px) + 12px);
 }
 .app-shell:has(.window-chrome-has-center) .live-toolbar + .app-scroll-region > .workspace-live {
-  padding-top: calc(var(--window-chrome-height, 54px) + 70px);
+  padding-top: var(--live-top-clearance, calc(var(--window-chrome-height, 54px) + 70px));
 }
 .app-shell:has(.window-chrome-has-center) .workspace-settings {
   padding-top: calc(var(--window-chrome-height, 54px) + 18px);

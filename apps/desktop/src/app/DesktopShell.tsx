@@ -135,7 +135,7 @@ export function DesktopShell({
     focusedSubtitleId: liveStage.displayedData.focusedSubtitleId,
   });
   const scrollButtonPresence = useAnimatedPresence(
-    page === "live" && !stageTransitioning && !liveScroll.followingLiveSubtitles && !chatbox.open,
+    page === "live" && !stageTransitioning && !liveScroll.followingLiveSubtitles,
     140,
   );
   const features = settings.value?.features;

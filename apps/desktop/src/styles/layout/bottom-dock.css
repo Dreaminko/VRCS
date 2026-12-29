@@ -43,6 +43,7 @@
   cursor: pointer;
   animation: live-scroll-button-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
   transition:
+    bottom var(--scroll-button-bottom-duration, 130ms) var(--scroll-button-bottom-ease, var(--motion-ease-exit)),
     color 140ms ease-out,
     background-color 140ms ease-out,
     box-shadow 140ms ease-out,
@@ -57,6 +58,11 @@
 .live-scroll-to-bottom.closing {
   pointer-events: none;
   animation: live-scroll-button-out 140ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.app-shell.live-shell:has(.live-chatbox-slot > .chatbox-composer:not(.closing)) .live-scroll-to-bottom {
+  --scroll-button-bottom-duration: var(--motion-duration-normal);
+  --scroll-button-bottom-ease: var(--motion-ease-enter);
+  bottom: calc(var(--live-dock-clearance, var(--bottom-dock-clearance)) + var(--live-chatbox-height, 0px) + 12px);
 }
 
 @media (hover: hover) {
