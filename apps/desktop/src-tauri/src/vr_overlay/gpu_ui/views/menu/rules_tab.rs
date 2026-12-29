@@ -308,4 +308,146 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn rules_tab_sliders_stay_within_track_and_card_bounds() {
+        use crate::vr_overlay::gpu_ui::draw::InstanceKind;
+
+        let (surf_w, surf_h) = crate::vr_overlay::gpu_ui::views::surface_size(SurfaceId::MenuPanel);
+        let surf_w = surf_w as f32;
+        let surf_h = surf_h as f32;
+        let card_left = 36.0_f32;
+        let card_right = 1244.0_f32;
+
+        for (radius_m, fov_deg, pressed) in [
+            (0.0_f32, 30.0_f32, Some(32u8)),
+            (4.5, 120.0, None),
+            (10.0, 180.0, Some(32u8)),
+        ] {
+            let mut text = TextEngine::new();
+            let mut runtime = SurfaceRuntimeState::default();
+            let view = player_display::View {
+                available: true,
+                player_mode: true,
+                processing_available: true,
+                proximity_available: true,
+                source_mode: "everyone".into(),
+                proximity: Some(player_display::Proximity {
+                    enabled: true,
+                    radius_m,
+                }),
+                view_priority: Some(player_display::ViewPriority {
+                    enabled: true,
+                    horizontal_fov_deg: fov_deg,
+                    local_view: true,
+                }),
+                ..Default::default()
+            };
+            let menu_ui = Ui {
+                page: Page::Rules,
+                ..Default::default()
+            };
+            let state = panel_state(view, menu_ui, pressed, pressed, None);
+            let (layout, draw) = render_menu_panel(&mut text, &state, &mut runtime, Instant::now());
+            layout
+                .validate(SurfaceId::MenuPanel)
+                .expect("valid rules layout");
+
+            for (region_id, progress) in [
+                (32u8, radius_m / 10.0),
+                (51u8, (fov_deg - 30.0) / (180.0 - 30.0)),
+            ] {
+                let region = layout
+                    .regions
+                    .iter()
+                    .find(|r| r.id == region_id)
+                    .expect("slider track region");
+                let track_l = region.bounds[0] * surf_w;
+                let track_t = region.bounds[1] * surf_h;
+                let track_r = region.bounds[2] * surf_w;
+                let track_b = region.bounds[3] * surf_h;
+                let track_w = track_r - track_l;
+                assert!(
+                    track_l > card_left && track_r < card_right,
+                    "track {region_id} out of card bounds: [{track_l}, {track_r}]"
+                );
+
+                // Rail and optional fill share the track's vertical band (y = track_t + 24, h = 12).
+                let rail_rects: Vec<[f32; 4]> = draw
+                    .instances
+                    .iter()
+                    .filter(|i| {
+                        i.kind == InstanceKind::Rect as u32
+                            && (i.rect[3] - 12.0).abs() < 0.5
+                            && (i.rect[1] - (track_t + 24.0)).abs() < 1.5
+                    })
+                    .map(|i| i.rect)
+                    .collect();
+                assert!(
+                    !rail_rects.is_empty(),
+                    "missing rail rect for slider {region_id}"
+                );
+                let rail = rail_rects[0];
+                assert!(
+                    (rail[0] - track_l).abs() <= 1.0 && (rail[2] - track_w).abs() <= 1.0,
+                    "slider {region_id} rail {rail:?} does not match track [{track_l}, {track_r}]"
+                );
+                if progress > 0.0 {
+                    assert_eq!(rail_rects.len(), 2, "expected rail + fill for {region_id}");
+                    let fill = rail_rects[1];
+                    assert!(
+                        (fill[0] - track_l).abs() <= 1.0
+                            && (fill[2] - track_w * progress).abs() <= 1.5
+                            && fill[0] + fill[2] <= track_r + 1.0,
+                        "slider {region_id} fill {fill:?} overflows or mismatches progress {progress}"
+                    );
+                }
+
+                // Thumb has a 3px border and stays inside card bounds with center at progress.
+                let expected_cx = track_l + track_w * progress;
+                let thumb = draw
+                    .instances
+                    .iter()
+                    .find(|i| {
+                        i.kind == InstanceKind::Rect as u32
+                            && (i.border_width - 3.0).abs() < 0.1
+                            && i.rect[1] >= track_t
+                            && i.rect[1] + i.rect[3] <= track_b
+                    })
+                    .expect("slider thumb rect");
+                let thumb_cx = thumb.rect[0] + thumb.rect[2] * 0.5;
+                assert!(
+                    (thumb_cx - expected_cx).abs() <= 1.5,
+                    "slider {region_id} thumb center {thumb_cx} != expected {expected_cx}"
+                );
+                assert!(
+                    thumb.rect[0] >= card_left && thumb.rect[0] + thumb.rect[2] <= card_right,
+                    "slider {region_id} thumb {:?} exceeds card [{card_left}, {card_right}]",
+                    thumb.rect
+                );
+
+                // Scale labels at bottom of track must stay within the track's bounds.
+                let scale_glyphs: Vec<[f32; 4]> = draw
+                    .instances
+                    .iter()
+                    .filter(|i| {
+                        i.kind == InstanceKind::MaskR8 as u32
+                            && i.rect[1] >= track_t + 45.0
+                            && i.rect[1] + i.rect[3] <= track_b + 1.0
+                    })
+                    .map(|i| i.rect)
+                    .collect();
+                assert!(
+                    scale_glyphs.len() >= 2,
+                    "expected scale label glyphs inside track {region_id} vertical band"
+                );
+                for g in scale_glyphs {
+                    assert!(
+                        g[0] >= track_l - 2.0 && g[0] + g[2] <= track_r + 2.0,
+                        "slider {region_id} scale glyph {g:?} outside track [{track_l}, {track_r}]"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -166,19 +166,31 @@ pub struct UiBuilder<'a> {
     content_node: Option<NodeId>,
 }
 
+/// `emit_node` accumulates `layout.location` relative to each node's direct parent,
+/// so every container must establish a containing block for `Position::Absolute`
+/// children. Taffy 0.17 defaults `Style::position` to `Position::Static`, which
+/// hoists out-of-flow children to a positioned ancestor and breaks both percentage
+/// sizing and parent-relative positioning during tree traversal.
+fn container_style(mut style: Style) -> Style {
+    if style.position == Position::Static {
+        style.position = Position::Relative;
+    }
+    style
+}
+
 impl<'a> UiBuilder<'a> {
     pub fn new(text: &'a mut TextEngine, theme: Theme, width: u32, height: u32) -> Self {
         let mut tree = TaffyTree::new();
         let root = tree
             .new_leaf_with_context(
-                Style {
+                container_style(Style {
                     size: Size {
                         width: length(width as f32),
                         height: length(height as f32),
                     },
                     flex_direction: FlexDirection::Column,
                     ..Default::default()
-                },
+                }),
                 NodeMeta::default(),
             )
             .expect("taffy root");
@@ -200,7 +212,7 @@ impl<'a> UiBuilder<'a> {
 
     pub fn set_root_style(&mut self, style: Style) {
         self.tree
-            .set_style(self.root, style)
+            .set_style(self.root, container_style(style))
             .expect("set root style");
     }
 
@@ -208,7 +220,7 @@ impl<'a> UiBuilder<'a> {
         let id = self
             .tree
             .new_leaf_with_context(
-                style,
+                container_style(style),
                 NodeMeta {
                     paint,
                     ..Default::default()
@@ -258,14 +270,14 @@ impl<'a> UiBuilder<'a> {
         let viewport = self
             .tree
             .new_leaf_with_context(
-                Style {
+                container_style(Style {
                     overflow: taffy::Point {
                         x: Overflow::Hidden,
                         y: Overflow::Scroll,
                     },
                     flex_direction: FlexDirection::Column,
                     ..style
-                },
+                }),
                 NodeMeta {
                     content: NodeContent::ScrollViewport {
                         scroll_y,
@@ -1157,4 +1169,107 @@ fn emit_node(
         }
     }
     let _ = ctx.surface;
+}
+
+#[cfg(all(test, any(windows, linux_vr)))]
+mod tests {
+    use super::*;
+    use crate::vr_overlay::gpu_ui::draw::InstanceKind;
+
+    #[test]
+    fn add_box_establishes_containing_block_for_absolute_children() {
+        let mut text = TextEngine::new();
+        let mut ui = UiBuilder::new(&mut text, Theme::of(true), 1280, 1024);
+        let root = ui.root();
+
+        let outer = ui.add_box(
+            root,
+            Style {
+                position: Position::Absolute,
+                inset: Rect {
+                    left: length(16.0),
+                    top: length(16.0),
+                    right: length(16.0),
+                    bottom: length(16.0),
+                },
+                padding: Rect {
+                    left: length(64.0),
+                    right: length(64.0),
+                    top: length(40.0),
+                    bottom: length(40.0),
+                },
+                ..Default::default()
+            },
+            BoxPaint::new(),
+        );
+        // Uses `..Default::default()` (Position::Static in taffy 0.17); UiBuilder must
+        // normalize it to Position::Relative so absolute children resolve against it.
+        let inner = ui.add_box(
+            outer,
+            Style {
+                size: Size {
+                    width: length(400.0),
+                    height: length(80.0),
+                },
+                ..Default::default()
+            },
+            BoxPaint::new(),
+        );
+        ui.add_box(
+            inner,
+            Style {
+                position: Position::Absolute,
+                inset: Rect {
+                    top: length(24.0),
+                    left: length(0.0),
+                    right: length(0.0),
+                    bottom: auto(),
+                },
+                size: Size {
+                    width: auto(),
+                    height: length(12.0),
+                },
+                ..Default::default()
+            },
+            BoxPaint::new().bg(Color::WHITE),
+        );
+        ui.add_box(
+            inner,
+            Style {
+                position: Position::Absolute,
+                inset: Rect {
+                    left: percent(1.0),
+                    bottom: length(2.0),
+                    top: auto(),
+                    right: auto(),
+                },
+                margin: Rect {
+                    left: length(-20.0),
+                    right: length(0.0),
+                    top: length(0.0),
+                    bottom: length(0.0),
+                },
+                size: Size {
+                    width: length(20.0),
+                    height: length(20.0),
+                },
+                ..Default::default()
+            },
+            BoxPaint::new().bg(Color::WHITE),
+        );
+
+        ui.compute_layout();
+        let (_, draw) = ui.emit(SurfaceId::MenuPanel, SurfaceKey { revision: 1 }, 1);
+        let rects: Vec<[f32; 4]> = draw
+            .instances
+            .iter()
+            .filter(|i| i.kind == InstanceKind::Rect as u32)
+            .map(|i| i.rect)
+            .collect();
+        assert_eq!(rects.len(), 2);
+
+        // inner is at (16 + 64 = 80, 16 + 40 = 56), size 400x80.
+        assert_eq!(rects[0], [80.0, 80.0, 400.0, 12.0]);
+        assert_eq!(rects[1], [460.0, 114.0, 20.0, 20.0]);
+    }
 }

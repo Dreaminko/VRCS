@@ -323,6 +323,7 @@ pub(super) fn build_rule_slider_card(
     let track = ui.add_box(
         slider_wrap,
         Style {
+            position: Position::Relative,
             size: Size {
                 width: percent(0.965),
                 height: length(80.0),
