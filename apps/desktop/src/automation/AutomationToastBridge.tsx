@@ -30,7 +30,10 @@ export function AutomationToastBridge({ enabled }: { enabled: boolean }) {
           undoLabel: plan.inAppToast.undoAvailable ? t("automation.actions.undo") : t("common.close"),
           onUndo: plan.inAppToast.undoAvailable
             ? async () => {
-                await automationApi.undo();
+                const result = await automationApi.undo();
+                if (!result.undone) {
+                  throw new Error(t("automation.toast.undoFailed"));
+                }
               }
             : () => {},
         });

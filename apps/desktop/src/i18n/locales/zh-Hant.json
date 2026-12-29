@@ -4240,7 +4240,8 @@
         "executed": "已執行自動化：{{name}}",
         "failed": "自動化執行失敗：{{name}}",
         "ruleDeleted": "已刪除自動化「{{name}}」。",
-        "flowDeleted": "已刪除流程。"
+        "flowDeleted": "已刪除流程。",
+        "undoFailed": "無法復原上一次自動化操作。"
       },
       "templates": {
         "worldJapanese": {

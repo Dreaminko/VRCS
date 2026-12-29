@@ -1,4 +1,4 @@
-import { Undo2, X } from "lucide-react";
+import { LoaderCircle, RotateCcw, Undo2, X } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -86,12 +86,15 @@ function UndoToast({
   const { t } = useTranslation();
   const presence = useAnimatedPresence(toast, TOAST_EXIT_MS);
   const [paused, setPaused] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  const [undoError, setUndoError] = useState<string | null>(null);
   const hoveredRef = useRef(false);
   const focusedRef = useRef(false);
   const remainingMsRef = useRef(UNDO_TOAST_DURATION_MS);
   const startedAtRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
   const undoingRef = useRef(false);
+  const activeToastIdRef = useRef<number | null>(null);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -107,7 +110,10 @@ function UndoToast({
   // Reset countdown whenever a new toast appears or is dismissed.
   useEffect(() => {
     clearTimer();
+    activeToastIdRef.current = toast?.id ?? null;
     undoingRef.current = false;
+    setUndoing(false);
+    setUndoError(null);
     if (!toast) {
       startedAtRef.current = null;
       hoveredRef.current = false;
@@ -119,11 +125,13 @@ function UndoToast({
     startedAtRef.current = null;
   }, [clearTimer, toast]);
 
-  // Run or pause the auto-dismiss timer based on hover/focus state.
+  const timerPaused = paused || undoing || undoError !== null;
+
+  // Run or pause the auto-dismiss timer based on hover/focus, pending undo, or error state.
   useEffect(() => {
     clearTimer();
     if (!toast) return;
-    if (paused) {
+    if (timerPaused) {
       if (startedAtRef.current !== null) {
         const elapsed = Date.now() - startedAtRef.current;
         remainingMsRef.current = Math.max(0, remainingMsRef.current - elapsed);
@@ -143,7 +151,7 @@ function UndoToast({
       onDismiss();
     }, remaining);
     return clearTimer;
-  }, [clearTimer, onDismiss, paused, toast]);
+  }, [clearTimer, onDismiss, timerPaused, toast]);
 
   const handleMouseEnter = () => {
     hoveredRef.current = true;
@@ -168,11 +176,42 @@ function UndoToast({
 
   const handleUndo = () => {
     if (!toast || undoingRef.current) return;
+    const toastId = toast.id;
+    const callback = toast.onUndo;
     undoingRef.current = true;
     clearTimer();
-    const callback = toast.onUndo;
-    onDismiss();
-    void callback();
+    setUndoError(null);
+
+    const handleFailure = (reason: unknown) => {
+      if (activeToastIdRef.current !== toastId) return;
+      const message = reason instanceof Error ? reason.message : String(reason ?? "");
+      setUndoError(message.trim() || t("automation.toast.undoFailed"));
+      undoingRef.current = false;
+      setUndoing(false);
+    };
+
+    try {
+      const result = callback();
+      if (result && typeof (result as PromiseLike<void>).then === "function") {
+        setUndoing(true);
+        void Promise.resolve(result).then(
+          () => {
+            if (activeToastIdRef.current !== toastId) return;
+            undoingRef.current = false;
+            setUndoing(false);
+            onDismiss();
+          },
+          handleFailure,
+        );
+        return;
+      }
+      undoingRef.current = false;
+      if (activeToastIdRef.current === toastId) {
+        onDismiss();
+      }
+    } catch (reason) {
+      handleFailure(reason);
+    }
   };
 
   const renderedToast = toast ?? presence.value;
@@ -189,23 +228,41 @@ function UndoToast({
       {presence.mounted && renderedToast && (
         <div
           key={renderedToast.id}
-          className={["undo-toast", presence.closing ? "closing" : ""].filter(Boolean).join(" ")}
-          data-paused={paused || undefined}
+          className={[
+            "undo-toast",
+            presence.closing ? "closing" : "",
+            undoError ? "is-error" : "",
+          ].filter(Boolean).join(" ")}
+          data-paused={timerPaused || undefined}
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
           onFocus={handleFocus}
           onBlur={handleBlur}
         >
-          <span className="undo-toast-message">{renderedToast.message}</span>
+          <div className="undo-toast-content">
+            <span className="undo-toast-message">{renderedToast.message}</span>
+            {undoError && (
+              <span className="undo-toast-error" role="alert">
+                {undoError}
+              </span>
+            )}
+          </div>
           <div className="undo-toast-actions">
             <button
               type="button"
               className="undo-toast-action"
-              disabled={presence.closing}
+              disabled={presence.closing || undoing}
+              aria-busy={undoing || undefined}
               onClick={handleUndo}
             >
-              <Undo2 size={14} aria-hidden="true" />
-              {renderedToast.undoLabel ?? t("common.undo")}
+              {undoing ? (
+                <LoaderCircle size={14} className="spinning" aria-hidden="true" />
+              ) : undoError ? (
+                <RotateCcw size={14} aria-hidden="true" />
+              ) : (
+                <Undo2 size={14} aria-hidden="true" />
+              )}
+              {undoError ? t("common.retry") : (renderedToast.undoLabel ?? t("common.undo"))}
             </button>
             <button
               type="button"

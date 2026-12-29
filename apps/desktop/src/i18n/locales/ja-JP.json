@@ -4240,7 +4240,8 @@
         "executed": "オートメーション実行：{{name}}",
         "failed": "オートメーション失敗：{{name}}",
         "ruleDeleted": "オートメーション「{{name}}」を削除しました。",
-        "flowDeleted": "フローを削除しました。"
+        "flowDeleted": "フローを削除しました。",
+        "undoFailed": "直前のオートメーションを元に戻せませんでした。"
       },
       "templates": {
         "worldJapanese": {

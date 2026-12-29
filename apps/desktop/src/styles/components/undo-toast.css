@@ -35,10 +35,27 @@ body:has(.app-shell:not([hidden]) .bottom-dock):not(:has(.api-profile-dialog-bac
   animation: undo-toast-out 160ms var(--motion-ease-exit) forwards;
 }
 
-.undo-toast-message {
+.undo-toast.is-error {
+  border-color: color-mix(in srgb, var(--error) 45%, var(--border-strong));
+}
+
+.undo-toast-content {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
+}
+
+.undo-toast-message {
   color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.undo-toast-error {
+  color: var(--error);
+  font-size: 12px;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
@@ -66,13 +83,18 @@ body:has(.app-shell:not([hidden]) .bottom-dock):not(:has(.api-profile-dialog-bac
   transition: background-color 120ms ease-out, border-color 120ms ease-out, transform 120ms ease-out;
 }
 
-.undo-toast-action:hover {
+.undo-toast-action:hover:not(:disabled) {
   border-color: var(--primary);
   background: color-mix(in srgb, var(--primary) 18%, var(--surface));
 }
 
-.undo-toast-action:active {
+.undo-toast-action:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+.undo-toast-action:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .undo-toast-dismiss {
