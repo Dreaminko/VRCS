@@ -1,9 +1,15 @@
 //! Read-only, bounded NTFS extent discovery. No volume writes or file exports.
+use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
 use zeroize::Zeroizing;
 
 const LIMIT: usize = 64 * 1024 * 1024;
 const USA_STRIDE: usize = 512;
+const MAX_ATTRIBUTES_PER_RECORD: usize = 2048;
+const MAX_EXTENSION_RECORDS: usize = 8192;
+const MAX_RUNS_PER_ATTR: usize = 65_536;
+const MAX_TOTAL_RUNS: usize = 524_288;
+const I30_NAME_UTF16LE: [u8; 8] = [b'$', 0, b'I', 0, b'3', 0, b'0', 0];
 const BAD: &str = "Unsupported or inconsistent NTFS metadata";
 
 fn word(bytes: &[u8], at: usize) -> Result<u16, String> {
@@ -29,7 +35,17 @@ pub(super) struct Run {
     pub count: u64,
 }
 
-fn runs(bytes: &[u8], mut vcn: u64) -> Result<Vec<Run>, String> {
+fn runs(bytes: &[u8], vcn: u64) -> Result<Vec<Run>, String> {
+    runs_inner(bytes, vcn).inspect_err(|_| {
+        tracing::warn!(
+            start_vcn = vcn,
+            bytes_len = bytes.len(),
+            "invalid NTFS mapping pairs runlist"
+        );
+    })
+}
+
+fn runs_inner(bytes: &[u8], mut vcn: u64) -> Result<Vec<Run>, String> {
     let mut cursor = 0;
     let mut lcn = 0i64;
     let mut result = Vec::new();
@@ -39,7 +55,7 @@ fn runs(bytes: &[u8], mut vcn: u64) -> Result<Vec<Run>, String> {
             return Ok(result);
         }
         let (length, offset) = ((header & 15) as usize, (header >> 4) as usize);
-        if !(1..=8).contains(&length) || offset > 8 || result.len() >= 65_536 {
+        if !(1..=8).contains(&length) || offset > 8 || result.len() >= MAX_RUNS_PER_ATTR {
             return Err(BAD.into());
         }
         let mut value = [0; 8];
@@ -71,6 +87,41 @@ fn runs(bytes: &[u8], mut vcn: u64) -> Result<Vec<Run>, String> {
         vcn = vcn.checked_add(count).ok_or(BAD)?;
     }
     Err(BAD.into())
+}
+
+fn normalize_runs(list: &mut Vec<Run>) -> Result<(), String> {
+    list.sort_by_key(|r| r.vcn);
+    if list.len() > MAX_TOTAL_RUNS {
+        tracing::warn!(runs = list.len(), "NTFS runlist exceeds total run limit");
+        return Err(BAD.into());
+    }
+    let mut merged: Vec<Run> = Vec::with_capacity(list.len());
+    for current in list.drain(..) {
+        if let Some(prev) = merged.last_mut() {
+            let prev_end = prev.vcn.checked_add(prev.count).ok_or(BAD)?;
+            if current.vcn < prev_end {
+                tracing::warn!(
+                    prev_vcn = prev.vcn,
+                    prev_count = prev.count,
+                    next_vcn = current.vcn,
+                    "overlapping NTFS runlist extents"
+                );
+                return Err(BAD.into());
+            }
+            let contiguous = match (prev.lcn, current.lcn) {
+                (None, None) => true,
+                (Some(l1), Some(l2)) => l1.checked_add(prev.count) == Some(l2),
+                _ => false,
+            };
+            if current.vcn == prev_end && contiguous {
+                prev.count = prev.count.checked_add(current.count).ok_or(BAD)?;
+                continue;
+            }
+        }
+        merged.push(current);
+    }
+    *list = merged;
+    Ok(())
 }
 
 fn fixup(bytes: &mut [u8]) -> Result<(), String> {
@@ -109,6 +160,15 @@ struct Attribute<'a> {
     unnamed: bool,
 }
 impl Attribute<'_> {
+    fn is_i30_or_unnamed(&self) -> Result<bool, String> {
+        let chars = usize::from(self.bytes[9]);
+        if chars == 0 {
+            return Ok(true);
+        }
+        let at = word(self.bytes, 10)? as usize;
+        let end = at.checked_add(chars * 2).ok_or(BAD)?;
+        Ok(self.bytes.get(at..end).ok_or(BAD)? == I30_NAME_UTF16LE)
+    }
     fn resident(&self) -> Result<&[u8], String> {
         if self.bytes[8] != 0 {
             return Err(BAD.into());
@@ -134,18 +194,39 @@ impl Attribute<'_> {
 fn attributes(record: &[u8]) -> Result<Vec<Attribute<'_>>, String> {
     let mut at = word(record, 20)? as usize;
     let mut result = Vec::new();
-    while at + 8 <= record.len() {
+    while at + 4 <= record.len() {
         let kind = dword(record, at)?;
         if kind == u32::MAX {
             return Ok(result);
         }
-        let length = dword(record, at + 4)? as usize;
-        if length < 24 || result.len() >= 128 {
+        let length = dword(record, at + 4).inspect_err(|_| {
+            tracing::warn!(
+                at,
+                kind,
+                record_len = record.len(),
+                "truncated NTFS attribute header"
+            );
+        })? as usize;
+        if length < 24 || result.len() >= MAX_ATTRIBUTES_PER_RECORD {
+            tracing::warn!(
+                at,
+                kind,
+                length,
+                count = result.len(),
+                "invalid NTFS attribute record header"
+            );
             return Err(BAD.into());
         }
-        let bytes = record
-            .get(at..at.checked_add(length).ok_or(BAD)?)
-            .ok_or(BAD)?;
+        let Some(bytes) = record.get(at..at.checked_add(length).ok_or(BAD)?) else {
+            tracing::warn!(
+                at,
+                kind,
+                length,
+                record_len = record.len(),
+                "NTFS attribute exceeds FILE record"
+            );
+            return Err(BAD.into());
+        };
         result.push(Attribute {
             kind,
             bytes,
@@ -153,7 +234,28 @@ fn attributes(record: &[u8]) -> Result<Vec<Attribute<'_>>, String> {
         });
         at += length;
     }
+    tracing::warn!(
+        at,
+        record_len = record.len(),
+        "NTFS FILE record missing attribute end marker"
+    );
     Err(BAD.into())
+}
+
+fn attr_list_entry_matches(entry: &[u8], kind: u32, kinds: &[u32]) -> Result<bool, String> {
+    if !kinds.contains(&kind) {
+        return Ok(false);
+    }
+    let name_chars = usize::from(entry[6]);
+    if kind == 0x80 {
+        return Ok(name_chars == 0);
+    }
+    if matches!(kind, 0x90 | 0xa0 | 0xb0) && name_chars != 0 {
+        let name_at = usize::from(entry[7]);
+        let name_end = name_at.checked_add(name_chars * 2).ok_or(BAD)?;
+        return Ok(entry.get(name_at..name_end).ok_or(BAD)? == I30_NAME_UTF16LE);
+    }
+    Ok(true)
 }
 
 pub(super) struct Ntfs<R> {
@@ -257,7 +359,7 @@ impl<R: Read + Seek> Ntfs<R> {
                 fs.mft.extend(attr.runs()?);
             }
         }
-        fs.mft.sort_by_key(|r| r.vcn);
+        normalize_runs(&mut fs.mft)?;
         for reference in fs.attribute_list_extensions(&record, 0, &[0x80])? {
             let ext = fs.record(reference)?;
             for attr in attributes(&ext)? {
@@ -265,7 +367,7 @@ impl<R: Read + Seek> Ntfs<R> {
                     fs.mft.extend(attr.runs()?);
                 }
             }
-            fs.mft.sort_by_key(|r| r.vcn);
+            normalize_runs(&mut fs.mft)?;
         }
         if fs.mft.is_empty() {
             return Err("NTFS MFT extents are unavailable".into());
@@ -482,30 +584,66 @@ impl<R: Read + Seek> Ntfs<R> {
         kinds: &[u32],
     ) -> Result<Vec<u64>, String> {
         let mut extensions = Vec::new();
+        let mut seen = HashSet::from([base]);
         for attr in attributes(record)? {
             if attr.kind != 0x20 {
                 continue;
             }
             let list = if attr.bytes[8] == 0 {
-                Zeroizing::new(attr.resident()?.to_vec())
+                Zeroizing::new(
+                    attr.resident()
+                        .inspect_err(|_| {
+                            tracing::warn!(base, "invalid resident NTFS $ATTRIBUTE_LIST");
+                        })?
+                        .to_vec(),
+                )
             } else {
-                self.read_runs(
-                    &attr.runs()?,
-                    0,
-                    usize::try_from(qword(attr.bytes, 48)?).map_err(|_| BAD)?,
-                )?
+                let size = usize::try_from(qword(attr.bytes, 48)?).map_err(|_| BAD)?;
+                self.read_runs(&attr.runs()?, 0, size).inspect_err(|_| {
+                    tracing::warn!(base, size, "failed to read non-resident NTFS $ATTRIBUTE_LIST");
+                })?
             };
             let mut at = 0;
             while at < list.len() {
-                let length = word(&list, at + 4)? as usize;
+                let Some(length) = word(&list, at + 4).ok().map(usize::from) else {
+                    tracing::warn!(
+                        base,
+                        at,
+                        list_len = list.len(),
+                        "truncated NTFS $ATTRIBUTE_LIST entry"
+                    );
+                    return Err(BAD.into());
+                };
                 if length < 26 || at + length > list.len() {
+                    tracing::warn!(
+                        base,
+                        at,
+                        length,
+                        list_len = list.len(),
+                        "invalid NTFS $ATTRIBUTE_LIST entry bounds"
+                    );
                     return Err(BAD.into());
                 }
-                let kind = dword(&list, at)?;
-                if kinds.contains(&kind) && (kind != 0x80 || list[at + 6] == 0) {
-                    let reference = qword(&list, at + 16)? & 0x0000_ffff_ffff_ffff;
-                    if reference != base && !extensions.contains(&reference) {
-                        if extensions.len() >= 32 {
+                let entry = &list[at..at + length];
+                let kind = dword(entry, 0)?;
+                if attr_list_entry_matches(entry, kind, kinds).inspect_err(|_| {
+                    tracing::warn!(
+                        base,
+                        at,
+                        kind,
+                        length,
+                        "invalid NTFS $ATTRIBUTE_LIST entry name"
+                    );
+                })? {
+                    let reference = qword(entry, 16)? & 0x0000_ffff_ffff_ffff;
+                    if seen.insert(reference) {
+                        if extensions.len() >= MAX_EXTENSION_RECORDS {
+                            tracing::warn!(
+                                base,
+                                extensions = extensions.len(),
+                                list_len = list.len(),
+                                "NTFS $ATTRIBUTE_LIST exceeds extension record limit"
+                            );
                             return Err(BAD.into());
                         }
                         extensions.push(reference);
@@ -517,14 +655,20 @@ impl<R: Read + Seek> Ntfs<R> {
         Ok(extensions)
     }
 
-    fn records(&mut self, number: u64, kinds: &[u32]) -> Result<Vec<Zeroizing<Vec<u8>>>, String> {
+    fn for_each_record(
+        &mut self,
+        number: u64,
+        kinds: &[u32],
+        mut visit: impl FnMut(&[u8]) -> Result<(), String>,
+    ) -> Result<(), String> {
         let record = self.record(number)?;
         let extensions = self.attribute_list_extensions(&record, number, kinds)?;
-        let mut result = vec![record];
+        visit(&record)?;
         for reference in extensions {
-            result.push(self.record(reference)?);
+            let extension = self.record(reference)?;
+            visit(&extension)?;
         }
-        Ok(result)
+        Ok(())
     }
 
     pub(super) fn pagefile(&mut self) -> Result<(u64, Vec<Run>), String> {
@@ -535,13 +679,27 @@ impl<R: Read + Seek> Ntfs<R> {
         let mut bitmap_runs = Vec::new();
         let mut bitmap_size = 0;
         let mut number = None;
-        for record in self.records(5, &[0x90, 0xa0, 0xb0])? {
-            for attr in attributes(&record)? {
+        self.for_each_record(5, &[0x90, 0xa0, 0xb0], |record| {
+            for attr in attributes(record)? {
+                if !matches!(attr.kind, 0x90 | 0xa0 | 0xb0)
+                    || !attr.is_i30_or_unnamed().inspect_err(|_| {
+                        tracing::warn!(kind = attr.kind, "invalid NTFS root index attribute name");
+                    })?
+                {
+                    continue;
+                }
                 if attr.kind == 0x90 {
-                    let value = attr.resident()?;
+                    let value = attr.resident().inspect_err(|_| {
+                        tracing::warn!("invalid NTFS root directory $INDEX_ROOT");
+                    })?;
                     index_size = dword(value, 8)? as usize;
                     if number.is_none() {
-                        number = lookup_index(value, 16)?;
+                        number = lookup_index(value, 16).inspect_err(|_| {
+                            tracing::warn!(
+                                root_len = value.len(),
+                                "invalid NTFS root directory $INDEX_ROOT entries"
+                            );
+                        })?;
                     }
                 } else if attr.kind == 0xa0 {
                     allocation.extend(attr.runs()?);
@@ -551,7 +709,15 @@ impl<R: Read + Seek> Ntfs<R> {
                     }
                 } else if attr.kind == 0xb0 {
                     if attr.bytes[8] == 0 {
-                        bitmap = Some(Zeroizing::new(attr.resident()?.to_vec()));
+                        bitmap = Some(
+                            Zeroizing::new(
+                                attr.resident()
+                                    .inspect_err(|_| {
+                                        tracing::warn!("invalid NTFS root directory $BITMAP");
+                                    })?
+                                    .to_vec(),
+                            ),
+                        );
                     } else {
                         bitmap_runs.extend(attr.runs()?);
                         if qword(attr.bytes, 16)? == 0 {
@@ -560,8 +726,9 @@ impl<R: Read + Seek> Ntfs<R> {
                     }
                 }
             }
-        }
-        allocation.sort_by_key(|r| r.vcn);
+            Ok(())
+        })?;
+        normalize_runs(&mut allocation)?;
         if number.is_none() {
             if !(512..=65536).contains(&index_size) || allocation_size > LIMIT as u64 {
                 tracing::warn!(
@@ -572,7 +739,7 @@ impl<R: Read + Seek> Ntfs<R> {
                 return Err(BAD.into());
             }
             if bitmap.is_none() && bitmap_size > 0 && !bitmap_runs.is_empty() {
-                bitmap_runs.sort_by_key(|r| r.vcn);
+                normalize_runs(&mut bitmap_runs)?;
                 bitmap = Some(self.read_runs(
                     &bitmap_runs,
                     0,
@@ -624,8 +791,8 @@ impl<R: Read + Seek> Ntfs<R> {
         let number = number.ok_or("pagefile.sys was not found on the selected drive")?;
         let mut data_runs = Vec::new();
         let mut size = 0;
-        for record in self.records(number, &[0x80])? {
-            for attr in attributes(&record)? {
+        self.for_each_record(number, &[0x80], |record| {
+            for attr in attributes(record)? {
                 if attr.kind == 0x80 && attr.unnamed {
                     // File size is valid only in the extent whose LowestVcn is zero.
                     if qword(attr.bytes, 16)? == 0 {
@@ -634,8 +801,9 @@ impl<R: Read + Seek> Ntfs<R> {
                     data_runs.extend(attr.runs()?);
                 }
             }
-        }
-        data_runs.sort_by_key(|r| r.vcn);
+            Ok(())
+        })?;
+        normalize_runs(&mut data_runs)?;
         if data_runs.is_empty() || size == 0 {
             return Err("Pagefile data extents are unavailable".into());
         }
@@ -1197,5 +1365,94 @@ mod tests {
             &ntfs.read_runs(&extents, 508, 8).unwrap()[..],
             &[1, 1, 1, 1, 2, 2, 2, 2]
         );
+    }
+
+    #[test]
+    fn discovers_pagefile_across_many_extension_records_and_coalesces_adjacent_runs() {
+        let mut disk = pagefile_disk();
+        disk.resize(320 * 512, 0);
+        // Expand $MFT (record 0) to 160 clusters (80 MFT records) so records 10..74 exist.
+        disk[4096..5120].copy_from_slice(&record(&[data_attr(&[0x12, 160, 0, 8, 0], 160 * 512)]));
+        let ext_count = 64u64;
+        let total_size = ext_count * 512;
+        let mut entries = Vec::with_capacity(ext_count as usize);
+        for vcn in 0..ext_count {
+            let rec_no = 10 + vcn;
+            // Consecutive even/odd VCN pairs are physically adjacent; pairs are separated by 1 cluster.
+            let lcn = 200 + (vcn / 2) * 3 + (vcn % 2);
+            let mut runlist = vec![0x21, 1];
+            runlist.extend_from_slice(&(lcn as u16).to_le_bytes());
+            runlist.push(0);
+            let mut ext_data = data_attr(&runlist, if vcn == 0 { total_size } else { u64::MAX });
+            ext_data[16..24].copy_from_slice(&vcn.to_le_bytes());
+            ext_data[24..32].copy_from_slice(&vcn.to_le_bytes());
+            let rec_offset = 4096 + rec_no as usize * 1024;
+            disk[rec_offset..rec_offset + 1024].copy_from_slice(&record(&[ext_data]));
+            let cluster_offset = lcn as usize * 512;
+            disk[cluster_offset..cluster_offset + 512].fill((vcn as u8) + 1);
+            entries.push((vcn, rec_no));
+        }
+        let raw_list = &attribute_list(&entries)[24..];
+        disk[300 * 512..300 * 512 + raw_list.len()].copy_from_slice(raw_list);
+        let mut nonres_list = data_attr(&[0x21, 4, 44, 1, 0], raw_list.len() as u64);
+        nonres_list[..4].copy_from_slice(&0x20u32.to_le_bytes());
+        disk[4096 + 9 * 1024..4096 + 10 * 1024].copy_from_slice(&record(&[nonres_list]));
+
+        let mut ntfs = Ntfs::new(std::io::Cursor::new(disk)).unwrap();
+        let (size, extents) = ntfs.pagefile().unwrap();
+        assert_eq!(size, total_size);
+        assert_eq!(extents.len(), 32);
+        assert_eq!(
+            &ntfs.read_runs(&extents, 508, 8).unwrap()[..],
+            &[1, 1, 1, 1, 2, 2, 2, 2]
+        );
+        assert_eq!(
+            &ntfs.read_runs(&extents, 1020, 8).unwrap()[..],
+            &[2, 2, 2, 2, 3, 3, 3, 3]
+        );
+        assert_eq!(
+            &ntfs.read_runs(&extents, 63 * 512, 4).unwrap()[..],
+            &[64, 64, 64, 64]
+        );
+    }
+
+    #[test]
+    fn attributes_accept_trailing_4_byte_end_marker_and_root_ignores_non_i30_indexes() {
+        let mut packed = vec![0u8; 1024];
+        packed[20..22].copy_from_slice(&52u16.to_le_bytes());
+        packed[52..56].copy_from_slice(&0x10u32.to_le_bytes());
+        packed[56..60].copy_from_slice(&968u32.to_le_bytes());
+        packed[52 + 20..52 + 22].copy_from_slice(&24u16.to_le_bytes());
+        packed[1020..1024].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(attributes(&packed).unwrap().len(), 1);
+
+        let mut disk = indexed_pagefile_disk(&[5], false);
+        let mut root = disk[4096 + 5 * 1024..4096 + 6 * 1024].to_vec();
+        fixup(&mut root).unwrap();
+        let mut kept: Vec<Vec<u8>> = attributes(&root)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.bytes.to_vec())
+            .collect();
+        // Unrelated $INDEX_ROOT and $BITMAP named "$O" with invalid index payload must be ignored.
+        kept.insert(0, resident_attr(0x90, "$O", &[0xff; 32]));
+        kept.push(resident_attr(0xb0, "$O", &[0]));
+        disk[4096 + 5 * 1024..4096 + 6 * 1024].copy_from_slice(&record(&kept));
+        let mut ntfs = Ntfs::new(std::io::Cursor::new(disk)).unwrap();
+        assert_eq!(ntfs.pagefile().unwrap().0, 1024);
+
+        let mut overlapping = vec![
+            Run {
+                vcn: 0,
+                lcn: Some(10),
+                count: 4,
+            },
+            Run {
+                vcn: 3,
+                lcn: Some(20),
+                count: 2,
+            },
+        ];
+        assert_eq!(normalize_runs(&mut overlapping).unwrap_err(), BAD);
     }
 }
