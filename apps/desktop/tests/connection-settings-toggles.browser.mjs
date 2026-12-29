@@ -148,7 +148,7 @@ test(`connection heading switches hide dependent controls and retain configurati
               await wait(() => section.querySelector('input'));
               check(collapseButton.getAttribute('aria-expanded') === 'true', item.key + ': collapsed card expands back cleanly');
               check(section.querySelector('[aria-live=polite]'), item.key + ': status is restored');
-              check(section.querySelector('.osc-port-field input, .anki-port-field input, .vrcx-port-grid input, .external-api-address-grid input[type=number]').value === String(initial[item.key].port), item.key + ': port is retained');
+              check(section.querySelector('.osc-port-field input, .anki-port-field input, .vrcx-port-grid input, .external-api-address-grid label:last-child input').value === String(initial[item.key].port), item.key + ': port is retained');
               master.click();
               await wait(() => !section.querySelector('input'));
               collapsed();

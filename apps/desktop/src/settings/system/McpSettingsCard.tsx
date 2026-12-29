@@ -278,9 +278,8 @@ export function McpSettingsCard({
                 <span>{t("settings.system.mcp.port")}</span>
                 <input
                   key={effective.port}
-                  type="number"
-                  min={1}
-                  max={65535}
+                  type="text"
+                  inputMode="numeric"
                   defaultValue={effective.port}
                   aria-invalid={Boolean(portError)}
                   onChange={() => {

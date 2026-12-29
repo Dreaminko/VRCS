@@ -156,9 +156,8 @@ export function ExternalApiSettingsCard({ config, saveState, collapsed = false, 
                 <span>{t("settings.system.externalApi.port")}</span>
                 <input
                   key={config.port}
-                  type="number"
-                  min={1}
-                  max={65535}
+                  type="text"
+                  inputMode="numeric"
                   defaultValue={config.port}
                   aria-invalid={Boolean(portError)}
                   onChange={() => {
