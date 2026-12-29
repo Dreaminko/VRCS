@@ -63,7 +63,7 @@ Schema version: `57` defines 31 top-level keys in `AppConfig`:
 | `local_translation` | object | Local PLaMo translation device (`"cpu"` or Vulkan GPU) and optional GPU device selector. |
 | `mcp` | object | Built-in MCP server bind address (`127.0.0.1:8768`), token requirement, and granular tool permissions. |
 | `lan_server` | object | Optional TLS-pinned LAN inference server (`0.0.0.0:8769`, disabled by default) sharing local Qwen3 ASR, PLaMo, and custom GGUF models. |
-| `lan_display` | object | Optional LAN secondary screen and mobile companion web server (`0.0.0.0:8770`, disabled by default) for mobile subtitle/translation viewing, Chatbox compose, and quick language controls. |
+| `lan_display` | object | Optional LAN secondary screen web server (`0.0.0.0:8770`, disabled by default) for browser-based subtitle/translation viewing, Chatbox compose, and quick language controls across LAN devices. |
 | `language_presets` | array | `[]` — saved one-click language/translation/OSC presets. |
 | `osc` | object | VRChat OSC Chatbox output, formatting, overflow chunking, mute sync, and inbound OSC relay. |
 | `unitext` | object | UniText avatar prop OSC output settings. |
@@ -221,7 +221,7 @@ Regional providers derive their HTTP/WebSocket endpoints from `region` (and `wor
   - `include_speaker`: `true`, `include_microphone`: `true`, `include_chatbox`: `true`
   - `history_limit`: `100` (`10`..=`500`)
   - `permissions`: `allow_chatbox_send: true`, `allow_translation_control: true` (automatically projected to `false` when `require_auth` is `false`; protected from MCP settings patches)
-- Serves the embedded LAN secondary screen and mobile companion web application over HTTP and WebSocket.
+- Serves the embedded LAN secondary screen web application over HTTP and WebSocket.
 
 #### `language_presets`
 - **Default**: `[]`

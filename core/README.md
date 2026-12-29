@@ -52,7 +52,7 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 | 本地 OCR 与视觉问答 | 已实现 PP-OCRv6（CPU / DirectML）、视觉模型 OCR 及多模态视觉问答 SSE 流式输出（`src/ocr/`、`src/vision/`） |
 | 内置 MCP 服务 | 已实现 Streamable HTTP/SSE 与 `--mcp-stdio` 传输，提供上下文、字幕、词典/翻译工具、9 个自动化工具 + 2 个自动化资源（`vrcs://automations/list`、`vrcs://automations/catalog`）+ 1 个自动化提示词（`vrcs_create_automation_assistant`）及受保护设置修改（`src/mcp/`、`src/server/mcp.rs`） |
 | 局域网推理服务 | 已实现 TLS 证书固定 HTTPS 局域网推理共享、mDNS 自动发现与 6 位 PIN 配对，提供 `/api/lan-server/*`、`/api/lan-client/*` 控制路由及 `lan_pairing_pin_updated`、`lan_active_requests_updated` WebSocket 事件（`src/lan_server/`、`src/server/lan.rs`） |
-| 局域网副屏服务 | 已实现内嵌响应式移动副屏与伴侣 Web 服务（HTTP + WebSocket）、扫码令牌与 6 位访问码验证、实时字幕/译文/Ruby 注音、受控 OSC Chatbox 发送与翻译语言快捷控制（`src/lan_display/`、`src/server/lan_display.rs`） |
+| 局域网副屏服务 | 已实现内嵌响应式局域网副屏 Web 服务（HTTP + WebSocket）、扫码令牌与 6 位访问码验证、实时字幕/译文/Ruby 注音、受控 OSC Chatbox 发送与翻译语言快捷控制（`src/lan_display/`、`src/server/lan_display.rs`） |
 | OSC Chatbox / UniText / Mute Sync | 已实现麦克风字幕与译文的本机 UDP 输出、限长、限速、静音发送门、UniText 道具输出（`src/unitext/`）、OSC 输入接管中继（`src/osc/inbound.rs`），以及通过 OSCQuery 发现并同步 VRChat 麦克风静音状态（`src/osc/`、`src/vrchat_mute_sync.rs`） |
 
 SQLite 数据库已演进至 schema v19（兼容已有 `vrcs.db` 自动迁移，v19 新增 `automations` 与 `automation_runs` 表）。配置文件格式、环境变量（`VRCS_CONFIG` / `VRCS_HOST` / `VRCS_PORT` / `VRCS_SESSION_TOKEN`）与原版一致，另支持 `VRCS_LOG_DIR` 覆盖默认的日志目录。回环监听未设置 token 时会自动生成临时 token；监听非回环地址时必须显式设置非空的 `VRCS_SESSION_TOKEN`。Yomitan 压缩包上限为 128 MiB，并额外限制解压大小、压缩比、单文件大小和词条文本总量。
