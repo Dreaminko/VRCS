@@ -10,14 +10,16 @@ const COLD_OPEN_DELAY_MS = 260;
 const WARM_OPEN_DELAY_MS = 55;
 const WARM_COOLDOWN_MS = 380;
 
+function isElementOverflowing(node: HTMLElement): boolean {
+  return node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1;
+}
+
 function isTooltipTargetOverflowing(element: HTMLElement): boolean {
   if (!element.hasAttribute("data-tooltip-overflow")) return true;
-  if (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1) {
-    return true;
-  }
-  const descendants = element.querySelectorAll<HTMLElement>("*");
-  for (const child of descendants) {
-    if (child.scrollWidth > child.clientWidth + 1 || child.scrollHeight > child.clientHeight + 1) {
+  if (isElementOverflowing(element)) return true;
+  for (let index = 0; index < element.children.length; index += 1) {
+    const child = element.children[index];
+    if (child instanceof HTMLElement && isElementOverflowing(child)) {
       return true;
     }
   }
@@ -59,28 +61,34 @@ export function ControlTooltip() {
       target = element;
       const reveal = () => {
         const label = labelFor(element);
-        if (label) {
-          wasVisible = true;
-          setTooltip({ target: element, label, keyboard });
-        } else {
+        if (!label) {
           hide();
+          return;
+        }
+        wasVisible = true;
+        setTooltip({ target: element, label, keyboard });
+        observer?.disconnect();
+        observer = new MutationObserver((records) => {
+          if (!element.isConnected) {
+            hide();
+            return;
+          }
+          if (!records.some(record => record.type === "attributes")) return;
+          const nextLabel = labelFor(element);
+          if (!nextLabel) hide();
+          else setTooltip(current => current?.target === element && current.label !== nextLabel
+            ? { ...current, label: nextLabel } : current);
+        });
+        observer.observe(element, {
+          attributes: true,
+          attributeFilter: ["data-tooltip", "aria-haspopup", "aria-expanded", "disabled"],
+        });
+        for (let node = element.parentNode; node; node = node.parentNode) {
+          observer.observe(node, { childList: true });
         }
       };
       if (keyboard) reveal();
       else timer = window.setTimeout(reveal, warm ? WARM_OPEN_DELAY_MS : COLD_OPEN_DELAY_MS);
-      observer = new MutationObserver(() => {
-        const label = labelFor(element);
-        if (!label) hide();
-        else setTooltip(current => current?.target === element && current.label !== label
-          ? { ...current, label } : current);
-      });
-      observer.observe(element, {
-        attributes: true,
-        attributeFilter: ["data-tooltip", "aria-haspopup", "aria-expanded"],
-      });
-      for (let node = element.parentNode; node; node = node.parentNode) {
-        observer.observe(node, { childList: true });
-      }
     };
     const closest = (node: EventTarget | null) => node instanceof Element
       ? node.closest<HTMLElement>(SELECTOR) : null;
