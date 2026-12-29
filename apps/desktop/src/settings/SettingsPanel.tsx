@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { prefersReducedMotion } from "../shared/app-motion";
+import { ConfirmDialog } from "../shared/ui/ConfirmDialog";
 
 import { audioSelectionErrors } from "./settings-validation";
 import type { AudioDevice } from "../capture/types";
@@ -153,15 +154,27 @@ export function SettingsPanel({
   const surfaceRef = useRef<HTMLElement>(null);
   const [requestedCategory, setActiveCategory] = useState<SettingsCategory>(initialCategory);
   const [apiTab, setApiTab] = useState<ApiSettingsTab>("models");
+  const [hasPendingModelDefaults, setHasPendingModelDefaults] = useState(false);
+  const [pendingCategorySwitch, setPendingCategorySwitch] = useState<SettingsCategory | null>(null);
   const activeCategory = resolveSettingsCategory(requestedCategory, settings.features);
   useEffect(() => {
     if (activeCategory !== requestedCategory) setActiveCategory(activeCategory);
   }, [activeCategory, requestedCategory]);
   useEffect(() => {
     if (!navigationTarget) return;
+    setPendingCategorySwitch(null);
     setActiveCategory(navigationTarget.category);
     if (navigationTarget.apiTab) setApiTab(navigationTarget.apiTab);
   }, [navigationTarget]);
+
+  const requestCategoryChange = (nextCategory: SettingsCategory) => {
+    if (nextCategory === activeCategory) return;
+    if (activeCategory === "api" && apiTab === "models" && hasPendingModelDefaults) {
+      setPendingCategorySwitch(nextCategory);
+      return;
+    }
+    setActiveCategory(nextCategory);
+  };
 
   useEffect(() => {
     const targetText = navigationTarget?.highlightText?.trim();
@@ -258,7 +271,7 @@ export function SettingsPanel({
       <SettingsTabBar
         activeCategory={activeCategory}
         visibleCategories={visibleSettingsCategories(settings.features)}
-        onChange={setActiveCategory}
+        onChange={requestCategoryChange}
       />
 
       {activeCategory === "system" && (
@@ -341,9 +354,10 @@ export function SettingsPanel({
           profiles={apiProfileCatalog.profiles}
           applySettings={applySettings}
           onRefreshSettings={actions.refreshSettings}
-          onOpenRecognition={() => setActiveCategory("recognition")}
+          onOpenRecognition={() => requestCategoryChange("recognition")}
           activeTab={apiTab}
           onTabChange={setApiTab}
+          onPendingDefaultsChange={setHasPendingModelDefaults}
           asrModels={recognitionModels}
           asrActions={recognitionActions}
           saveState={saveState}
@@ -423,6 +437,23 @@ export function SettingsPanel({
           applySettings={applySettings}
         />
       )}
+
+      <ConfirmDialog
+        open={pendingCategorySwitch !== null}
+        title={t("settings.modelAssignments.discardPendingTitle")}
+        message={t("settings.modelAssignments.discardPendingMessage")}
+        confirmLabel={t("common.discardChanges")}
+        busy={false}
+        onClose={() => setPendingCategorySwitch(null)}
+        onConfirm={() => {
+          const next = pendingCategorySwitch;
+          setPendingCategorySwitch(null);
+          if (next) {
+            setHasPendingModelDefaults(false);
+            setActiveCategory(next);
+          }
+        }}
+      />
     </section>
   );
 }

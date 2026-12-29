@@ -2693,7 +2693,12 @@
         "localModel": "Local model",
         "selectLocalModel": "Select GGUF model",
         "noLocalModels": "Import a compatible GGUF model in Local models first.",
-        "noLocalVisionModels": "Import a GGUF model with a vision projector (mmproj) in Local models first."
+        "noLocalVisionModels": "Import a GGUF model with a vision projector (mmproj) in Local models first.",
+        "pendingUnsaved": "Not saved yet — select a model to apply.",
+        "revertPending": "Revert",
+        "useDefaultsPendingTooltip": "Select a model or revert unsaved default changes first.",
+        "discardPendingTitle": "Discard unsaved default changes?",
+        "discardPendingMessage": "One or more default model cards have incomplete changes that have not been saved. Leaving this view will discard them."
       },
       "localLlama": {
         "title": "Custom local models (GGUF)",

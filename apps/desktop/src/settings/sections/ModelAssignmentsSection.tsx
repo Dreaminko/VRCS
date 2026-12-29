@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Eye, FileText, Languages, Layers2, Link2, MessageSquareText, ScanText, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -16,15 +16,39 @@ import { DEFAULT_OCR_VISION_MODEL } from "../vr-overlay-settings";
 import type { ApplySettings } from "../settings-types";
 import type { Settings } from "../types";
 
-export function ModelAssignmentsSection({ settings, profiles, applySettings }: {
+export function ModelAssignmentsSection({ settings, profiles, applySettings, onPendingDefaultsChange }: {
   settings: Settings;
   profiles: ApiProfileView[];
   applySettings: ApplySettings;
+  onPendingDefaultsChange?: (hasPending: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
   const [confirmBatch, setConfirmBatch] = useState(false);
+  const [pendingDefaults, setPendingDefaults] = useState({
+    text: false,
+    translation: false,
+    vision: false,
+  });
   const batchRef = useRef<HTMLButtonElement>(null);
+  const onPendingDefaultsChangeRef = useRef(onPendingDefaultsChange);
+  onPendingDefaultsChangeRef.current = onPendingDefaultsChange;
+  const setPendingDefault = useCallback((key: "text" | "translation" | "vision", pending: boolean) => {
+    setPendingDefaults((current) => current[key] === pending ? current : { ...current, [key]: pending });
+  }, []);
+  const handleTextPending = useCallback((pending: boolean) => setPendingDefault("text", pending), [setPendingDefault]);
+  const handleTranslationPending = useCallback((pending: boolean) => setPendingDefault("translation", pending), [setPendingDefault]);
+  const handleVisionPending = useCallback((pending: boolean) => setPendingDefault("vision", pending), [setPendingDefault]);
+  const hasPendingDefaults = pendingDefaults.text || pendingDefaults.translation || pendingDefaults.vision;
+
+  useLayoutEffect(() => {
+    onPendingDefaultsChangeRef.current?.(hasPendingDefaults);
+  }, [hasPendingDefaults]);
+
+  useLayoutEffect(() => () => {
+    onPendingDefaultsChangeRef.current?.(false);
+  }, []);
+
   const defaults = settings.model_defaults;
   const update: ApplySettings = (change) => applySettings((current) => applyModelDefaults(change(current)));
   const textProfile = profiles.find((profile) => profile.id === defaults.text.profile_id);
@@ -58,26 +82,38 @@ export function ModelAssignmentsSection({ settings, profiles, applySettings }: {
     <div className="model-defaults-grid">
       <DefaultModelEditor title={t("settings.modelAssignments.textDefault")}
         icon={<FileText size={17} />} value={defaults.text} profiles={profiles}
-        capability="text_generation" onChange={(value) => update((current) => ({
+        capability="text_generation" onPendingChange={handleTextPending} onChange={(value) => update((current) => ({
           ...current, model_defaults: { ...current.model_defaults, text: value },
         }))} />
       <DefaultModelEditor title={t("settings.modelAssignments.translationDefault")}
         icon={<Languages size={17} />} value={defaults.translation} profiles={profiles}
-        capability="text_translation" onChange={(value) => update((current) => ({
+        capability="text_translation" onPendingChange={handleTranslationPending} onChange={(value) => update((current) => ({
           ...current, model_defaults: { ...current.model_defaults, translation: value },
         }))} />
       <DefaultModelEditor title={t("settings.modelAssignments.visionDefault")}
         icon={<Eye size={17} />} value={defaults.vision} profiles={profiles}
-        capability="image_understanding" onChange={(value) => update((current) => ({
+        capability="image_understanding" onPendingChange={handleVisionPending} onChange={(value) => update((current) => ({
           ...current, model_defaults: { ...current.model_defaults, vision: value },
         }))} />
     </div>
     <section className="system-settings-group model-assignments-group">
       <div className="section-heading model-assignments-heading">
         <div><Layers2 size={18} /><h3>{t("settings.modelAssignments.tasks")}</h3></div>
-        <button ref={batchRef} className="secondary-button" type="button" disabled={!batchTasks} onClick={() => setConfirmBatch(true)}>
-          <Link2 size={14} />{t("settings.modelAssignments.useDefaults")}
-        </button>
+        <span
+          className="model-assignments-batch-action"
+          data-tooltip={hasPendingDefaults ? t("settings.modelAssignments.useDefaultsPendingTooltip") : undefined}
+          data-tooltip-prose={hasPendingDefaults ? "" : undefined}
+        >
+          <button
+            ref={batchRef}
+            className="secondary-button"
+            type="button"
+            disabled={!batchTasks || hasPendingDefaults}
+            onClick={() => setConfirmBatch(true)}
+          >
+            <Link2 size={14} />{t("settings.modelAssignments.useDefaults")}
+          </button>
+        </span>
       </div>
       <div className="model-assignment-list">
         <div className="model-assignment-item">

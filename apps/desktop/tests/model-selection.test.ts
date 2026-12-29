@@ -9,6 +9,7 @@ import {
 } from "../src/settings/model-selection.ts";
 import type { ApiProfileView } from "../src/providers/types.ts";
 import type { Settings } from "../src/settings/types.ts";
+import { selectVisionModel, visionModels } from "../src/settings/vision-settings.ts";
 
 const binding = (model: string, use_default_model = true) => ({ profile_id: "profile", model, use_default_model });
 function settings(): Settings {
@@ -255,5 +256,60 @@ test("isModelSelectionDirty detects source, binding, thinking, and reasoning edi
       fallback,
     ),
     true,
+  );
+});
+
+test("selectVisionModel picks the first model with verified image input and text output modalities", () => {
+  const catalog = {
+    models: ["", "text-only", "image-gen", "unverified-model", "vision-one", "vision-two"],
+    model_details: {
+      "text-only": { input_modalities: ["text"], output_modalities: ["text"] },
+      "image-gen": { input_modalities: ["image"], output_modalities: ["image"] },
+      "vision-one": { input_modalities: ["text", "image"], output_modalities: ["text"] },
+      "vision-two": { input_modalities: ["image"], output_modalities: ["text"] },
+    },
+  };
+
+  assert.equal(selectVisionModel(catalog.models, catalog.model_details), "vision-one");
+  assert.equal(
+    selectVisionModel(visionModels("openai", catalog), catalog.model_details),
+    "vision-one",
+  );
+});
+
+test("selectVisionModel does not auto-select unverified openai_compatible catalogs without modality metadata", () => {
+  const unverifiedCatalog = {
+    models: ["gpt-4o-mini", "llama-3.1-8b"],
+    model_details: {},
+  };
+
+  assert.deepEqual(visionModels("openai_compatible", unverifiedCatalog), ["gpt-4o-mini", "llama-3.1-8b"]);
+  assert.equal(
+    selectVisionModel(visionModels("openai_compatible", unverifiedCatalog), unverifiedCatalog.model_details),
+    undefined,
+  );
+
+  const partialMetadataCatalog = {
+    models: ["missing-output", "missing-input"],
+    model_details: {
+      "missing-output": { input_modalities: ["image"] },
+      "missing-input": { output_modalities: ["text"] },
+    },
+  };
+  assert.equal(
+    selectVisionModel(partialMetadataCatalog.models, partialMetadataCatalog.model_details),
+    undefined,
+  );
+
+  const verifiedOpenAiCompatible = {
+    models: ["text-first", "vl-verified"],
+    model_details: {
+      "text-first": { input_modalities: ["text"], output_modalities: ["text"] },
+      "vl-verified": { input_modalities: ["text", "image"], output_modalities: ["text"] },
+    },
+  };
+  assert.equal(
+    selectVisionModel(visionModels("openai_compatible", verifiedOpenAiCompatible), verifiedOpenAiCompatible.model_details),
+    "vl-verified",
   );
 });
