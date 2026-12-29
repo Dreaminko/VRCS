@@ -2,31 +2,49 @@
   "use strict";
 
   const STORAGE_KEY = "vrcs.lanDisplay.prefs.v1";
+  const FOLLOW_TRANSLATION_VALUE = "__follow_translation__";
   const COMPANION_HEADERS = {
     "Content-Type": "application/json",
     "X-VRCS-Companion": "1",
   };
-  const KANJI_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF々ヶヵ〆]/u;
-  const JA_SCRIPT_RE = /[\u3041-\u3096\u309D-\u309E\u30A1-\u30FA\u30FD-\u30FE\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF々ヶヵ〆]/u;
+  const KANJI_OR_ITERATION_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF々ヶヵ〆]/u;
+  const JAPANESE_SCRIPT_RE = /[\u3041-\u3096\u309D-\u309E\u30A1-\u30FA\u30FD-\u30FE\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF々ヶヵ〆]/u;
 
   const I18N = {
     "zh-CN": {
-      connected: "实时同步中",
+      statusCapturing: "实时采集中",
+      statusStandby: "已连接 · 待机",
+      statusMicMuted: "静音暂停",
       connecting: "连接中…",
       disconnected: "已断开 · 重连中",
       authTitle: "VRCS 局域网副屏",
       authHint: "请输入桌面端「设置 → 连接 → 局域网副屏」显示的 6 位访问码，或直接扫描二维码连接。",
+      authKeyboardHint: "支持键盘直接输入数字，或 Ctrl+V 粘贴 6 位访问码",
       authInvalid: "访问码无效或已过期，请核对后重试",
       authRateLimited: "尝试过于频繁，请稍候一分钟再试",
       emptyTitle: "等待字幕与翻译",
-      emptyHint: "开始语音采集或收到对话后，识别结果与译文将实时同步至此副屏。",
+      emptyHintCapturing: "语音采集中，收到对话后识别结果与译文将实时显示在此副屏。",
+      emptyHintStandby: "已连接主机；当前尚未开启语音采集，在桌面端开始采集或发送消息后将实时同步。",
+      emptyFilteredTitle: "当前筛选条件下暂无字幕",
+      clearFiltersBtn: "重置筛选条件",
+      enteredWorld: "已进入世界：{name}",
+      loadOlder: "加载更早消息",
+      loadingOlder: "加载中…",
+      sharedTranslation: "合译 {count} 条",
       jumpLatest: "回到最新",
-      chatboxPlaceholder: "点击输入并发送 VRChat Chatbox…",
-      mutedBadge: "游戏内已静音",
+      copyBtnLabel: "复制",
+      copySuccess: "已复制到剪贴板",
+      copyFailed: "复制失败",
+      filterToggleLabel: "音源与语言筛选",
+      composerPlaceholder: "输入消息直接发送至 VRChat Chatbox…",
+      expandComposer: "展开发送选项",
+      collapseComposer: "收起发送选项",
+      composerOptionsTitle: "发送与翻译选项",
+      mutedBadge: "已静音",
       muteBlockedNotice: "当前 VRChat 处于静音状态，静音同步门控将暂缓发送 OSC 消息。",
+      outputDisabledNotice: "主机尚未启用 OSC 或 UniText 输出，启用后即可发送。",
       viewDrawerTitle: "副屏显示与排版",
       transDrawerTitle: "翻译与语言快捷控制",
-      chatDrawerTitle: "发送 Chatbox / UniText",
       displayMode: "字幕主次排版",
       modeTransFirst: "译文主显",
       modeTransOnly: "仅看译文",
@@ -41,22 +59,22 @@
       themeOled: "纯黑 OLED",
       themeLight: "浅色",
       keepAwake: "保持屏幕常亮",
-      keepAwakeHint: "防止游玩途中手机自动锁屏息屏",
+      keepAwakeHint: "防止使用途中屏幕自动休眠锁屏",
       showPartials: "显示实时识别与流式译文",
       rubyTitle: "日语假名注音",
-      rubyScript: "注音样式",
       scriptHiragana: "平假名",
       scriptKatakana: "片假名",
       scriptRomaji: "罗马音",
       sourceFilter: "本机显示音源",
+      langFilterTitle: "显示译文语种",
       srcSpeaker: "他人语音",
       srcMic: "我的麦克风",
       srcChatbox: "Chatbox",
       langAll: "全部译文",
       globalPreset: "全局默认",
       presetsTitle: "一键切换语言预设（即时生效）",
-      savePresetPlaceholder: "输入名称另存为新预设…",
-      savePresetBtn: "保存预设",
+      savePresetPlaceholder: "可选：输入名称另存为新预设…",
+      savePresetBtn: "另存预设",
       translationMode: "翻译模式",
       tModeAuto: "自动实时",
       tModeManual: "手动点按",
@@ -67,6 +85,9 @@
       removeTarget: "移除",
       defaultRoute: "跟随默认翻译模型",
       plamoLocal: "本地 PLaMo 离线翻译",
+      searchPlaceholder: "搜索语言…",
+      searchEmpty: "无匹配项",
+      modelInputPlaceholder: "输入模型名称（必填）…",
       oscQuickTitle: "OSC / UniText 自动输出",
       oscEnable: "自动发送麦克风字幕至 OSC",
       oscPreserveOrig: "OSC 发送保留原文（双语）",
@@ -75,41 +96,70 @@
       applying: "应用中…",
       savedToast: "设置已同步生效",
       translateBtn: "翻译",
-      translating: "翻译中…",
+      translating: "翻译中",
       transFailed: "翻译失败",
       retryBtn: "重试",
-      sendModeBilingual: "双语",
-      sendModeTrans: "仅译文",
       sendModeOrig: "仅原文",
-      chatInputPlaceholder: "输入要发送的内容（支持手机键盘语音听写）…",
-      chatTransPlaceholder: "译文预览（可点击上方预览生成或手动微调）…",
-      previewTransBtn: "生成译文预览",
-      autoSendBtn: "直接翻译并发送",
-      sendNowBtn: "立即发送",
+      sendModeTrans: "仅译文",
+      sendModeBilingual: "双语",
+      outOsc: "OSC",
+      outUnitext: "UniText",
+      outBoth: "同时",
+      followTransSettings: "跟随翻译设置",
+      previewTransBtn: "生成译文",
+      transFieldLabel: "译文内容（可手动微调）",
+      transStaleTag: "原文已改 · 发送时重译",
+      chatTransPlaceholder: "发送时自动翻译；也可点击上方提前生成并微调…",
+      previewHeading: "发送格式预览",
+      previewPending: "发送时将自动翻译并按主机格式拼装",
+      previewEmpty: "输入文本后可预览最终发送内容",
+      splitBadge: "分 {count} 段发送",
+      truncatedBadge: "超长截断",
+      overLimitHint: "超出 {limit} 字符限制，请精简内容",
+      sendBtnLabel: "发送消息",
       clearUnitextBtn: "清空 UniText",
+      unitextClearedToast: "已清空 UniText",
       sentToast: "已发送至 VRChat",
-      recentSent: "本次会话快捷重发",
+      recentSent: "快捷重发",
       me: "我",
       speakerFallback: "说话人",
+      trackFallback: "音轨",
       uiLang: "界面语言",
     },
     "zh-Hant": {
-      connected: "即時同步中",
+      statusCapturing: "即時擷取中",
+      statusStandby: "已連線 · 待機",
+      statusMicMuted: "靜音暫停",
       connecting: "連線中…",
       disconnected: "已中斷 · 重連中",
       authTitle: "VRCS 區域網路副螢幕",
       authHint: "請輸入桌面端「設定 → 連線 → 區域網路副螢幕」顯示的 6 位數存取碼，或直接掃描 QR Code。",
+      authKeyboardHint: "支援鍵盤直接輸入數字，或貼上 6 位數存取碼",
       authInvalid: "存取碼無效或已過期，請確認後重試",
       authRateLimited: "嘗試過於頻繁，請稍候一分鐘再試",
       emptyTitle: "等待字幕與翻譯",
-      emptyHint: "開始語音擷取或收到對話後，辨識結果與譯文將即時同步至此副螢幕。",
+      emptyHintCapturing: "語音擷取中，收到對話後辨識結果與譯文將即時顯示於此副螢幕。",
+      emptyHintStandby: "已連線主機；目前尚未開啟語音擷取，在桌面端開始擷取或傳送訊息後將即時同步。",
+      emptyFilteredTitle: "目前篩選條件下暫無字幕",
+      clearFiltersBtn: "重設篩選條件",
+      enteredWorld: "已進入世界：{name}",
+      loadOlder: "載入更早訊息",
+      loadingOlder: "載入中…",
+      sharedTranslation: "合譯 {count} 則",
       jumpLatest: "回到最新",
-      chatboxPlaceholder: "點擊輸入並傳送 VRChat Chatbox…",
-      mutedBadge: "遊戲內已靜音",
+      copyBtnLabel: "複製",
+      copySuccess: "已複製到剪貼簿",
+      copyFailed: "複製失敗",
+      filterToggleLabel: "音源與語言篩選",
+      composerPlaceholder: "輸入訊息直接傳送至 VRChat Chatbox…",
+      expandComposer: "展開傳送選項",
+      collapseComposer: "收合傳送選項",
+      composerOptionsTitle: "傳送與翻譯選項",
+      mutedBadge: "已靜音",
       muteBlockedNotice: "目前 VRChat 處於靜音狀態，靜音同步門控將暫緩傳送 OSC 訊息。",
+      outputDisabledNotice: "主機尚未啟用 OSC 或 UniText 輸出，啟用後即可傳送。",
       viewDrawerTitle: "副螢幕顯示與排版",
       transDrawerTitle: "翻譯與語言快捷控制",
-      chatDrawerTitle: "傳送 Chatbox / UniText",
       displayMode: "字幕主次排版",
       modeTransFirst: "譯文主顯",
       modeTransOnly: "僅看譯文",
@@ -124,22 +174,22 @@
       themeOled: "純黑 OLED",
       themeLight: "淺色",
       keepAwake: "保持螢幕常亮",
-      keepAwakeHint: "防止遊玩途中手機自動鎖定螢幕",
+      keepAwakeHint: "防止使用途中螢幕自動休眠鎖定",
       showPartials: "顯示即時辨識與串流譯文",
       rubyTitle: "日語假名注音",
-      rubyScript: "注音樣式",
       scriptHiragana: "平假名",
       scriptKatakana: "片假名",
       scriptRomaji: "羅馬音",
       sourceFilter: "本機顯示音源",
+      langFilterTitle: "顯示譯文語種",
       srcSpeaker: "他人語音",
       srcMic: "我的麥克風",
       srcChatbox: "Chatbox",
       langAll: "全部譯文",
       globalPreset: "全域預設",
       presetsTitle: "一鍵切換語言預設（即時生效）",
-      savePresetPlaceholder: "輸入名稱另存為新預設…",
-      savePresetBtn: "儲存預設",
+      savePresetPlaceholder: "可選：輸入名稱另存為新預設…",
+      savePresetBtn: "另存預設",
       translationMode: "翻譯模式",
       tModeAuto: "自動即時",
       tModeManual: "手動點按",
@@ -150,6 +200,9 @@
       removeTarget: "移除",
       defaultRoute: "跟隨預設翻譯模型",
       plamoLocal: "本機 PLaMo 離線翻譯",
+      searchPlaceholder: "搜尋語言…",
+      searchEmpty: "無符合項目",
+      modelInputPlaceholder: "輸入模型名稱（必填）…",
       oscQuickTitle: "OSC / UniText 自動輸出",
       oscEnable: "自動傳送麥克風字幕至 OSC",
       oscPreserveOrig: "OSC 傳送保留原文（雙語）",
@@ -158,41 +211,70 @@
       applying: "套用中…",
       savedToast: "設定已同步生效",
       translateBtn: "翻譯",
-      translating: "翻譯中…",
+      translating: "翻譯中",
       transFailed: "翻譯失敗",
       retryBtn: "重試",
-      sendModeBilingual: "雙語",
-      sendModeTrans: "僅譯文",
       sendModeOrig: "僅原文",
-      chatInputPlaceholder: "輸入要傳送的內容…",
-      chatTransPlaceholder: "譯文預覽（可點擊上方預覽產生或手動微調）…",
-      previewTransBtn: "產生譯文預覽",
-      autoSendBtn: "直接翻譯並傳送",
-      sendNowBtn: "立即傳送",
+      sendModeTrans: "僅譯文",
+      sendModeBilingual: "雙語",
+      outOsc: "OSC",
+      outUnitext: "UniText",
+      outBoth: "同時",
+      followTransSettings: "跟隨翻譯設定",
+      previewTransBtn: "產生譯文",
+      transFieldLabel: "譯文內容（可手動微調）",
+      transStaleTag: "原文已改 · 傳送時重譯",
+      chatTransPlaceholder: "傳送時自動翻譯；也可點擊上方提前產生並微調…",
+      previewHeading: "傳送格式預覽",
+      previewPending: "傳送時將自動翻譯並依主機格式組裝",
+      previewEmpty: "輸入文字後可預覽最終傳送內容",
+      splitBadge: "分 {count} 段傳送",
+      truncatedBadge: "超長截斷",
+      overLimitHint: "超出 {limit} 字元上限，請精簡內容",
+      sendBtnLabel: "傳送訊息",
       clearUnitextBtn: "清空 UniText",
+      unitextClearedToast: "已清空 UniText",
       sentToast: "已傳送至 VRChat",
-      recentSent: "本次會話快捷重發",
+      recentSent: "快捷重發",
       me: "我",
       speakerFallback: "說話者",
+      trackFallback: "音軌",
       uiLang: "介面語言",
     },
     "ja-JP": {
-      connected: "リアルタイム同期中",
+      statusCapturing: "音声認識中",
+      statusStandby: "接続済 · 待機中",
+      statusMicMuted: "ミュート一時停止",
       connecting: "接続中…",
       disconnected: "切断 · 再接続中",
       authTitle: "VRCS LAN サブ画面",
       authHint: "デスクトップ版「設定 → 接続 → LAN サブ画面」の6桁アクセスコードを入力するか、QRコードを読み取ってください。",
+      authKeyboardHint: "キーボードの数字入力または6桁コードの貼り付けに対応",
       authInvalid: "アクセスコードが無効または期限切れです",
       authRateLimited: "試行回数が多すぎます。しばらくしてから再試行してください",
       emptyTitle: "字幕と翻訳を待機中",
-      emptyHint: "音声キャプチャを開始すると、認識結果と翻訳がリアルタイムに表示されます。",
+      emptyHintCapturing: "音声キャプチャ中です。会話が始まると認識結果と翻訳がリアルタイムに表示されます。",
+      emptyHintStandby: "ホストに接続済みです。デスクトップ側でキャプチャを開始すると字幕が同期されます。",
+      emptyFilteredTitle: "現在のフィルターに一致する字幕がありません",
+      clearFiltersBtn: "フィルターをリセット",
+      enteredWorld: "ワールドに入室：{name}",
+      loadOlder: "過去のメッセージを読み込む",
+      loadingOlder: "読み込み中…",
+      sharedTranslation: "まとめ翻訳 ({count}件)",
       jumpLatest: "最新へ移動",
-      chatboxPlaceholder: "タップして VRChat Chatbox に送信…",
-      mutedBadge: "VRChat ミュート中",
-      muteBlockedNotice: "現在 VRChat がミュート中のため、ミュート同期により OSC 送信がブロックされます。",
+      copyBtnLabel: "コピー",
+      copySuccess: "コピーしました",
+      copyFailed: "コピーに失敗しました",
+      filterToggleLabel: "ソース・言語フィルター",
+      composerPlaceholder: "VRChat Chatbox に直接入力して送信…",
+      expandComposer: "送信オプションを開く",
+      collapseComposer: "送信オプションを閉じる",
+      composerOptionsTitle: "送信・翻訳オプション",
+      mutedBadge: "ミュート中",
+      muteBlockedNotice: "現在 VRChat がミュート中のため、ミュート同期により OSC 送信が保留されます。",
+      outputDisabledNotice: "ホスト側で OSC または UniText 出力が無効になっています。",
       viewDrawerTitle: "サブ画面の表示設定",
       transDrawerTitle: "翻訳・言語クイック設定",
-      chatDrawerTitle: "Chatbox / UniText 送信",
       displayMode: "表示レイアウト",
       modeTransFirst: "翻訳メイン",
       modeTransOnly: "翻訳のみ",
@@ -207,22 +289,22 @@
       themeOled: "漆黒 OLED",
       themeLight: "ライト",
       keepAwake: "画面を常時オン",
-      keepAwakeHint: "プレイ中の画面スリープを防止します",
+      keepAwakeHint: "使用中の画面スリープを防止します",
       showPartials: "途中認識とストリーミング翻訳を表示",
       rubyTitle: "日本語ルビ（ふりがな）",
-      rubyScript: "ルビ表記",
       scriptHiragana: "ひらがな",
       scriptKatakana: "カタカナ",
       scriptRomaji: "ローマ字",
       sourceFilter: "表示する音声ソース",
+      langFilterTitle: "表示する翻訳言語",
       srcSpeaker: "相手の音声",
       srcMic: "自分のマイク",
       srcChatbox: "Chatbox",
       langAll: "すべて",
       globalPreset: "全体設定",
       presetsTitle: "言語プリセット切替（即時反映）",
-      savePresetPlaceholder: "新規プリセット名…",
-      savePresetBtn: "保存",
+      savePresetPlaceholder: "任意：新規プリセット名を入力…",
+      savePresetBtn: "プリセット保存",
       translationMode: "翻訳モード",
       tModeAuto: "自動",
       tModeManual: "手動タップ",
@@ -233,6 +315,9 @@
       removeTarget: "削除",
       defaultRoute: "既定の翻訳モデルを使用",
       plamoLocal: "ローカル PLaMo 翻訳",
+      searchPlaceholder: "言語を検索…",
+      searchEmpty: "一致する項目がありません",
+      modelInputPlaceholder: "モデル名を入力（必須）…",
       oscQuickTitle: "OSC / UniText 自動出力",
       oscEnable: "マイク字幕を OSC に自動送信",
       oscPreserveOrig: "原文も一緒に送信（二ヶ国語）",
@@ -241,41 +326,70 @@
       applying: "適用中…",
       savedToast: "設定を反映しました",
       translateBtn: "翻訳",
-      translating: "翻訳中…",
+      translating: "翻訳中",
       transFailed: "翻訳失敗",
       retryBtn: "再試行",
-      sendModeBilingual: "二ヶ国語",
-      sendModeTrans: "翻訳のみ",
       sendModeOrig: "原文のみ",
-      chatInputPlaceholder: "送信するテキストを入力…",
-      chatTransPlaceholder: "翻訳プレビュー（手動で編集も可能）…",
-      previewTransBtn: "翻訳プレビュー",
-      autoSendBtn: "翻訳して送信",
-      sendNowBtn: "送信",
+      sendModeTrans: "翻訳のみ",
+      sendModeBilingual: "二ヶ国語",
+      outOsc: "OSC",
+      outUnitext: "UniText",
+      outBoth: "両方",
+      followTransSettings: "翻訳設定に追従",
+      previewTransBtn: "翻訳を生成",
+      transFieldLabel: "翻訳テキスト（編集可能）",
+      transStaleTag: "原文変更済 · 送信時に再翻訳",
+      chatTransPlaceholder: "送信時に自動翻訳されます（事前生成・編集も可能）…",
+      previewHeading: "送信プレビュー",
+      previewPending: "送信時に自動翻訳されます",
+      previewEmpty: "テキストを入力すると送信形式をプレビューします",
+      splitBadge: "{count}回に分割送信",
+      truncatedBadge: "切り詰め",
+      overLimitHint: "{limit}文字の上限を超えています",
+      sendBtnLabel: "送信",
       clearUnitextBtn: "UniText 消去",
+      unitextClearedToast: "UniText を消去しました",
       sentToast: "VRChat に送信しました",
-      recentSent: "最近の送信履歴",
+      recentSent: "最近の送信",
       me: "自分",
       speakerFallback: "話者",
+      trackFallback: "トラック",
       uiLang: "表示言語",
     },
     "en-US": {
-      connected: "Live",
+      statusCapturing: "Capturing",
+      statusStandby: "Connected · Idle",
+      statusMicMuted: "Mic Paused",
       connecting: "Connecting…",
       disconnected: "Reconnecting…",
       authTitle: "VRCS LAN Companion",
       authHint: "Enter the 6-digit access code shown in VRCS Desktop (Settings → Connections → LAN Secondary Screen) or scan the QR code.",
+      authKeyboardHint: "Type digits on your keyboard or paste the 6-digit access code",
       authInvalid: "Invalid or expired access code",
       authRateLimited: "Too many attempts; please wait a minute",
       emptyTitle: "Waiting for Subtitles",
-      emptyHint: "Start audio capture in VRCS to view live speech transcripts and translations here.",
+      emptyHintCapturing: "Audio capture is active. Speech transcripts and translations will appear here live.",
+      emptyHintStandby: "Connected to host. Start audio capture in VRCS Desktop to stream live subtitles here.",
+      emptyFilteredTitle: "No subtitles match active filters",
+      clearFiltersBtn: "Reset Filters",
+      enteredWorld: "Entered world: {name}",
+      loadOlder: "Load older messages",
+      loadingOlder: "Loading…",
+      sharedTranslation: "Combined ({count})",
       jumpLatest: "Latest",
-      chatboxPlaceholder: "Type a message for VRChat Chatbox…",
-      mutedBadge: "VRChat Muted",
+      copyBtnLabel: "Copy",
+      copySuccess: "Copied to clipboard",
+      copyFailed: "Copy failed",
+      filterToggleLabel: "Filter sources & languages",
+      composerPlaceholder: "Type a message for VRChat Chatbox…",
+      expandComposer: "Expand send options",
+      collapseComposer: "Collapse send options",
+      composerOptionsTitle: "Send & Translation Options",
+      mutedBadge: "Muted",
       muteBlockedNotice: "VRChat is currently muted; mute-sync gating will block OSC Chatbox delivery.",
+      outputDisabledNotice: "Enable OSC or UniText on the host before sending messages.",
       viewDrawerTitle: "Display & Appearance",
       transDrawerTitle: "Translation & Language",
-      chatDrawerTitle: "Send Chatbox / UniText",
       displayMode: "Caption Layout",
       modeTransFirst: "Translation First",
       modeTransOnly: "Translation Only",
@@ -290,21 +404,21 @@
       themeOled: "Pure OLED",
       themeLight: "Light",
       keepAwake: "Keep Screen Awake",
-      keepAwakeHint: "Prevent mobile screen sleep while playing",
+      keepAwakeHint: "Prevent the screen from sleeping while active",
       showPartials: "Show live speech & streaming partials",
       rubyTitle: "Japanese Furigana (Ruby)",
-      rubyScript: "Phonetic Script",
       scriptHiragana: "Hiragana",
       scriptKatakana: "Katakana",
       scriptRomaji: "Romaji",
       sourceFilter: "Visible Sources",
+      langFilterTitle: "Target Languages",
       srcSpeaker: "Others",
       srcMic: "My Mic",
       srcChatbox: "Chatbox",
       langAll: "All Languages",
       globalPreset: "Global Default",
       presetsTitle: "Quick Language Presets",
-      savePresetPlaceholder: "New preset name…",
+      savePresetPlaceholder: "Optional: save as new preset name…",
       savePresetBtn: "Save Preset",
       translationMode: "Translation Mode",
       tModeAuto: "Automatic",
@@ -316,6 +430,9 @@
       removeTarget: "Remove",
       defaultRoute: "Follow Default Model",
       plamoLocal: "Local PLaMo Offline",
+      searchPlaceholder: "Search languages…",
+      searchEmpty: "No matches",
+      modelInputPlaceholder: "Model ID (required)…",
       oscQuickTitle: "OSC / UniText Output",
       oscEnable: "Auto-send mic captions to OSC",
       oscPreserveOrig: "Include original text (Bilingual)",
@@ -324,22 +441,34 @@
       applying: "Applying…",
       savedToast: "Settings applied",
       translateBtn: "Translate",
-      translating: "Translating…",
+      translating: "Translating",
       transFailed: "Translation failed",
       retryBtn: "Retry",
-      sendModeBilingual: "Bilingual",
-      sendModeTrans: "Translation",
       sendModeOrig: "Original",
-      chatInputPlaceholder: "Enter message to send…",
-      chatTransPlaceholder: "Translation preview (editable)…",
-      previewTransBtn: "Preview Translation",
-      autoSendBtn: "Translate & Send",
-      sendNowBtn: "Send",
+      sendModeTrans: "Translation",
+      sendModeBilingual: "Bilingual",
+      outOsc: "OSC",
+      outUnitext: "UniText",
+      outBoth: "Both",
+      followTransSettings: "Follow translation",
+      previewTransBtn: "Translate",
+      transFieldLabel: "Translation (editable)",
+      transStaleTag: "Outdated · Re-translates on send",
+      chatTransPlaceholder: "Auto-translated on send, or generate above to edit…",
+      previewHeading: "Send Preview",
+      previewPending: "Translation will be generated automatically on send",
+      previewEmpty: "Enter a message to preview formatted output",
+      splitBadge: "Split ({count})",
+      truncatedBadge: "Truncated",
+      overLimitHint: "Exceeds {limit} characters; shorten message",
+      sendBtnLabel: "Send message",
       clearUnitextBtn: "Clear UniText",
+      unitextClearedToast: "UniText cleared",
       sentToast: "Sent to VRChat",
-      recentSent: "Recent Messages",
+      recentSent: "Recent",
       me: "Me",
       speakerFallback: "Speaker",
+      trackFallback: "Track",
       uiLang: "UI Language",
     },
   };
@@ -347,6 +476,7 @@
   const LANG_NAMES = {
     "zh-Hans": "简体中文",
     "zh-Hant": "繁體中文",
+    "zh": "中文",
     "en": "English",
     "ja": "日本語",
     "ko": "한국어",
@@ -355,29 +485,39 @@
     "de": "Deutsch",
     "es": "Español",
     "pt-BR": "Português (BR)",
+    "pt": "Português",
     "it": "Italiano",
     "th": "ไทย",
-    "vi": " Tiếng Việt",
+    "vi": "Tiếng Việt",
     "id": "Bahasa Indonesia",
+    "ar": "العربية",
+    "tr": "Türkçe",
   };
 
   const ICONS = {
-    speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
-    mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>',
-    chatbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
-    globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>',
-    languages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>',
-    sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></svg>',
-    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
-    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
-    down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>',
-    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+    speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>',
+    chatbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>',
+    languages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>',
+    sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="21" y1="21" y2="21"/><line x1="4" x2="21" y1="14" y2="14"/><line x1="4" x2="21" y1="7" y2="7"/><circle cx="9" cy="7" r="2"/><circle cx="16" cy="14" r="2"/><circle cx="11" cy="21" r="2"/></svg>',
+    filter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>',
+    awake: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="16" height="12" x="4" y="4" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
+    spinner: '<svg class="spinning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>',
+    chevronUp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>',
+    chevronDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+    down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
   };
 
   function detectDefaultLocale() {
     const nav = (navigator.language || "zh-CN").toLowerCase();
     if (nav.startsWith("ja")) return "ja-JP";
-    if (nav.includes("hant") || nav.includes("tw") || nav.includes("hk")) return "zh-Hant";
+    if (nav.includes("hant") || nav.includes("tw") || nav.includes("hk") || nav.includes("mo")) return "zh-Hant";
     if (nav.startsWith("zh")) return "zh-CN";
     return "en-US";
   }
@@ -423,11 +563,33 @@
   function savePrefs() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
   }
-  function t(key) {
-    return (I18N[prefs.locale] && I18N[prefs.locale][key]) || I18N["en-US"][key] || key;
+  function t(key, vars) {
+    let str = (I18N[prefs.locale] && I18N[prefs.locale][key]) || I18N["en-US"][key] || key;
+    if (vars) {
+      for (const [k, v] of Object.entries(vars)) {
+        str = str.replace(`{${k}}`, String(v));
+      }
+    }
+    return str;
   }
   function langLabel(code) {
     return LANG_NAMES[code] || code;
+  }
+  function contentLanguageTag(code) {
+    if (!code) return "";
+    const trimmed = String(code).trim();
+    if (!trimmed || ["auto", "und", "unknown"].includes(trimmed.toLowerCase())) return "";
+    return trimmed.replaceAll("_", "-");
+  }
+  function isImeComposing(ev) {
+    return Boolean(ev.isComposing || ev.keyCode === 229);
+  }
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
   // Application State
@@ -439,12 +601,21 @@
     pinError: "",
     pinBusy: false,
     connection: "connecting", // connecting | connected | disconnected
+    captureState: {
+      capture_requested: false,
+      capture_running: false,
+      microphone_capture_state: "stopped",
+    },
     conversationId: null,
     subtitles: [],
-    partials: new Map(), // key -> { utterance_id, source, text, language, translation?, target_language?, speaker? }
+    hasMoreHistory: false,
+    nextBeforeId: null,
+    loadingOlder: false,
+    partials: new Map(), // `${source}:${uid}` -> partial entry
     translationPartials: new Map(), // subtitle_id -> Map<target_language, text>
     translatingIds: new Set(),
     failedTranslations: new Map(), // subtitle_id -> Set<target_language>
+    copiedSubId: null,
     hostConfig: {
       show_partials: true,
       show_translation_partials: true,
@@ -465,20 +636,28 @@
     },
     chatboxState: null,
     translationState: null,
-    activeDrawer: null, // "view" | "translation" | "chatbox" | null
+    activePanel: null, // "view" | "translation" | null
+    filterMenuOpen: false,
+    composerDetailsOpen: false,
+    openDropdown: null, // { id: string, query: string } | null
     pinnedBottom: true,
     unreadCount: 0,
     keepAwake: false,
-    toast: "",
+    toast: null, // { text, tone }
     chatDraft: {
+      initialized: false,
       original: "",
       translation: "",
       translationOrigin: null,
-      targetLanguage: "",
+      sourceLanguage: null,
+      followTranslationSettings: true,
+      customTargetLanguage: "en",
       sendMode: "bilingual",
       outputTarget: "both",
+      overflowPolicy: "split",
+      translationBasis: null, // { original, targetLanguage } | null
       preview: null,
-      busy: false,
+      busyStage: null, // "translate" | "send" | null
       error: "",
       recent: [],
     },
@@ -487,36 +666,186 @@
     transError: "",
   };
 
-  // Ruby LRU Cache & Batch Queue
-  const rubyCache = new Map(); // `${script}:${text}` -> runs | null
-  const rubyPending = new Set();
+  // Incremental DOM Shell & Stage Tracking
+  let shellMode = null; // "loading" | "auth" | "main"
+  const renderedBubbles = new Map(); // key -> { el: HTMLElement, sig: string }
+  const animateNewKeys = new Set();
+
+  // Japanese Ruby Engine (Language-Gated, Prefix-Stitched, Zero-Reflow)
+  const rubyCache = new Map(); // cacheKey -> RubyAnnotation
+  const rubyPending = new Map(); // cacheKey -> RubyRequestItem
+  const rubyStreamPrev = new Map(); // streamId -> { text, script, revision, annotation }
+  let rubyServerRevision = null;
   let rubyTimer = null;
+
+  function classifyExplicitRubyLanguage(tag) {
+    if (!tag) return null;
+    const trimmed = String(tag).trim().toLowerCase();
+    if (!trimmed || ["auto", "und", "unknown", "mul", "zxx"].includes(trimmed)) return null;
+    const base = trimmed.replaceAll("_", "-").split("-")[0] || "";
+    if (!base) return null;
+    return base === "ja" ? "ja" : "other";
+  }
+
+  function isSingleJaLanguageList(list) {
+    if (!Array.isArray(list) || list.length !== 1) return false;
+    const tag = String(list[0] || "").trim().toLowerCase().replaceAll("_", "-");
+    return tag === "ja" || tag.startsWith("ja-");
+  }
+
+  function computeSubtitleRubyHint(source, translations) {
+    if (Array.isArray(translations) && translations.length > 0) {
+      const explicit = translations
+        .map((tr) => classifyExplicitRubyLanguage(tr.source_language))
+        .filter((x) => x !== null);
+      if (explicit.length > 0) {
+        return explicit.every((x) => x === "ja") ? "ja" : null;
+      }
+    }
+    const ts = state.translationState;
+    if (!ts) return null;
+    if (source === "microphone") {
+      return isSingleJaLanguageList(ts.microphone_recognition_languages) ? "ja" : null;
+    }
+    if (!source || source === "speaker") {
+      return isSingleJaLanguageList(ts.speaker_recognition_languages) ? "ja" : null;
+    }
+    return null;
+  }
 
   function effectiveRubyEnabled() {
     if (!state.ruby.dictionary_ready) return false;
     if (prefs.rubyEnabled !== null) return prefs.rubyEnabled;
     return Boolean(state.ruby.enabled && state.ruby.surface_enabled);
   }
+
   function effectiveRubyScript() {
     return prefs.rubyScript || state.ruby.script || "hiragana";
   }
 
-  function needsJapaneseRuby(text, script) {
-    if (!text || text.length > 1800) return false;
-    return script === "romaji_hepburn" ? JA_SCRIPT_RE.test(text) : KANJI_RE.test(text);
+  function mayContainJapaneseRuby(text, script, language) {
+    if (!text || !text.trim() || text.length > 1900) return false;
+    if (classifyExplicitRubyLanguage(language) === "other") return false;
+    return script === "romaji_hepburn"
+      ? JAPANESE_SCRIPT_RE.test(text)
+      : KANJI_OR_ITERATION_RE.test(text);
   }
 
-  function requestRubyForText(text) {
-    if (!effectiveRubyEnabled()) return null;
+  function shouldReserveRubyLine(text, script, language, languageHint) {
+    if (!text || !text.trim() || text.length > 1900) return false;
+    const explicit = classifyExplicitRubyLanguage(language);
+    if (explicit === "other") return false;
+    if (explicit === "ja") return true;
+    if (mayContainJapaneseRuby(text, script, language)) return true;
+    if (languageHint === "ja" && JAPANESE_SCRIPT_RE.test(text)) return true;
+    return false;
+  }
+
+  function stitchPrefixRubyAnnotation(prevAnnotation, nextText) {
+    if (!prevAnnotation || !prevAnnotation.has_ruby || !Array.isArray(prevAnnotation.runs) || !nextText) {
+      return null;
+    }
+    const stitched = [];
+    let pos = 0;
+    let keptRuby = false;
+
+    for (const run of prevAnnotation.runs) {
+      if (pos >= nextText.length) break;
+      if (run.k === "ruby") {
+        if (nextText.startsWith(run.b, pos)) {
+          stitched.push(run);
+          pos += run.b.length;
+          keptRuby = true;
+        } else {
+          break;
+        }
+      } else if (nextText.startsWith(run.t, pos)) {
+        stitched.push(run);
+        pos += run.t.length;
+      } else {
+        let common = 0;
+        const maxCommon = Math.min(run.t.length, nextText.length - pos);
+        while (common < maxCommon && run.t.charCodeAt(common) === nextText.charCodeAt(pos + common)) {
+          common += 1;
+        }
+        if (common > 0) {
+          const prevCode = run.t.charCodeAt(common - 1);
+          if (prevCode >= 0xd800 && prevCode <= 0xdbff) common -= 1;
+        }
+        if (common > 0) {
+          stitched.push({ k: "plain", t: run.t.slice(0, common) });
+          pos += common;
+        }
+        break;
+      }
+    }
+    if (!keptRuby) return null;
+    if (pos < nextText.length) {
+      const tail = nextText.slice(pos);
+      const last = stitched[stitched.length - 1];
+      if (last && last.k === "plain") {
+        stitched[stitched.length - 1] = { k: "plain", t: last.t + tail };
+      } else {
+        stitched.push({ k: "plain", t: tail });
+      }
+    }
+    return { has_ruby: true, runs: stitched };
+  }
+
+  function buildRubyCacheKey(text, script, language, languageHint) {
+    return `${script}\u0000${language || ""}\u0000${languageHint || ""}\u0000${text}`;
+  }
+
+  function resolveRubyAnnotation(text, language, languageHint, streamKey) {
+    if (!effectiveRubyEnabled()) return { runs: null, reserved: false, sigToken: "off" };
     const script = effectiveRubyScript();
-    if (!needsJapaneseRuby(text, script)) return null;
-    const key = `${script}:${text}`;
-    if (rubyCache.has(key)) return rubyCache.get(key);
-    if (!rubyPending.has(key)) {
-      rubyPending.add(key);
+    const reserved = shouldReserveRubyLine(text, script, language, languageHint);
+    if (!mayContainJapaneseRuby(text, script, language)) {
+      return { runs: null, reserved, sigToken: reserved ? "res" : "none" };
+    }
+    const cacheKey = buildRubyCacheKey(text, script, language, languageHint);
+    if (rubyCache.has(cacheKey)) {
+      const hit = rubyCache.get(cacheKey);
+      rubyCache.delete(cacheKey);
+      rubyCache.set(cacheKey, hit);
+      if (streamKey && hit && hit.has_ruby) {
+        rubyStreamPrev.set(streamKey, {
+          text,
+          script,
+          revision: rubyServerRevision,
+          annotation: hit,
+        });
+      }
+      const runs = hit && hit.has_ruby ? hit.runs : null;
+      return {
+        runs,
+        reserved: Boolean(!runs && reserved),
+        sigToken: runs ? `hit:${rubyServerRevision || 0}:${text.length}` : (reserved ? "res" : "plain"),
+      };
+    }
+    if (!rubyPending.has(cacheKey)) {
+      rubyPending.set(cacheKey, {
+        text,
+        language: language || undefined,
+        language_hint: languageHint || undefined,
+        script_override: script,
+      });
       scheduleRubyFlush();
     }
-    return undefined;
+    if (streamKey && rubyStreamPrev.has(streamKey)) {
+      const prev = rubyStreamPrev.get(streamKey);
+      if (prev.script === script && prev.revision === rubyServerRevision) {
+        const stitched = stitchPrefixRubyAnnotation(prev.annotation, text);
+        if (stitched && stitched.has_ruby) {
+          return {
+            runs: stitched.runs,
+            reserved: false,
+            sigToken: `stitch:${prev.text.length}:${text.length}`,
+          };
+        }
+      }
+    }
+    return { runs: null, reserved, sigToken: reserved ? "wait-res" : "wait" };
   }
 
   function scheduleRubyFlush() {
@@ -527,56 +856,83 @@
         rubyPending.clear();
         return;
       }
-      const script = effectiveRubyScript();
-      const batchKeys = Array.from(rubyPending).slice(0, 24);
-      batchKeys.forEach((k) => rubyPending.delete(k));
-      const items = batchKeys.map((k) => ({
-        text: k.slice(script.length + 1),
-        script_override: script,
-      }));
+      const batchEntries = Array.from(rubyPending.entries()).slice(0, 28);
+      batchEntries.forEach(([k]) => rubyPending.delete(k));
       try {
         const res = await apiFetch("/api/v1/ruby", {
           method: "POST",
-          body: JSON.stringify({ items }),
+          body: JSON.stringify({ items: batchEntries.map(([, item]) => item) }),
         });
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data.results)) {
-            data.results.forEach((ann, idx) => {
-              const cacheKey = batchKeys[idx];
-              if (rubyCache.size > 300) {
+          if (data.revision != null && rubyServerRevision !== null && rubyServerRevision !== data.revision) {
+            rubyCache.clear();
+            rubyStreamPrev.clear();
+          }
+          if (data.revision != null) rubyServerRevision = data.revision;
+          if (data.dictionary_ready && Array.isArray(data.results)) {
+            batchEntries.forEach(([cacheKey], idx) => {
+              const ann = data.results[idx] || { has_ruby: false, runs: [] };
+              if (rubyCache.size >= 800) {
                 const oldest = rubyCache.keys().next().value;
-                rubyCache.delete(oldest);
+                if (oldest !== undefined) rubyCache.delete(oldest);
               }
-              rubyCache.set(cacheKey, ann && ann.has_ruby ? ann.runs : null);
+              rubyCache.set(cacheKey, ann);
             });
-            renderStageOnly();
+            syncStage();
           }
         }
-      } catch { /* ignore transient */ }
+      } catch { /* ignore transient network error */ }
       if (rubyPending.size > 0) scheduleRubyFlush();
-    }, 90);
+    }, 65);
   }
 
-  function escapeHtml(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
-
-  function renderTextWithOptionalRuby(text) {
-    const runs = requestRubyForText(text);
-    if (!Array.isArray(runs) || !runs.length) {
-      return { html: escapeHtml(text), hasRuby: false };
+  function renderTextWithOptionalRuby(text, language, languageHint, streamKey) {
+    const resolved = resolveRubyAnnotation(text, language, languageHint, streamKey);
+    if (!Array.isArray(resolved.runs) || !resolved.runs.length) {
+      return {
+        html: escapeHtml(text),
+        cls: resolved.reserved ? "vrcs-ruby-reserved" : "",
+        sigToken: resolved.sigToken,
+      };
     }
-    const html = runs
+    const html = resolved.runs
       .map((run) => (run.k === "ruby"
         ? `<ruby class="vrcs-ruby">${escapeHtml(run.b)}<rt aria-hidden="true">${escapeHtml(run.r)}</rt></ruby>`
         : escapeHtml(run.t)))
       .join("");
-    return { html, hasRuby: true };
+    return { html, cls: "has-ruby", sigToken: resolved.sigToken };
+  }
+
+  // Universal Clipboard Copy (HTTPS Clipboard API + HTTP LAN Textarea Fallback)
+  async function copyTextUniversal(text) {
+    if (!text) return false;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch { /* fall back for non-HTTPS LAN origin */ }
+    }
+    try {
+      const active = document.activeElement;
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.left = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (active && typeof active.focus === "function") active.focus();
+      return ok;
+    } catch {
+      return false;
+    }
   }
 
   // Wake Lock + Silent Canvas Video Fallback for HTTP LAN contexts
@@ -593,7 +949,8 @@
       if (fallbackVideo) {
         try { fallbackVideo.pause(); } catch { /* ignore */ }
       }
-      renderApp();
+      syncTopbar();
+      syncPanel();
       return;
     }
     if (navigator.wakeLock && typeof navigator.wakeLock.request === "function") {
@@ -603,7 +960,8 @@
           wakeLockSentinel = null;
         });
         state.keepAwake = true;
-        renderApp();
+        syncTopbar();
+        syncPanel();
         return;
       } catch { /* fall through to canvas stream fallback on plain HTTP */ }
     }
@@ -635,7 +993,8 @@
     } catch {
       state.keepAwake = false;
     }
-    renderApp();
+    syncTopbar();
+    syncPanel();
   }
 
   function applyThemeAndScale() {
@@ -653,15 +1012,16 @@
     }
   }
 
-  function showToast(msg) {
-    state.toast = msg;
-    renderToastOnly();
-    window.setTimeout(() => {
-      if (state.toast === msg) {
-        state.toast = "";
-        renderToastOnly();
-      }
-    }, 2200);
+  let toastTimer = null;
+  function showToast(text, tone = "normal") {
+    if (toastTimer !== null) window.clearTimeout(toastTimer);
+    state.toast = { text, tone };
+    syncToast();
+    toastTimer = window.setTimeout(() => {
+      toastTimer = null;
+      state.toast = null;
+      syncToast();
+    }, 2300);
   }
 
   async function apiFetch(path, options = {}) {
@@ -675,7 +1035,6 @@
     }));
   }
 
-  // Extract QR `#key=...` from URL Fragment immediately and scrub URL bar
   function consumeHashQrKey() {
     const hash = window.location.hash || "";
     if (!hash.startsWith("#")) return null;
@@ -687,12 +1046,140 @@
     return key;
   }
 
+  // Chatbox Helpers (Desktop Parity: Follow Translation Settings + Stale Basis Guard)
+  function preferredMicTarget() {
+    const ts = state.translationState;
+    const micFirst = ts && Array.isArray(ts.microphone_targets) && ts.microphone_targets[0]
+      ? ts.microphone_targets[0].target_language
+      : null;
+    return micFirst || state.chatDraft.customTargetLanguage || "en";
+  }
+
+  function effectiveChatTarget() {
+    return state.chatDraft.followTranslationSettings
+      ? preferredMicTarget()
+      : (state.chatDraft.customTargetLanguage || preferredMicTarget());
+  }
+
+  function isChatTranslationFresh() {
+    const d = state.chatDraft;
+    if (!d.translation.trim() || !d.translationBasis) return false;
+    return d.translationBasis.original === d.original
+      && d.translationBasis.targetLanguage === effectiveChatTarget();
+  }
+
+  function isChatTranslationStale() {
+    const d = state.chatDraft;
+    return d.sendMode !== "original"
+      && Boolean(d.translation.trim())
+      && !isChatTranslationFresh();
+  }
+
+  let prefsSyncTimer = null;
+  function scheduleChatPreferencesSync() {
+    if (prefsSyncTimer !== null) window.clearTimeout(prefsSyncTimer);
+    prefsSyncTimer = window.setTimeout(() => {
+      prefsSyncTimer = null;
+      const perms = (state.hostConfig && state.hostConfig.effective_permissions) || {};
+      if (!perms.allow_chatbox_send) return;
+      const d = state.chatDraft;
+      void apiFetch("/api/v1/chatbox/preferences", {
+        method: "PUT",
+        body: JSON.stringify({
+          follow_translation_settings: d.followTranslationSettings,
+          target_language: d.customTargetLanguage || preferredMicTarget(),
+          send_mode: d.sendMode,
+          output_target: d.outputTarget,
+          overflow_policy: d.overflowPolicy || "split",
+        }),
+      }).catch(() => undefined);
+    }, 260);
+  }
+
+  let previewTimer = null;
+  let previewSeq = 0;
+  function scheduleChatPreview() {
+    if (previewTimer !== null) window.clearTimeout(previewTimer);
+    const seq = ++previewSeq;
+    const d = state.chatDraft;
+    if (!d.original.trim()) {
+      d.preview = null;
+      syncComposerQuickBar();
+      syncComposerDetails(false);
+      return;
+    }
+    if (d.sendMode !== "original" && !isChatTranslationFresh()) {
+      d.preview = null;
+      syncComposerQuickBar();
+      syncComposerDetails(false);
+      return;
+    }
+    previewTimer = window.setTimeout(async () => {
+      previewTimer = null;
+      const cs = state.chatboxState || {};
+      try {
+        const res = await apiFetch("/api/v1/chatbox/preview", {
+          method: "POST",
+          body: JSON.stringify({
+            original: d.original,
+            translation: d.sendMode === "original" ? null : d.translation,
+            translation_origin: d.translationOrigin,
+            source_language: d.sourceLanguage,
+            target_language: effectiveChatTarget(),
+            send_mode: d.sendMode,
+            output_target: d.outputTarget,
+            message_format: cs.message_format || "original_newline_translation",
+            custom_format: cs.custom_format || null,
+            overflow_policy: cs.osc_overflow_policy || d.overflowPolicy || "split",
+          }),
+        });
+        if (seq !== previewSeq) return;
+        if (res.ok) {
+          d.preview = await res.json();
+          syncComposerQuickBar();
+          syncComposerDetails(false);
+        }
+      } catch { /* ignore */ }
+    }, 160);
+  }
+
+  function applyControlSnapshot(data) {
+    if (data.host_config) state.hostConfig = data.host_config;
+    if (data.capture_state) state.captureState = data.capture_state;
+    if (data.ruby) {
+      state.ruby = data.ruby;
+      document.documentElement.style.setProperty("--vrcs-ruby-scale", String(state.ruby.font_scale || 0.55));
+    }
+    if (data.translation_state) {
+      state.translationState = data.translation_state;
+    }
+    if (data.chatbox_state) {
+      state.chatboxState = data.chatbox_state;
+      const p = data.chatbox_state.preferences;
+      if (p && !state.chatDraft.initialized) {
+        state.chatDraft.initialized = true;
+        state.chatDraft.followTranslationSettings = p.follow_translation_settings !== false;
+        state.chatDraft.customTargetLanguage = p.target_language || preferredMicTarget();
+        state.chatDraft.sendMode = p.send_mode || "bilingual";
+        state.chatDraft.outputTarget = p.output_target || "both";
+        state.chatDraft.overflowPolicy = p.overflow_policy || data.chatbox_state.osc_overflow_policy || "split";
+      }
+    }
+    const perms = (state.hostConfig && state.hostConfig.effective_permissions) || {};
+    if (!perms.allow_chatbox_send) state.composerDetailsOpen = false;
+    if (state.activePanel === "translation" && !perms.allow_translation_control) {
+      state.activePanel = null;
+    }
+  }
+
+  // WebSocket & Bootstrap Lifecycle
   let ws = null;
   let wsReconnectTimer = null;
   let wsBackoffMs = 800;
 
   async function boot() {
     applyThemeAndScale();
+    syncView();
     const qrKey = consumeHashQrKey();
     if (qrKey) {
       try {
@@ -718,12 +1205,12 @@
         connectWebSocket();
       } else {
         disconnectWebSocket();
-        renderApp();
+        syncView();
       }
     } catch {
       state.authChecked = true;
       state.connection = "disconnected";
-      renderApp();
+      syncView();
       scheduleWsReconnect();
     }
   }
@@ -732,7 +1219,7 @@
     if (state.pinBusy || state.pinInput.length !== 6) return;
     state.pinBusy = true;
     state.pinError = "";
-    renderApp();
+    syncView();
     try {
       const res = await apiFetch("/api/v1/session", {
         method: "POST",
@@ -752,32 +1239,7 @@
       state.pinError = t("disconnected");
     }
     state.pinBusy = false;
-    renderApp();
-  }
-
-  function applyControlSnapshot(data) {
-    if (data.host_config) state.hostConfig = data.host_config;
-    if (data.ruby) {
-      state.ruby = data.ruby;
-      document.documentElement.style.setProperty("--vrcs-ruby-scale", String(state.ruby.font_scale || 0.55));
-    }
-    if (data.chatbox_state) {
-      state.chatboxState = data.chatbox_state;
-      const p = data.chatbox_state.preferences;
-      if (p && !state.chatDraft.original) {
-        state.chatDraft.sendMode = p.send_mode || "bilingual";
-        state.chatDraft.outputTarget = p.output_target || "both";
-        state.chatDraft.targetLanguage = p.follow_translation_settings
-          ? ((data.translation_state && data.translation_state.microphone_targets && data.translation_state.microphone_targets[0] && data.translation_state.microphone_targets[0].target_language) || p.target_language || "en")
-          : (p.target_language || "en");
-      }
-    }
-    if (data.translation_state) {
-      state.translationState = data.translation_state;
-    }
-    const perms = state.hostConfig.effective_permissions || {};
-    if (state.activeDrawer === "chatbox" && !perms.allow_chatbox_send) state.activeDrawer = null;
-    if (state.activeDrawer === "translation" && !perms.allow_translation_control) state.activeDrawer = null;
+    syncView();
   }
 
   async function loadBootstrap() {
@@ -785,20 +1247,58 @@
     if (res.status === 401) {
       state.authenticated = false;
       disconnectWebSocket();
-      renderApp();
+      syncView();
       return;
     }
     if (!res.ok) throw new Error("bootstrap_failed");
     const data = await res.json();
+    const prevConv = state.conversationId;
     state.conversationId = data.conversation_id || null;
+    if (prevConv !== state.conversationId) {
+      renderedBubbles.clear();
+      animateNewKeys.clear();
+    }
     state.subtitles = Array.isArray(data.subtitles) ? data.subtitles : [];
+    state.hasMoreHistory = Boolean(data.has_more);
+    state.nextBeforeId = data.next_before_id ?? null;
+    state.loadingOlder = false;
     state.partials.clear();
     state.translationPartials.clear();
     state.translatingIds.clear();
     state.failedTranslations.clear();
     applyControlSnapshot(data);
-    renderApp();
-    scrollToBottom(true);
+    syncView();
+    if (state.pinnedBottom) scrollToBottom(true);
+  }
+
+  async function loadOlderHistory() {
+    if (state.loadingOlder || !state.hasMoreHistory || state.nextBeforeId == null) return;
+    state.loadingOlder = true;
+    syncStageOlder();
+    const stage = document.getElementById("stage");
+    const prevScrollHeight = stage ? stage.scrollHeight : 0;
+    const prevScrollTop = stage ? stage.scrollTop : 0;
+    try {
+      const res = await apiFetch(`/api/v1/subtitles?before_id=${encodeURIComponent(state.nextBeforeId)}`);
+      if (res.ok) {
+        const data = await res.json();
+        const older = Array.isArray(data.subtitles) ? data.subtitles : [];
+        const existingIds = new Set(state.subtitles.map((s) => s.id).filter((id) => id != null));
+        const uniqueOlder = older.filter((s) => s.id == null || !existingIds.has(s.id));
+        state.subtitles = uniqueOlder.concat(state.subtitles);
+        state.hasMoreHistory = Boolean(data.has_more);
+        state.nextBeforeId = data.next_before_id ?? null;
+        state.loadingOlder = false;
+        syncStage();
+        if (stage && uniqueOlder.length > 0) {
+          const delta = stage.scrollHeight - prevScrollHeight;
+          stage.scrollTop = prevScrollTop + Math.max(0, delta);
+        }
+        return;
+      }
+    } catch { /* ignore */ }
+    state.loadingOlder = false;
+    syncStageOlder();
   }
 
   function disconnectWebSocket() {
@@ -830,7 +1330,7 @@
   function connectWebSocket(isReconnect = false) {
     disconnectWebSocket();
     state.connection = "connecting";
-    renderTopbarOnly();
+    syncTopbar();
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(`${proto}//${window.location.host}/api/v1/ws`);
     ws = socket;
@@ -838,7 +1338,7 @@
     socket.onopen = () => {
       wsBackoffMs = 800;
       state.connection = "connected";
-      renderTopbarOnly();
+      syncTopbar();
       if (isReconnect) {
         void loadBootstrap().catch(() => undefined);
       }
@@ -846,16 +1346,15 @@
 
     socket.onmessage = (ev) => {
       try {
-        const msg = JSON.parse(ev.data);
-        handleWsMessage(msg);
-      } catch { /* ignore malformed */ }
+        handleWsMessage(JSON.parse(ev.data));
+      } catch { /* ignore malformed frame */ }
     };
 
     socket.onclose = () => {
       if (ws !== socket) return;
       ws = null;
       state.connection = "disconnected";
-      renderTopbarOnly();
+      syncTopbar();
       scheduleWsReconnect();
     };
   }
@@ -864,7 +1363,8 @@
     switch (msg.type) {
       case "connected":
         if (msg.host_config) state.hostConfig = msg.host_config;
-        renderApp();
+        if (msg.capture_state) state.captureState = msg.capture_state;
+        syncMainFragments();
         break;
       case "auth_revoked":
         state.authenticated = false;
@@ -875,16 +1375,26 @@
       case "conversation_switched":
         void loadBootstrap().catch(() => undefined);
         break;
+      case "capture_state_updated":
+        if (msg.capture_state) {
+          state.captureState = msg.capture_state;
+          syncTopbar();
+          syncStageEmpty();
+        }
+        break;
       case "vrchat_mute_status":
+        if (msg.capture_state) state.captureState = msg.capture_state;
         if (state.chatboxState) {
           state.chatboxState.vrchat_mute_status = msg.status;
-          renderBottomBarOnly();
-          if (state.activeDrawer === "chatbox") renderDrawerOnly();
         }
+        syncTopbar();
+        syncComposerQuickBar();
+        syncComposerDetails(false);
         break;
       case "translation_state_updated":
         applyControlSnapshot(msg);
-        renderApp();
+        syncMainFragments();
+        scheduleChatPreview();
         break;
       case "speaker_updated":
         if (msg.speaker && msg.speaker.id) {
@@ -894,21 +1404,26 @@
           state.partials.forEach((p) => {
             if (p.speaker && p.speaker.id === msg.speaker.id) p.speaker = msg.speaker;
           });
-          renderStageOnly();
+          syncStage();
         }
         break;
       case "partial":
-        state.partials.set(`${msg.source}:${msg.utterance_id}`, {
+        state.partials.set(`${msg.source || "speaker"}:${msg.utterance_id}`, {
           utterance_id: msg.utterance_id,
+          source_utterance_id: msg.utterance_id,
           source: msg.source || "speaker",
           text: msg.text || "",
-          language: msg.language || null,
+          language: msg.language || msg.detected_language || null,
           speaker: msg.speaker || null,
         });
-        onStageContentUpdated(false);
+        onStageContentUpdated(false, true);
         break;
       case "live_translation_updated": {
+        const src = msg.source || "speaker";
         const uid = msg.source_utterance_id || msg.utterance_id;
+        if (msg.source_utterance_id && msg.utterance_id && msg.source_utterance_id !== msg.utterance_id) {
+          state.partials.delete(`${src}:${msg.utterance_id}`);
+        }
         const previewOrig = (msg.conversation_preview && msg.conversation_preview.text)
           || msg.completed_original
           || msg.text
@@ -916,51 +1431,66 @@
         const previewTrans = (msg.conversation_preview && msg.conversation_preview.translation)
           || msg.translation
           || "";
-        state.partials.set(`${msg.source || "speaker"}:${uid}`, {
+        state.partials.set(`${src}:${uid}`, {
           utterance_id: uid,
-          source: msg.source || "speaker",
+          source_utterance_id: msg.source_utterance_id || uid,
+          source: src,
           text: previewOrig,
+          language: msg.language || msg.detected_language || null,
           translation: previewTrans,
           target_language: msg.target_language || "",
           speaker: msg.speaker || null,
         });
-        onStageContentUpdated(false);
+        onStageContentUpdated(false, true);
         break;
       }
       case "recognition_cancelled":
       case "failed":
         if (msg.utterance_id) {
           state.partials.delete(`${msg.source || "speaker"}:${msg.utterance_id}`);
-          renderStageOnly();
+          rubyStreamPrev.delete(`partial:${msg.source || "speaker"}:${msg.utterance_id}`);
+          syncStagePartials();
+          syncStageEmpty();
         }
         break;
       case "recognition_reset":
         for (const key of Array.from(state.partials.keys())) {
-          if (!msg.source || key.startsWith(`${msg.source}:`)) state.partials.delete(key);
+          if (!msg.source || key.startsWith(`${msg.source}:`)) {
+            state.partials.delete(key);
+            rubyStreamPrev.delete(`partial:${key}`);
+          }
         }
-        renderStageOnly();
+        syncStagePartials();
+        syncStageEmpty();
         break;
       case "subtitle": {
         const sub = msg.subtitle;
         if (!sub) break;
-        if (msg.utterance_id) {
-          state.partials.delete(`${sub.source || "speaker"}:${msg.utterance_id}`);
+        const src = sub.source || "speaker";
+        const uid = msg.utterance_id || sub.utterance_id;
+        if (uid) {
+          state.partials.delete(`${src}:${uid}`);
+          rubyStreamPrev.delete(`partial:${src}:${uid}`);
         } else {
           for (const [k, p] of Array.from(state.partials.entries())) {
-            if (p.source === sub.source) state.partials.delete(k);
+            if (p.source === src) state.partials.delete(k);
           }
         }
         const existingIdx = sub.id != null ? state.subtitles.findIndex((x) => x.id === sub.id) : -1;
+        let isBrandNew = false;
         if (existingIdx >= 0) {
           state.subtitles[existingIdx] = sub;
         } else {
+          isBrandNew = true;
           state.subtitles.push(sub);
-          const maxKeep = 500;
-          if (state.subtitles.length > maxKeep) {
-            state.subtitles.splice(0, state.subtitles.length - maxKeep);
+          const key = subtitleKey(sub, state.subtitles.length - 1);
+          animateNewKeys.add(key);
+          if (state.subtitles.length > 600) {
+            state.subtitles.splice(0, state.subtitles.length - 600);
+            state.hasMoreHistory = true;
           }
         }
-        onStageContentUpdated(true);
+        onStageContentUpdated(isBrandNew, false);
         break;
       }
       case "translation_started":
@@ -968,7 +1498,7 @@
           state.translatingIds.add(msg.subtitle_id);
           const failedSet = state.failedTranslations.get(msg.subtitle_id);
           if (failedSet) failedSet.delete(msg.target_language);
-          renderStageOnly();
+          syncStage();
         }
         break;
       case "translation_partial":
@@ -979,7 +1509,7 @@
             state.translationPartials.set(msg.subtitle_id, map);
           }
           map.set(msg.target_language, msg.text || "");
-          onStageContentUpdated(false);
+          onStageContentUpdated(false, false);
         }
         break;
       case "translation_completed":
@@ -987,14 +1517,15 @@
           state.translatingIds.delete(msg.subtitle_id);
           const pMap = state.translationPartials.get(msg.subtitle_id);
           if (pMap) pMap.delete(msg.translation.target_language);
+          rubyStreamPrev.delete(`tr:${msg.subtitle_id}:${msg.translation.target_language}`);
           const sub = state.subtitles.find((s) => s.id === msg.subtitle_id);
           if (sub) {
             sub.translations = Array.isArray(sub.translations) ? sub.translations : [];
-            const idx = sub.translations.findIndex((tItem) => tItem.target_language === msg.translation.target_language);
+            const idx = sub.translations.findIndex((x) => x.target_language === msg.translation.target_language);
             if (idx >= 0) sub.translations[idx] = msg.translation;
             else sub.translations.push(msg.translation);
           }
-          onStageContentUpdated(false);
+          onStageContentUpdated(false, false);
         }
         break;
       case "translations_replaced":
@@ -1004,7 +1535,7 @@
           state.failedTranslations.delete(msg.subtitle_id);
           const sub = state.subtitles.find((s) => s.id === msg.subtitle_id);
           if (sub) sub.translations = msg.translations;
-          onStageContentUpdated(false);
+          onStageContentUpdated(false, false);
         }
         break;
       case "translation_failed":
@@ -1018,18 +1549,23 @@
             state.failedTranslations.set(msg.subtitle_id, set);
           }
           set.add(msg.target_language || "default");
-          renderStageOnly();
+          syncStage();
         }
         break;
     }
   }
 
-  function onStageContentUpdated(isNewItem) {
+  function onStageContentUpdated(isNewItem, partialOnly) {
     if (!state.pinnedBottom && isNewItem) {
       state.unreadCount += 1;
     }
-    renderStageOnly();
-    renderFloatingScrollBtn();
+    if (partialOnly) {
+      syncStagePartials();
+      syncStageEmpty();
+    } else {
+      syncStage();
+    }
+    syncScrollLatestBtn();
     if (state.pinnedBottom) {
       scrollToBottom(false);
     }
@@ -1040,7 +1576,7 @@
     if (!stage) return;
     state.pinnedBottom = true;
     state.unreadCount = 0;
-    renderFloatingScrollBtn();
+    syncScrollLatestBtn();
     requestAnimationFrame(() => {
       stage.scrollTo({
         top: stage.scrollHeight,
@@ -1049,11 +1585,183 @@
     });
   }
 
+  // Shell & Incremental DOM Synchronizers
+  function syncView() {
+    applyThemeAndScale();
+    const root = document.getElementById("app");
+    if (!root) return;
+    if (!state.authChecked) {
+      if (shellMode !== "loading") {
+        shellMode = "loading";
+        renderedBubbles.clear();
+        root.innerHTML = `<div class="stage-empty"><div class="empty-stage"><strong>${escapeHtml(t("connecting"))}</strong></div></div>`;
+      }
+      return;
+    }
+    if (!state.authenticated && state.requireAuth) {
+      shellMode = "auth";
+      renderedBubbles.clear();
+      root.innerHTML = buildAuthHtml();
+      return;
+    }
+    ensureMainShell(root);
+    syncMainFragments();
+  }
+
+  function ensureMainShell(root) {
+    if (shellMode === "main" && document.getElementById("stage-list")) return;
+    shellMode = "main";
+    renderedBubbles.clear();
+    root.innerHTML = `
+      <header class="topbar" id="topbar"></header>
+      <div class="stage-wrap">
+        <main class="stage" id="stage">
+          <div class="stage-inner">
+            <div class="stage-older" id="stage-older"></div>
+            <div class="stage-empty" id="stage-empty"></div>
+            <div class="stage-list" id="stage-list"></div>
+            <div class="stage-partials" id="stage-partials"></div>
+          </div>
+        </main>
+        <div class="scroll-btn-host" id="scroll-btn-host"></div>
+        <footer class="composer-dock" id="composer-dock" hidden>
+          <div class="composer-shell" id="composer-shell">
+            <div class="composer-details-popover" id="composer-details" hidden></div>
+            <div class="composer-inline-status" id="composer-inline-status"></div>
+            <div class="composer-pill-bar" id="composer-pill-bar">
+              <button type="button" class="chatbox-expand-btn" id="composer-expand-btn" data-action="toggle-composer-details" aria-expanded="false">
+                <span class="chatbox-expand-chevron">${ICONS.chevronUp}</span>
+              </button>
+              <div class="chatbox-quick-input" id="composer-input-box">
+                <label class="sr-only" for="composer-input" id="composer-input-label"></label>
+                <textarea id="composer-input" rows="1" maxlength="5000"></textarea>
+                <div class="chatbox-quick-meta" id="composer-quick-meta" hidden>
+                  <span class="mute-pill" id="composer-mute-pill" hidden></span>
+                  <output class="chatbox-counter" id="composer-counter"></output>
+                </div>
+              </div>
+              <button type="button" class="chatbox-send-btn" id="composer-send-btn" data-action="composer-submit"></button>
+            </div>
+          </div>
+        </footer>
+      </div>
+      <div id="panel-host"></div>
+      <div id="dropdown-host"></div>
+      <div id="toast-host"></div>
+    `;
+    bindStageScroll();
+    bindPersistentComposerInput();
+    bindComposerClearanceObserver();
+  }
+
+  function syncMainFragments() {
+    applyThemeAndScale();
+    if (shellMode !== "main") return;
+    syncTopbar();
+    syncStage();
+    syncScrollLatestBtn();
+    syncComposerQuickBar();
+    syncComposerDetails(false);
+    syncPanel();
+    syncDropdownMenu(true);
+    syncToast();
+  }
+
+  function bindStageScroll() {
+    const stage = document.getElementById("stage");
+    if (!stage) return;
+    stage.addEventListener("scroll", () => {
+      const distance = stage.scrollHeight - stage.scrollTop - stage.clientHeight;
+      const atBottom = distance <= 64;
+      if (atBottom !== state.pinnedBottom) {
+        state.pinnedBottom = atBottom;
+        if (atBottom) state.unreadCount = 0;
+        syncScrollLatestBtn();
+      }
+    }, { passive: true });
+  }
+
+  function autoResizeTextarea(ta) {
+    if (!ta) return;
+    ta.style.height = "40px";
+    const next = Math.min(94, Math.max(40, ta.scrollHeight));
+    ta.style.height = `${next}px`;
+    syncComposerClearance();
+  }
+
+  let composerResizeObserver = null;
+  function syncComposerClearance() {
+    const root = document.documentElement;
+    const dock = document.getElementById("composer-dock");
+    const shell = document.getElementById("composer-shell");
+    if (!dock || dock.hidden || !shell) {
+      root.style.setProperty("--composer-clearance", "22px");
+      return;
+    }
+    const h = Math.max(54, Math.round(shell.getBoundingClientRect().height));
+    root.style.setProperty("--composer-clearance", `${h + 26}px`);
+    if (state.pinnedBottom) {
+      const stage = document.getElementById("stage");
+      if (stage) stage.scrollTop = stage.scrollHeight;
+    }
+  }
+
+  function bindComposerClearanceObserver() {
+    if (composerResizeObserver) {
+      composerResizeObserver.disconnect();
+      composerResizeObserver = null;
+    }
+    const shell = document.getElementById("composer-shell");
+    if (shell && typeof ResizeObserver === "function") {
+      composerResizeObserver = new ResizeObserver(() => syncComposerClearance());
+      composerResizeObserver.observe(shell);
+    }
+    syncComposerClearance();
+  }
+
+  function bindPersistentComposerInput() {
+    const input = document.getElementById("composer-input");
+    if (!input) return;
+    input.value = state.chatDraft.original;
+    autoResizeTextarea(input);
+
+    input.addEventListener("input", () => {
+      state.chatDraft.original = input.value;
+      state.chatDraft.error = "";
+      autoResizeTextarea(input);
+      syncComposerQuickBar();
+      scheduleChatPreview();
+    });
+
+    input.addEventListener("keydown", (ev) => {
+      if (isImeComposing(ev)) return;
+      if (ev.key === "Escape" && state.composerDetailsOpen) {
+        ev.preventDefault();
+        state.composerDetailsOpen = false;
+        syncComposerQuickBar();
+        syncComposerDetails(false);
+        return;
+      }
+      if (ev.key === "Enter" && !ev.shiftKey) {
+        ev.preventDefault();
+        void submitChatbox();
+      }
+    });
+  }
+
   function isSourceLocallyVisible(source) {
     if (source === "world") return true;
     if (source === "microphone") return state.hostConfig.include_microphone && prefs.showMic;
     if (source === "chatbox" || source === "vrchat_chatbox") return state.hostConfig.include_chatbox && prefs.showChatbox;
     return state.hostConfig.include_speaker && prefs.showSpeaker;
+  }
+
+  function hasActiveFilterCustomization(langs) {
+    const hiddenSpk = state.hostConfig.include_speaker && !prefs.showSpeaker;
+    const hiddenMic = state.hostConfig.include_microphone && !prefs.showMic;
+    const hiddenChat = state.hostConfig.include_chatbox && !prefs.showChatbox;
+    const langFiltered = langs.length > 1 && prefs.targetFilter !== "all";
+    return hiddenSpk || hiddenMic || hiddenChat || langFiltered;
   }
 
   function collectActiveTargetLanguages() {
@@ -1069,6 +1777,112 @@
     return Array.from(langs);
   }
 
+  function currentPresetLabel() {
+    const ts = state.translationState;
+    if (!ts) return t("globalPreset");
+    const ls = ts.language_session;
+    const base = ls && ls.kind === "preset" && ls.preset_name ? ls.preset_name : t("globalPreset");
+    if (ts.translation_mode === "manual") return `${base} · ${t("tModeManual")}`;
+    if (ts.translation_mode === "disabled") return `${base} · ${t("tModeOff")}`;
+    return base;
+  }
+
+  function resolveTopStatusPill() {
+    if (state.connection === "disconnected") {
+      return { cls: "disconnected", text: t("disconnected") };
+    }
+    if (state.connection === "connecting") {
+      return { cls: "connecting", text: t("connecting") };
+    }
+    const cs = state.captureState || {};
+    if (cs.microphone_capture_state === "paused_vrchat_muted") {
+      return { cls: "muted", text: t("statusMicMuted") };
+    }
+    if (cs.capture_running) {
+      return { cls: "capturing", text: t("statusCapturing") };
+    }
+    return { cls: "standby", text: t("statusStandby") };
+  }
+
+  function syncTopbar() {
+    const el = document.getElementById("topbar");
+    if (!el) return;
+    const perms = (state.hostConfig && state.hostConfig.effective_permissions) || {};
+    const canTrans = Boolean(perms.allow_translation_control);
+    const langs = collectActiveTargetLanguages();
+    if (prefs.targetFilter !== "all" && langs.length && !langs.includes(prefs.targetFilter)) {
+      prefs.targetFilter = "all";
+    }
+    const filterCustomized = hasActiveFilterCustomization(langs);
+    const status = resolveTopStatusPill();
+
+    const sourceChips = [];
+    if (state.hostConfig.include_speaker) {
+      sourceChips.push(`<button type="button" class="chip-btn ${prefs.showSpeaker ? "active" : ""}" data-action="toggle-pref" data-key="showSpeaker">${ICONS.speaker}<span>${escapeHtml(t("srcSpeaker"))}</span></button>`);
+    }
+    if (state.hostConfig.include_microphone) {
+      sourceChips.push(`<button type="button" class="chip-btn ${prefs.showMic ? "active" : ""}" data-action="toggle-pref" data-key="showMic">${ICONS.mic}<span>${escapeHtml(t("srcMic"))}</span></button>`);
+    }
+    if (state.hostConfig.include_chatbox) {
+      sourceChips.push(`<button type="button" class="chip-btn ${prefs.showChatbox ? "active" : ""}" data-action="toggle-pref" data-key="showChatbox">${ICONS.chatbox}<span>${escapeHtml(t("srcChatbox"))}</span></button>`);
+    }
+
+    const filterPopoverHtml = state.filterMenuOpen
+      ? `<div class="filter-popover" role="dialog" aria-label="${escapeHtml(t("filterToggleLabel"))}">
+          ${sourceChips.length ? `<div class="filter-group">
+            <div class="filter-group-head">
+              <span>${escapeHtml(t("sourceFilter"))}</span>
+              ${filterCustomized ? `<button type="button" class="filter-reset-link" data-action="reset-filters">${escapeHtml(t("clearFiltersBtn"))}</button>` : ""}
+            </div>
+            <div class="filter-chips">${sourceChips.join("")}</div>
+          </div>` : ""}
+          ${langs.length > 1 ? `<div class="filter-group">
+            <div class="filter-group-head">
+              <span>${escapeHtml(t("langFilterTitle"))}</span>
+              ${!sourceChips.length && filterCustomized ? `<button type="button" class="filter-reset-link" data-action="reset-filters">${escapeHtml(t("clearFiltersBtn"))}</button>` : ""}
+            </div>
+            <div class="filter-chips">
+              <button type="button" class="chip-btn ${prefs.targetFilter === "all" ? "active" : ""}" data-action="filter-lang" data-lang="all">${escapeHtml(t("langAll"))}</button>
+              ${langs.map((code) => `<button type="button" class="chip-btn ${prefs.targetFilter === code ? "active" : ""}" data-action="filter-lang" data-lang="${escapeHtml(code)}">${escapeHtml(langLabel(code))}</button>`).join("")}
+            </div>
+          </div>` : ""}
+        </div>`
+      : "";
+
+    el.innerHTML = `<div class="topbar-inner">
+      <div class="topbar-main">
+        <div class="brand-status">
+          <img class="brand-logo" src="/assets/icon.svg" alt="VRCS" />
+          <span class="conn-pill ${status.cls}">
+            <span class="conn-dot"></span>
+            <span>${escapeHtml(status.text)}</span>
+          </span>
+          ${state.keepAwake ? `<span class="awake-indicator" title="${escapeHtml(t("keepAwake"))}">${ICONS.awake}</span>` : ""}
+        </div>
+        <div class="topbar-actions">
+          ${state.translationState ? `<button type="button" class="preset-trigger ${canTrans ? "" : "readonly"} ${state.activePanel === "translation" ? "active" : ""}" ${canTrans ? 'data-action="open-panel" data-panel="translation"' : ""} aria-label="${escapeHtml(t("transDrawerTitle"))}">
+            ${ICONS.languages}
+            <span class="preset-trigger-text">${escapeHtml(currentPresetLabel())}</span>
+            ${canTrans ? `<span class="preset-chevron">${ICONS.chevronDown}</span>` : ""}
+          </button>` : ""}
+          <div class="filter-anchor" id="filter-anchor">
+            <button type="button" class="icon-btn ${state.filterMenuOpen ? "active" : ""}" aria-expanded="${state.filterMenuOpen}" data-action="toggle-filter-menu" aria-label="${escapeHtml(t("filterToggleLabel"))}">
+              ${ICONS.filter}
+              ${filterCustomized ? '<span class="icon-btn-dot" aria-hidden="true"></span>' : ""}
+            </button>
+            ${filterPopoverHtml}
+          </div>
+          <button type="button" class="icon-btn ${state.activePanel === "view" ? "active" : ""}" data-action="open-panel" data-panel="view" aria-label="${escapeHtml(t("viewDrawerTitle"))}">${ICONS.sliders}</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // Stage Rendering (Keyed Incremental Patching)
+  function subtitleKey(sub, fallbackIdx) {
+    return sub.id != null ? `sub-${sub.id}` : `local-${sub.created_at || fallbackIdx}`;
+  }
+
   function formatTime(iso) {
     if (!iso) return "";
     const d = new Date(iso);
@@ -1076,14 +1890,30 @@
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   }
 
-  function speakerLabel(item) {
+  function isAudioTrackSpeaker(spk) {
+    return Boolean(spk && typeof spk.id === "string" && spk.id.startsWith("track:"));
+  }
+
+  function speakerDisplayInfo(item) {
     const src = item.source || "speaker";
+    const spk = item.speaker;
     if (src === "microphone" || src === "chatbox") {
-      return (state.chatboxState && state.chatboxState.player_name) || t("me");
+      const myName = (state.chatboxState && state.chatboxState.player_name) || t("me");
+      return { name: myName, extra: "" };
     }
-    if (item.speaker && item.speaker.display_name) return item.speaker.display_name;
-    if (item.speaker && typeof item.speaker.index === "number") return `${t("speakerFallback")} ${item.speaker.index + 1}`;
-    return src === "vrchat_chatbox" ? "VRChat Chatbox" : t("srcSpeaker");
+    if (src === "vrchat_chatbox") {
+      const name = (spk && spk.display_name)
+        || (spk && typeof spk.index === "number" ? `${t("speakerFallback")} ${spk.index + 1}` : "VRChat Chatbox");
+      return { name, extra: "" };
+    }
+    if (spk && spk.display_name) {
+      return { name: spk.display_name, extra: "" };
+    }
+    if (spk && typeof spk.index === "number") {
+      const prefix = isAudioTrackSpeaker(spk) ? t("trackFallback") : t("speakerFallback");
+      return { name: t("srcSpeaker"), extra: `${prefix} ${spk.index + 1}` };
+    }
+    return { name: t("srcSpeaker"), extra: "" };
   }
 
   function sourceIcon(source) {
@@ -1092,180 +1922,887 @@
     return ICONS.speaker;
   }
 
-  function buildBubbleInnerHtml(originalText, translationsList, isTranslating, hasFailed) {
-    const origRendered = renderTextWithOptionalRuby(originalText);
+  function buildCopyPayloadForSubtitle(sub) {
+    const visibleTrans = collectSubtitleTranslations(sub, false);
+    const transText = visibleTrans.map((tr) => tr.text).filter(Boolean).join("\n");
+    if (prefs.displayMode === "translation_only") {
+      return transText || sub.text || "";
+    }
+    if (prefs.displayMode === "original_first") {
+      return transText ? `${sub.text}\n${transText}` : (sub.text || "");
+    }
+    return transText ? `${transText}\n${sub.text}` : (sub.text || "");
+  }
+
+  function collectSubtitleTranslations(sub, includeStreaming) {
+    const rawList = Array.isArray(sub.translations) ? sub.translations : [];
+    // Desktop parity: grouped translations (`source_group`) only render on the final subtitle of the group
+    const completed = rawList.filter((tr) => {
+      if (!tr.source_group || !Array.isArray(tr.source_group.subtitle_ids) || !tr.source_group.subtitle_ids.length) {
+        return true;
+      }
+      return tr.source_group.subtitle_ids[tr.source_group.subtitle_ids.length - 1] === sub.id;
+    });
+
+    const streamMap = includeStreaming && prefs.showPartials && state.hostConfig.show_translation_partials && sub.id != null
+      ? state.translationPartials.get(sub.id)
+      : null;
+
+    const merged = [];
+    const streamingLangs = new Set();
+    if (streamMap) {
+      for (const [lang, partialText] of streamMap.entries()) {
+        streamingLangs.add(lang);
+        merged.push({
+          target_language: lang,
+          text: partialText,
+          streaming: true,
+          groupCount: 0,
+        });
+      }
+    }
+    for (const tr of completed) {
+      if (!streamingLangs.has(tr.target_language)) {
+        merged.push({
+          target_language: tr.target_language,
+          text: tr.text,
+          streaming: false,
+          groupCount: tr.source_group && Array.isArray(tr.source_group.subtitle_ids)
+            ? tr.source_group.subtitle_ids.length
+            : 0,
+        });
+      }
+    }
+
+    return prefs.targetFilter === "all"
+      ? merged
+      : merged.filter((tr) => tr.target_language === prefs.targetFilter);
+  }
+
+  function renderBubbleContent(originalText, origLang, origHint, origStreamKey, translationsList, isTranslating, hasFailed, origStreaming) {
+    const origRendered = renderTextWithOptionalRuby(originalText, origLang, origHint, origStreamKey);
+    const origLangAttr = contentLanguageTag(origLang || origHint);
+    const origAttrStr = origLangAttr ? ` lang="${escapeHtml(origLangAttr)}"` : "";
+    const origEllipsis = origStreaming ? '<span class="streaming-ellipsis" aria-hidden="true">…</span>' : "";
+
     const showLangTag = translationsList.length > 1;
+    const transSigTokens = [];
     const transHtml = translationsList
       .map((tr) => {
-        const r = renderTextWithOptionalRuby(tr.text);
+        const streamKey = tr.streaming && origStreamKey ? `tr:${origStreamKey}:${tr.target_language}` : null;
+        const r = renderTextWithOptionalRuby(tr.text, tr.target_language, null, streamKey);
+        transSigTokens.push(`${tr.target_language}:${tr.streaming ? 1 : 0}:${tr.groupCount}:${r.sigToken}:${tr.text}`);
+        const langAttr = contentLanguageTag(tr.target_language);
+        const attrStr = langAttr ? ` lang="${escapeHtml(langAttr)}"` : "";
+        const groupHtml = tr.groupCount > 1
+          ? `<small class="source-group-badge">${escapeHtml(t("sharedTranslation", { count: tr.groupCount }))}</small>`
+          : "";
         const tag = showLangTag ? `<span class="trans-lang-tag">${escapeHtml(langLabel(tr.target_language))}</span>` : "";
-        return `<div class="trans-item ${r.hasRuby ? "has-ruby" : ""}">${tag}${r.html}</div>`;
+        const ellipsis = tr.streaming ? '<span class="streaming-ellipsis" aria-hidden="true">…</span>' : "";
+        return `<div class="trans-item ${r.cls}"${attrStr}>${groupHtml}${tag}${r.html}${ellipsis}</div>`;
       })
       .join("");
 
     const statusHtml = !transHtml && isTranslating
-      ? `<div class="caption-pending">${escapeHtml(t("translating"))}</div>`
+      ? `<div class="caption-pending"><span>${escapeHtml(t("translating"))}</span><span class="streaming-ellipsis" aria-hidden="true">…</span></div>`
       : !transHtml && hasFailed
         ? `<div class="caption-error">${escapeHtml(t("transFailed"))}</div>`
         : "";
 
+    let html;
     if (prefs.displayMode === "translation_only") {
-      if (transHtml) {
-        return `<div class="caption-primary">${transHtml}</div>`;
-      }
-      return `<div class="caption-secondary ${origRendered.hasRuby ? "has-ruby" : ""}">${origRendered.html}</div>${statusHtml}`;
+      html = transHtml
+        ? `<div class="caption-primary">${transHtml}</div>`
+        : `<p class="caption-secondary ${origRendered.cls}"${origAttrStr}>${origRendered.html}${origEllipsis}</p>${statusHtml}`;
+    } else if (prefs.displayMode === "original_first") {
+      html = `<p class="caption-primary ${origRendered.cls}"${origAttrStr}>${origRendered.html}${origEllipsis}</p>`
+        + (transHtml || statusHtml ? `<div class="bubble-divider" aria-hidden="true"></div><div class="caption-secondary">${transHtml || statusHtml}</div>` : "");
+    } else {
+      html = transHtml
+        ? `<div class="caption-primary">${transHtml}</div><div class="bubble-divider" aria-hidden="true"></div><p class="caption-secondary ${origRendered.cls}"${origAttrStr}>${origRendered.html}${origEllipsis}</p>`
+        : `<p class="caption-primary ${origRendered.cls}"${origAttrStr}>${origRendered.html}${origEllipsis}</p>`
+          + (statusHtml ? `<div class="bubble-divider" aria-hidden="true"></div>${statusHtml}` : "");
     }
 
-    if (prefs.displayMode === "original_first") {
-      return `<p class="caption-primary ${origRendered.hasRuby ? "has-ruby" : ""}">${origRendered.html}</p>`
-        + (transHtml || statusHtml ? `<div class="bubble-divider"></div><div class="caption-secondary">${transHtml || statusHtml}</div>` : "");
-    }
-
-    // Default: translation_first
-    if (transHtml) {
-      return `<div class="caption-primary">${transHtml}</div>`
-        + `<div class="bubble-divider"></div>`
-        + `<p class="caption-secondary ${origRendered.hasRuby ? "has-ruby" : ""}">${origRendered.html}</p>`;
-    }
-    return `<p class="caption-primary ${origRendered.hasRuby ? "has-ruby" : ""}">${origRendered.html}</p>`
-      + (statusHtml ? `<div class="bubble-divider"></div>${statusHtml}` : "");
+    const sig = `${prefs.displayMode}|${origRendered.sigToken}|${origLangAttr}|${isTranslating ? 1 : 0}|${hasFailed ? 1 : 0}|${transSigTokens.join(";")}`;
+    return { html, sig };
   }
 
-  function buildStageHtml() {
-    const visibleSubs = state.subtitles.filter((s) => isSourceLocallyVisible(s.source || "speaker"));
-    const visiblePartials = prefs.showPartials && state.hostConfig.show_partials
-      ? Array.from(state.partials.values()).filter((p) => isSourceLocallyVisible(p.source || "speaker"))
-      : [];
-
-    if (!visibleSubs.length && !visiblePartials.length) {
-      return `<div class="empty-stage">${ICONS.languages}<strong>${escapeHtml(t("emptyTitle"))}</strong><p>${escapeHtml(t("emptyHint"))}</p></div>`;
+  function syncStageOlder() {
+    const olderEl = document.getElementById("stage-older");
+    if (!olderEl) return;
+    if (!state.hasMoreHistory || !state.subtitles.length) {
+      olderEl.innerHTML = "";
+      return;
     }
-
-    const canControlTrans = Boolean(state.hostConfig.effective_permissions && state.hostConfig.effective_permissions.allow_translation_control);
-    const isManualMode = state.translationState && state.translationState.translation_mode === "manual";
-    const filterLang = prefs.targetFilter;
-
-    const subHtml = visibleSubs.map((sub) => {
-      const src = sub.source || "speaker";
-      if (src === "world") {
-        return `<div class="world-marker"><span class="world-marker-line"></span><span class="world-marker-label">${ICONS.globe}<span>${escapeHtml(sub.text)}</span></span><span class="world-marker-line"></span></div>`;
-      }
-      const isSelf = src === "microphone" || src === "chatbox";
-      const finalTrans = Array.isArray(sub.translations) ? sub.translations : [];
-      const streamMap = prefs.showPartials && sub.id != null ? state.translationPartials.get(sub.id) : null;
-      const merged = finalTrans.map((tr) => ({ target_language: tr.target_language, text: tr.text }));
-      if (streamMap) {
-        for (const [lang, partialText] of streamMap.entries()) {
-          if (!merged.some((m) => m.target_language === lang)) {
-            merged.push({ target_language: lang, text: partialText });
-          }
-        }
-      }
-      const filteredTrans = filterLang === "all"
-        ? merged
-        : merged.filter((tr) => tr.target_language === filterLang);
-
-      const isTranslating = sub.id != null && state.translatingIds.has(sub.id);
-      const hasFailed = sub.id != null && state.failedTranslations.has(sub.id) && state.failedTranslations.get(sub.id).size > 0;
-      const showManualAction = canControlTrans && sub.id != null && !isTranslating && (hasFailed || (isManualMode && !merged.length));
-      const actionLabel = hasFailed ? t("retryBtn") : t("translateBtn");
-
-      return `<article class="message-group ${isSelf ? "is-self" : ""}" data-sub-id="${sub.id || ""}">
-        <div class="message-meta">
-          ${sourceIcon(src)}
-          <span class="speaker-name">${escapeHtml(speakerLabel(sub))}</span>
-          <time>${escapeHtml(formatTime(sub.created_at))}</time>
-          ${showManualAction ? `<button type="button" class="meta-action-btn" data-action="translate-sub" data-id="${sub.id}">${escapeHtml(actionLabel)}</button>` : ""}
-        </div>
-        <div class="bubble">
-          ${buildBubbleInnerHtml(sub.text, filteredTrans, isTranslating, hasFailed)}
-        </div>
-      </article>`;
-    }).join("");
-
-    const partialHtml = visiblePartials.map((p) => {
-      const isSelf = p.source === "microphone";
-      const pTrans = p.translation && (filterLang === "all" || !p.target_language || p.target_language === filterLang)
-        ? [{ target_language: p.target_language || "", text: p.translation }]
-        : [];
-      return `<article class="message-group ${isSelf ? "is-self" : ""}">
-        <div class="message-meta">
-          ${sourceIcon(p.source)}
-          <span class="speaker-name">${escapeHtml(speakerLabel(p))}</span>
-        </div>
-        <div class="bubble is-partial">
-          ${buildBubbleInnerHtml(p.text, pTrans, false, false)}
-        </div>
-      </article>`;
-    }).join("");
-
-    return subHtml + partialHtml;
-  }
-
-  function currentPresetLabel() {
-    const ts = state.translationState;
-    if (!ts || !ts.language_session) return t("globalPreset");
-    if (ts.language_session.kind === "preset" && ts.language_session.preset_name) {
-      return ts.language_session.preset_name;
-    }
-    return t("globalPreset");
-  }
-
-  function buildTopbarHtml() {
-    const perms = (state.hostConfig && state.hostConfig.effective_permissions) || {};
-    const canTrans = Boolean(perms.allow_translation_control);
-    const langs = collectActiveTargetLanguages();
-    if (prefs.targetFilter !== "all" && langs.length && !langs.includes(prefs.targetFilter)) {
-      prefs.targetFilter = "all";
-    }
-    const langStrip = langs.length > 1
-      ? `<div class="filter-strip">
-          <button type="button" class="chip-btn ${prefs.targetFilter === "all" ? "active" : ""}" data-action="filter-lang" data-lang="all">${escapeHtml(t("langAll"))}</button>
-          ${langs.map((code) => `<button type="button" class="chip-btn ${prefs.targetFilter === code ? "active" : ""}" data-action="filter-lang" data-lang="${escapeHtml(code)}">${escapeHtml(langLabel(code))}</button>`).join("")}
-        </div>`
-      : "";
-
-    return `<div class="topbar-main">
-      <div class="brand-status">
-        <img class="brand-logo" src="/assets/icon.svg" alt="VRCS" />
-        <span class="conn-pill ${state.connection}">
-          <span class="conn-dot"></span>
-          <span>${escapeHtml(t(state.connection))}</span>
-        </span>
-        ${state.translationState ? `<button type="button" class="preset-badge ${canTrans ? "" : "readonly"}" ${canTrans ? 'data-action="open-drawer" data-drawer="translation"' : ""}>${escapeHtml(currentPresetLabel())}</button>` : ""}
-      </div>
-      <div class="topbar-actions">
-        <button type="button" class="icon-btn ${state.keepAwake ? "active" : ""}" data-action="toggle-awake" aria-label="${escapeHtml(t("keepAwake"))}">${ICONS.sun}</button>
-        ${canTrans ? `<button type="button" class="icon-btn ${state.activeDrawer === "translation" ? "active" : ""}" data-action="open-drawer" data-drawer="translation" aria-label="${escapeHtml(t("transDrawerTitle"))}">${ICONS.languages}</button>` : ""}
-        <button type="button" class="icon-btn ${state.activeDrawer === "view" ? "active" : ""}" data-action="open-drawer" data-drawer="view" aria-label="${escapeHtml(t("viewDrawerTitle"))}">${ICONS.sliders}</button>
-      </div>
-    </div>${langStrip}`;
-  }
-
-  function buildBottomBarHtml() {
-    const perms = (state.hostConfig && state.hostConfig.effective_permissions) || {};
-    if (!perms.allow_chatbox_send) return "";
-    const muted = Boolean(state.chatboxState && state.chatboxState.vrchat_mute_status && state.chatboxState.vrchat_mute_status.muted);
-    return `<button type="button" class="chatbox-dock-trigger" data-action="open-drawer" data-drawer="chatbox">
-      <span class="chatbox-dock-placeholder">
-        ${ICONS.chatbox}
-        <span>${escapeHtml(state.chatDraft.original || t("chatboxPlaceholder"))}</span>
-      </span>
-      ${muted ? `<span class="mute-pill">${escapeHtml(t("mutedBadge"))}</span>` : ""}
-      <span class="dock-send-circle">${ICONS.send}</span>
+    olderEl.innerHTML = `<button type="button" class="older-btn" ${state.loadingOlder ? "disabled" : ""} data-action="load-older">
+      ${state.loadingOlder ? ICONS.spinner : ""}
+      <span>${escapeHtml(t(state.loadingOlder ? "loadingOlder" : "loadOlder"))}</span>
     </button>`;
   }
 
-  function buildViewDrawerHtml() {
+  function finalizedUtteranceKeys() {
+    const keys = new Set();
+    for (const s of state.subtitles) {
+      if (s.utterance_id) {
+        keys.add(`${s.source || "speaker"}:${s.utterance_id}`);
+      }
+    }
+    return keys;
+  }
+
+  function getVisiblePartials() {
+    if (!prefs.showPartials || !state.hostConfig.show_partials) return [];
+    const doneKeys = finalizedUtteranceKeys();
+    return Array.from(state.partials.values()).filter((p) => {
+      const src = p.source || "speaker";
+      if (!isSourceLocallyVisible(src)) return false;
+      const uid = p.source_utterance_id || p.utterance_id;
+      if (uid && doneKeys.has(`${src}:${uid}`)) return false;
+      return Boolean((p.text && p.text.trim()) || (p.translation && p.translation.trim()));
+    });
+  }
+
+  function syncStageEmpty() {
+    const emptyEl = document.getElementById("stage-empty");
+    if (!emptyEl) return;
+    const hasVisibleSubs = state.subtitles.some((s) => isSourceLocallyVisible(s.source || "speaker"));
+    const hasVisiblePartials = getVisiblePartials().length > 0;
+    if (hasVisibleSubs || hasVisiblePartials) {
+      if (emptyEl.innerHTML !== "") emptyEl.innerHTML = "";
+      return;
+    }
+    if (state.subtitles.length > 0) {
+      emptyEl.innerHTML = `<div class="empty-stage">
+        ${ICONS.filter}
+        <strong>${escapeHtml(t("emptyFilteredTitle"))}</strong>
+        <button type="button" class="secondary-btn compact" data-action="reset-filters">${escapeHtml(t("clearFiltersBtn"))}</button>
+      </div>`;
+      return;
+    }
+    const hintKey = state.captureState && state.captureState.capture_running
+      ? "emptyHintCapturing"
+      : "emptyHintStandby";
+    emptyEl.innerHTML = `<div class="empty-stage">
+      ${ICONS.languages}
+      <strong>${escapeHtml(t("emptyTitle"))}</strong>
+      <p>${escapeHtml(t(hintKey))}</p>
+    </div>`;
+  }
+
+  function syncStagePartials() {
+    const partialsEl = document.getElementById("stage-partials");
+    if (!partialsEl) return;
+    const visiblePartials = getVisiblePartials();
+    if (!visiblePartials.length) {
+      if (partialsEl.innerHTML !== "") partialsEl.innerHTML = "";
+      return;
+    }
+    const filterLang = prefs.targetFilter;
+    partialsEl.innerHTML = visiblePartials.map((p) => {
+      const src = p.source || "speaker";
+      const isSelf = src === "microphone" || src === "chatbox";
+      const info = speakerDisplayInfo(p);
+      const pTrans = p.translation && (filterLang === "all" || !p.target_language || p.target_language === filterLang)
+        ? [{ target_language: p.target_language || "", text: p.translation, streaming: true, groupCount: 0 }]
+        : [];
+      const origHint = computeSubtitleRubyHint(src, null);
+      const streamKey = `partial:${src}:${p.utterance_id}`;
+      const bubble = renderBubbleContent(p.text || "", p.language, origHint, streamKey, pTrans, false, false, true);
+      const metaHtml = isSelf
+        ? `<span class="speaker-name">${escapeHtml(info.name)}</span>${sourceIcon(src)}`
+        : `${sourceIcon(src)}<span class="speaker-name">${escapeHtml(info.name)}</span>${info.extra ? `<span>${escapeHtml(info.extra)}</span>` : ""}`;
+      return `<article class="message-group streaming-message ${isSelf ? "is-self" : ""}">
+        <div class="message-meta">${metaHtml}</div>
+        <div class="bubble">${bubble.html}</div>
+      </article>`;
+    }).join("");
+  }
+
+  function syncStage() {
+    const listEl = document.getElementById("stage-list");
+    if (!listEl) return;
+    syncStageOlder();
+
+    const canControlTrans = Boolean(state.hostConfig.effective_permissions && state.hostConfig.effective_permissions.allow_translation_control);
+    const isManualMode = state.translationState && state.translationState.translation_mode === "manual";
+    const visibleSubs = state.subtitles.filter((s) => isSourceLocallyVisible(s.source || "speaker"));
+
+    const desiredKeys = new Set();
+    const desiredEls = [];
+
+    visibleSubs.forEach((sub, idx) => {
+      const key = subtitleKey(sub, idx);
+      desiredKeys.add(key);
+      const src = sub.source || "speaker";
+
+      if (src === "world") {
+        const labelText = t("enteredWorld", { name: sub.text });
+        const sig = `world|${prefs.locale}|${labelText}`;
+        let entry = renderedBubbles.get(key);
+        if (!entry) {
+          const el = document.createElement("div");
+          el.className = "world-marker";
+          el.dataset.subKey = key;
+          el.innerHTML = `<span class="world-marker-line" aria-hidden="true"></span><span class="world-marker-label">${ICONS.globe}<span>${escapeHtml(labelText)}</span></span><span class="world-marker-line" aria-hidden="true"></span>`;
+          entry = { el, sig };
+          renderedBubbles.set(key, entry);
+        } else if (entry.sig !== sig) {
+          entry.el.innerHTML = `<span class="world-marker-line" aria-hidden="true"></span><span class="world-marker-label">${ICONS.globe}<span>${escapeHtml(labelText)}</span></span><span class="world-marker-line" aria-hidden="true"></span>`;
+          entry.sig = sig;
+        }
+        desiredEls.push(entry.el);
+        animateNewKeys.delete(key);
+        return;
+      }
+
+      const isSelf = src === "microphone" || src === "chatbox";
+      const filteredTrans = collectSubtitleTranslations(sub, true);
+      const isTranslating = sub.id != null && state.translatingIds.has(sub.id);
+      const hasFailed = sub.id != null && state.failedTranslations.has(sub.id) && state.failedTranslations.get(sub.id).size > 0;
+      const hasAnyCompleted = Array.isArray(sub.translations) && sub.translations.length > 0;
+      const showManualAction = canControlTrans && sub.id != null && !isTranslating && (hasFailed || (isManualMode && !hasAnyCompleted));
+      const actionLabel = hasFailed ? t("retryBtn") : t("translateBtn");
+      const isCopied = sub.id != null && state.copiedSubId === sub.id;
+
+      const info = speakerDisplayInfo(sub);
+      const timeStr = formatTime(sub.created_at);
+      const origLang = sub.language || sub.detected_language || null;
+      const origHint = computeSubtitleRubyHint(src, sub.translations);
+      const streamKey = sub.id != null ? `sub:${sub.id}` : null;
+      const bubble = renderBubbleContent(sub.text || "", origLang, origHint, streamKey, filteredTrans, isTranslating, hasFailed, false);
+
+      const sig = `${prefs.locale}|${src}|${info.name}|${info.extra}|${timeStr}|${showManualAction ? actionLabel : ""}|${isCopied ? 1 : 0}|${sub.text}|${bubble.sig}`;
+
+      const copyBtnHtml = sub.id != null
+        ? `<button type="button" class="meta-copy-btn ${isCopied ? "copied" : ""}" data-action="copy-sub" data-id="${sub.id}" aria-label="${escapeHtml(t("copyBtnLabel"))}" title="${escapeHtml(t("copyBtnLabel"))}">${isCopied ? ICONS.check : ICONS.copy}</button>`
+        : "";
+      const transBtnHtml = showManualAction
+        ? `<button type="button" class="meta-action-btn" data-action="translate-sub" data-id="${sub.id}">${escapeHtml(actionLabel)}</button>`
+        : "";
+
+      const metaInner = isSelf
+        ? `${copyBtnHtml}${transBtnHtml}${timeStr ? `<time>${escapeHtml(timeStr)}</time>` : ""}<span class="speaker-name">${escapeHtml(info.name)}</span>${sourceIcon(src)}`
+        : `${sourceIcon(src)}<span class="speaker-name">${escapeHtml(info.name)}</span>${info.extra ? `<span>${escapeHtml(info.extra)}</span>` : ""}${timeStr ? `<time>${escapeHtml(timeStr)}</time>` : ""}${transBtnHtml}${copyBtnHtml}`;
+
+      let entry = renderedBubbles.get(key);
+      if (!entry) {
+        const el = document.createElement("article");
+        const shouldAnimate = animateNewKeys.has(key);
+        animateNewKeys.delete(key);
+        el.className = `message-group${isSelf ? " is-self" : ""}${shouldAnimate ? " is-entering" : ""}`;
+        if (shouldAnimate) {
+          el.addEventListener("animationend", () => el.classList.remove("is-entering"), { once: true });
+        }
+        el.dataset.subKey = key;
+        if (sub.id != null) el.dataset.subId = String(sub.id);
+        el.innerHTML = `<div class="message-meta">${metaInner}</div><div class="bubble">${bubble.html}</div>`;
+        entry = { el, sig };
+        renderedBubbles.set(key, entry);
+      } else if (entry.sig !== sig) {
+        entry.el.className = `message-group${isSelf ? " is-self" : ""}`;
+        entry.el.innerHTML = `<div class="message-meta">${metaInner}</div><div class="bubble">${bubble.html}</div>`;
+        entry.sig = sig;
+      }
+      desiredEls.push(entry.el);
+    });
+
+    // Remove stale DOM nodes no longer present in visible list
+    for (const [key, entry] of Array.from(renderedBubbles.entries())) {
+      if (!desiredKeys.has(key)) {
+        if (entry.el.parentNode === listEl) listEl.removeChild(entry.el);
+        renderedBubbles.delete(key);
+      }
+    }
+
+    // Reconcile child order without touching already-positioned DOM nodes
+    let cursor = listEl.firstElementChild;
+    for (const desired of desiredEls) {
+      if (desired === cursor) {
+        cursor = cursor.nextElementSibling;
+      } else {
+        listEl.insertBefore(desired, cursor);
+      }
+    }
+
+    syncStagePartials();
+    syncStageEmpty();
+  }
+
+  function syncScrollLatestBtn() {
+    const el = document.getElementById("scroll-btn-host");
+    if (!el) return;
+    if (state.pinnedBottom) {
+      if (el.innerHTML !== "") el.innerHTML = "";
+      return;
+    }
+    const label = state.unreadCount > 0 ? `${t("jumpLatest")} (${state.unreadCount})` : t("jumpLatest");
+    el.innerHTML = `<button type="button" class="scroll-latest-btn" data-action="scroll-latest">${ICONS.down}<span>${escapeHtml(label)}</span></button>`;
+  }
+
+  function syncToast() {
+    const el = document.getElementById("toast-host");
+    if (!el) return;
+    if (!state.toast) {
+      el.innerHTML = "";
+      return;
+    }
+    el.innerHTML = `<div class="toast ${state.toast.tone === "error" ? "error" : ""}" role="status">${escapeHtml(state.toast.text)}</div>`;
+  }
+
+  // Custom Floating Dropdown Engine (Desktop DropdownField Parity)
+  const dropdownRegistry = new Map();
+
+  function renderCustomDropdown({ id, value, options, disabled = false, searchable = false, onSelect }) {
+    dropdownRegistry.set(id, { value, options, searchable, onSelect });
+    const selected = options.find((o) => o.value === value) || options[0];
+    const isOpen = Boolean(state.openDropdown && state.openDropdown.id === id);
+    return `<button type="button" class="dropdown-trigger${isOpen ? " open" : ""}" data-action="toggle-dropdown" data-dd-id="${escapeHtml(id)}" aria-haspopup="listbox" aria-expanded="${isOpen}" ${disabled ? "disabled" : ""}>
+      <span class="dropdown-value">${escapeHtml(selected ? selected.label : value)}</span>
+      <span class="dropdown-chevron">${ICONS.chevronDown}</span>
+    </button>`;
+  }
+
+  function findDropdownTrigger(ddId) {
+    for (const btn of document.querySelectorAll("[data-dd-id]")) {
+      if (btn.getAttribute("data-dd-id") === ddId) return btn;
+    }
+    return null;
+  }
+
+  function closeDropdown(restoreFocus = false) {
+    if (!state.openDropdown) return;
+    const prevId = state.openDropdown.id;
+    state.openDropdown = null;
+    const trigger = findDropdownTrigger(prevId);
+    if (trigger) {
+      trigger.classList.remove("open");
+      trigger.setAttribute("aria-expanded", "false");
+      if (restoreFocus) trigger.focus({ preventScroll: true });
+    }
+    const host = document.getElementById("dropdown-host");
+    if (host) host.innerHTML = "";
+  }
+
+  function buildDropdownOptionsHtml(spec, query) {
+    const q = String(query || "").trim().toLowerCase();
+    const filtered = !q
+      ? spec.options
+      : spec.options.filter((opt) => `${opt.label} ${opt.description || ""} ${opt.value}`.toLowerCase().includes(q));
+    if (!filtered.length) {
+      return `<p class="dropdown-empty">${escapeHtml(t("searchEmpty"))}</p>`;
+    }
+    return filtered.map((opt) => {
+      const current = opt.value === spec.value;
+      return `<button type="button" role="option" aria-selected="${current}" class="dropdown-option${current ? " selected" : ""}" data-action="select-dropdown-option" data-val="${escapeHtml(opt.value)}">
+        <span class="dropdown-option-copy">
+          <span>${escapeHtml(opt.label)}</span>
+          ${opt.description ? `<small>${escapeHtml(opt.description)}</small>` : ""}
+        </span>
+        ${current ? `<span class="dropdown-option-check">${ICONS.check}</span>` : ""}
+      </button>`;
+    }).join("");
+  }
+
+  function positionDropdownMenu(menuEl, trigger) {
+    const rect = trigger.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      closeDropdown(false);
+      return;
+    }
+    const vw = window.innerWidth;
+    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const spaceBelow = vh - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const placeAbove = spaceBelow < 190 && spaceAbove > spaceBelow;
+    const maxH = Math.min(280, Math.max(120, Math.floor(placeAbove ? spaceAbove : spaceBelow)));
+    const width = Math.min(vw - 20, Math.max(Math.round(rect.width), 200));
+    const left = Math.max(10, Math.min(Math.round(rect.left), vw - width - 10));
+
+    menuEl.setAttribute("data-side", placeAbove ? "above" : "below");
+    menuEl.style.left = `${left}px`;
+    menuEl.style.width = `${width}px`;
+    menuEl.style.maxHeight = `${maxH}px`;
+    if (placeAbove) {
+      menuEl.style.top = "auto";
+      menuEl.style.bottom = `${Math.round(window.innerHeight - rect.top + 6)}px`;
+    } else {
+      menuEl.style.bottom = "auto";
+      menuEl.style.top = `${Math.round(rect.bottom + 6)}px`;
+    }
+  }
+
+  function syncDropdownMenu(repositionOnly = false) {
+    const host = document.getElementById("dropdown-host");
+    if (!host) return;
+    if (!state.openDropdown) {
+      if (host.innerHTML !== "") host.innerHTML = "";
+      return;
+    }
+    const { id, query } = state.openDropdown;
+    const spec = dropdownRegistry.get(id);
+    const trigger = findDropdownTrigger(id);
+    if (!spec || !trigger || trigger.disabled) {
+      closeDropdown(false);
+      return;
+    }
+    document.querySelectorAll(".dropdown-trigger.open").forEach((el) => {
+      if (el !== trigger) {
+        el.classList.remove("open");
+        el.setAttribute("aria-expanded", "false");
+      }
+    });
+    trigger.classList.add("open");
+    trigger.setAttribute("aria-expanded", "true");
+
+    const existingMenu = host.querySelector(".dropdown-menu");
+    if (repositionOnly && existingMenu && existingMenu.getAttribute("data-for") === id) {
+      positionDropdownMenu(existingMenu, trigger);
+      return;
+    }
+
+    host.innerHTML = `<div class="dropdown-menu" data-for="${escapeHtml(id)}" role="listbox">
+      ${spec.searchable ? `<div class="dropdown-search-wrap">
+        <span class="dropdown-search-icon">${ICONS.search}</span>
+        <input type="search" class="dropdown-search" id="dropdown-search-input" placeholder="${escapeHtml(t("searchPlaceholder"))}" value="${escapeHtml(query)}" autocomplete="off" />
+      </div>` : ""}
+      <div class="dropdown-options" id="dropdown-options-list">${buildDropdownOptionsHtml(spec, query)}</div>
+    </div>`;
+
+    const menuEl = host.querySelector(".dropdown-menu");
+    if (menuEl) positionDropdownMenu(menuEl, trigger);
+
+    const selectedEl = host.querySelector(".dropdown-option.selected");
+    if (selectedEl) selectedEl.scrollIntoView({ block: "nearest" });
+
+    const searchInp = document.getElementById("dropdown-search-input");
+    if (searchInp) {
+      searchInp.addEventListener("input", () => {
+        if (!state.openDropdown) return;
+        state.openDropdown.query = searchInp.value;
+        const listEl = document.getElementById("dropdown-options-list");
+        const latestSpec = dropdownRegistry.get(state.openDropdown.id);
+        if (listEl && latestSpec) {
+          listEl.innerHTML = buildDropdownOptionsHtml(latestSpec, searchInp.value);
+        }
+      });
+      searchInp.addEventListener("keydown", (ev) => {
+        if (isImeComposing(ev)) return;
+        if (ev.key === "Enter") {
+          const firstOpt = host.querySelector(".dropdown-option");
+          if (firstOpt) {
+            ev.preventDefault();
+            firstOpt.click();
+          }
+        }
+      });
+    }
+  }
+  // Persistent Inline Chatbox Composer Synchronizers
+  function computeComposerSendState() {
+    const cs = state.chatboxState || {};
+    const d = state.chatDraft;
+    const oscEnabled = Boolean(cs.osc_enabled);
+    const unitextEnabled = Boolean(cs.unitext_feature_enabled && cs.unitext_enabled);
+    const outputEnabled = oscEnabled || unitextEnabled;
+    const bothOutputs = oscEnabled && unitextEnabled;
+    const muted = Boolean(cs.vrchat_mute_status && cs.vrchat_mute_status.muted);
+    const usesTranslation = d.sendMode !== "original";
+    const fresh = isChatTranslationFresh();
+    const translationPending = usesTranslation && !fresh;
+    const preview = d.preview;
+    const previewLimit = preview ? preview.limit : 144;
+    const previewBlocked = Boolean(!translationPending && preview && preview.over_limit && !preview.sendable);
+    const canSend = outputEnabled
+      && d.busyStage === null
+      && Boolean(d.original.trim())
+      && (translationPending || !preview || preview.sendable);
+    return {
+      oscEnabled,
+      unitextEnabled,
+      outputEnabled,
+      bothOutputs,
+      muted,
+      usesTranslation,
+      fresh,
+      translationPending,
+      preview,
+      previewLimit,
+      previewBlocked,
+      canSend,
+    };
+  }
+
+  function syncComposerQuickBar() {
+    const dock = document.getElementById("composer-dock");
+    if (!dock) return;
+    const perms = (state.hostConfig && state.hostConfig.effective_permissions) || {};
+    if (!perms.allow_chatbox_send) {
+      dock.hidden = true;
+      syncComposerClearance();
+      return;
+    }
+    dock.hidden = false;
+
+    const d = state.chatDraft;
+    const s = computeComposerSendState();
+    const expandBtn = document.getElementById("composer-expand-btn");
+    const pillBar = document.getElementById("composer-pill-bar");
+    const inputLabel = document.getElementById("composer-input-label");
+    const input = document.getElementById("composer-input");
+    const quickMeta = document.getElementById("composer-quick-meta");
+    const mutePill = document.getElementById("composer-mute-pill");
+    const counter = document.getElementById("composer-counter");
+    const sendBtn = document.getElementById("composer-send-btn");
+    const statusEl = document.getElementById("composer-inline-status");
+
+    if (expandBtn) {
+      const label = t(state.composerDetailsOpen ? "collapseComposer" : "expandComposer");
+      expandBtn.setAttribute("aria-expanded", String(state.composerDetailsOpen));
+      expandBtn.setAttribute("aria-label", label);
+      expandBtn.setAttribute("title", label);
+    }
+    if (inputLabel) inputLabel.textContent = t("composerPlaceholder");
+    if (input) {
+      input.placeholder = t("composerPlaceholder");
+      input.disabled = d.busyStage !== null;
+      if (document.activeElement !== input && input.value !== d.original) {
+        input.value = d.original;
+        autoResizeTextarea(input);
+      }
+    }
+    if (pillBar) {
+      pillBar.classList.toggle("over-limit", s.previewBlocked);
+    }
+    if (mutePill) {
+      mutePill.hidden = !s.muted;
+      mutePill.textContent = t("mutedBadge");
+      mutePill.title = t("muteBlockedNotice");
+    }
+    let hasCounter = false;
+    if (counter) {
+      const inputChars = [...d.original].length;
+      if (s.preview && !s.translationPending) {
+        counter.textContent = s.preview.limit
+          ? `${s.preview.char_count}/${s.preview.limit}`
+          : String(s.preview.char_count);
+        counter.className = `chatbox-counter${!s.preview.sendable ? " blocked" : s.preview.over_limit ? " over" : ""}`;
+        hasCounter = true;
+      } else {
+        counter.textContent = inputChars > 0 ? String(inputChars) : "";
+        counter.className = `chatbox-counter${inputChars > 144 && d.sendMode === "original" ? " over" : ""}`;
+        hasCounter = inputChars > 0;
+      }
+    }
+    if (quickMeta) {
+      quickMeta.hidden = !s.muted && !hasCounter;
+    }
+    if (sendBtn) {
+      sendBtn.disabled = !s.canSend;
+      sendBtn.setAttribute("aria-label", t("sendBtnLabel"));
+      sendBtn.setAttribute("title", t("sendBtnLabel"));
+      const wantSpinner = d.busyStage !== null;
+      if (sendBtn.dataset.spinning !== String(wantSpinner)) {
+        sendBtn.dataset.spinning = String(wantSpinner);
+        sendBtn.innerHTML = wantSpinner ? ICONS.spinner : ICONS.send;
+      }
+    }
+    if (statusEl) {
+      if (d.error) {
+        statusEl.className = "composer-inline-status error";
+        statusEl.textContent = d.error;
+      } else if (!s.outputEnabled) {
+        statusEl.className = "composer-inline-status error";
+        statusEl.textContent = t("outputDisabledNotice");
+      } else if (s.previewBlocked && s.previewLimit) {
+        statusEl.className = "composer-inline-status error";
+        statusEl.textContent = t("overLimitHint", { limit: s.previewLimit });
+      } else {
+        statusEl.className = "composer-inline-status";
+        statusEl.textContent = "";
+      }
+    }
+    syncComposerClearance();
+  }
+
+  function syncComposerDetails(forceRebuild) {
+    const details = document.getElementById("composer-details");
+    if (!details) return;
+    if (!state.composerDetailsOpen) {
+      details.hidden = true;
+      return;
+    }
+    details.hidden = false;
+
+    const existingTransInput = document.getElementById("composer-trans-input");
+    if (!forceRebuild && existingTransInput && document.activeElement === existingTransInput) {
+      // Preserve user typing & IME inside translation textarea; update only preview box & badges
+      const staleEl = document.getElementById("composer-stale-tag");
+      const stale = isChatTranslationStale();
+      if (staleEl) staleEl.hidden = !stale;
+      existingTransInput.classList.toggle("stale", stale);
+      const previewHost = document.getElementById("composer-preview-host");
+      if (previewHost) previewHost.innerHTML = buildComposerPreviewHtml();
+      return;
+    }
+
+    const d = state.chatDraft;
+    const s = computeComposerSendState();
+    const ts = state.translationState;
+    const allLangs = (ts && ts.supported_translation_languages) || ["ja", "en", "zh-Hans", "ko"];
+    const prefTarget = preferredMicTarget();
+    const selectVal = d.followTranslationSettings ? FOLLOW_TRANSLATION_VALUE : (d.customTargetLanguage || prefTarget);
+    const stale = isChatTranslationStale();
+    const controlsDisabled = d.busyStage !== null;
+
+    const chatLangOptions = [
+      {
+        value: FOLLOW_TRANSLATION_VALUE,
+        label: `${t("followTransSettings")} · ${langLabel(prefTarget)}`,
+        description: prefTarget,
+      },
+      ...allLangs.map((code) => ({
+        value: code,
+        label: langLabel(code),
+        description: code,
+      })),
+    ];
+    const chatLangDropdownHtml = s.usesTranslation
+      ? renderCustomDropdown({
+          id: "chat-target-lang",
+          value: selectVal,
+          options: chatLangOptions,
+          disabled: controlsDisabled,
+          searchable: chatLangOptions.length > 8,
+          onSelect: (val) => {
+            if (val === FOLLOW_TRANSLATION_VALUE) {
+              state.chatDraft.followTranslationSettings = true;
+            } else {
+              state.chatDraft.followTranslationSettings = false;
+              state.chatDraft.customTargetLanguage = val;
+            }
+            state.chatDraft.preview = null;
+            syncComposerQuickBar();
+            syncComposerDetails(true);
+            scheduleChatPreferencesSync();
+            scheduleChatPreview();
+          },
+        })
+      : "";
+
+    details.innerHTML = `
+      <div class="composer-details-header">
+        <strong>${escapeHtml(t("composerOptionsTitle"))}</strong>
+        <div class="composer-details-controls">
+          ${s.bothOutputs ? `<div class="segmented compact">
+            <button type="button" class="${d.outputTarget === "osc" ? "active" : ""}" data-action="set-chat-output" data-val="osc">${escapeHtml(t("outOsc"))}</button>
+            <button type="button" class="${d.outputTarget === "unitext" ? "active" : ""}" data-action="set-chat-output" data-val="unitext">${escapeHtml(t("outUnitext"))}</button>
+            <button type="button" class="${d.outputTarget === "both" ? "active" : ""}" data-action="set-chat-output" data-val="both">${escapeHtml(t("outBoth"))}</button>
+          </div>` : ""}
+          <div class="segmented compact">
+            <button type="button" class="${d.sendMode === "original" ? "active" : ""}" data-action="set-chat-mode" data-val="original">${escapeHtml(t("sendModeOrig"))}</button>
+            <button type="button" class="${d.sendMode === "translation" ? "active" : ""}" data-action="set-chat-mode" data-val="translation">${escapeHtml(t("sendModeTrans"))}</button>
+            <button type="button" class="${d.sendMode === "bilingual" ? "active" : ""}" data-action="set-chat-mode" data-val="bilingual">${escapeHtml(t("sendModeBilingual"))}</button>
+          </div>
+        </div>
+      </div>
+
+      ${s.muted ? `<div class="alert-banner warning">${escapeHtml(t("muteBlockedNotice"))}</div>` : ""}
+
+      ${s.usesTranslation ? `
+        <div class="composer-lang-row">
+          ${chatLangDropdownHtml}
+          <button type="button" class="secondary-btn" ${controlsDisabled || !d.original.trim() ? "disabled" : ""} data-action="chat-translate">
+            ${d.busyStage === "translate" ? ICONS.spinner : ICONS.languages}
+            <span>${escapeHtml(t("previewTransBtn"))}</span>
+          </button>
+        </div>
+
+        <div>
+          <div class="composer-field-label">
+            <span>${escapeHtml(t("transFieldLabel"))}</span>
+            <span class="stale-tag" id="composer-stale-tag" ${stale ? "" : "hidden"}>${escapeHtml(t("transStaleTag"))}</span>
+          </div>
+          <textarea class="textarea-input ${stale ? "stale" : ""}" id="composer-trans-input" maxlength="5000" placeholder="${escapeHtml(t("chatTransPlaceholder"))}" ${controlsDisabled ? "disabled" : ""}>${escapeHtml(d.translation)}</textarea>
+        </div>
+      ` : ""}
+
+      <div id="composer-preview-host">${buildComposerPreviewHtml()}</div>
+
+      ${s.unitextEnabled || d.recent.length ? `<div class="row-between">
+        <div class="recent-chips">
+          ${d.recent.map((item, idx) => `<button type="button" class="recent-chip" data-action="load-recent-chat" data-idx="${idx}" title="${escapeHtml(item.original)}">${escapeHtml(item.original)}</button>`).join("")}
+        </div>
+        ${s.unitextEnabled ? `<button type="button" class="secondary-btn compact" data-action="clear-unitext">${escapeHtml(t("clearUnitextBtn"))}</button>` : ""}
+      </div>` : ""}
+    `;
+
+    const transTa = document.getElementById("composer-trans-input");
+    if (transTa) {
+      transTa.addEventListener("input", () => {
+        d.translation = transTa.value;
+        d.translationBasis = d.translation.trim()
+          ? { original: d.original, targetLanguage: effectiveChatTarget() }
+          : null;
+        d.error = "";
+        syncComposerQuickBar();
+        syncComposerDetails(false);
+        scheduleChatPreview();
+      });
+    }
+  }
+
+  function buildComposerPreviewHtml() {
+    const d = state.chatDraft;
+    const s = computeComposerSendState();
+    const p = s.preview;
+    const chunks = !s.translationPending && p && Array.isArray(p.chunks) && p.chunks.length > 1 ? p.chunks : null;
+    const truncated = Boolean(!s.translationPending && p && p.truncated);
+    const cls = `chatbox-preview${s.previewBlocked ? " over-limit" : ""}${truncated ? " truncated" : ""}`;
+
+    let badge = "";
+    if (!d.original.trim()) {
+      badge = "—";
+    } else if (s.translationPending) {
+      badge = p && p.limit ? `— / ${p.limit}` : "—";
+    } else if (p) {
+      if (chunks) badge = t("splitBadge", { count: chunks.length });
+      else if (truncated && p.limit) badge = `${t("truncatedBadge")} · ${p.char_count} / ${p.limit}`;
+      else if (p.limit) badge = `${p.char_count} / ${p.limit}`;
+      else badge = String(p.char_count);
+    }
+
+    let bodyHtml;
+    if (!d.original.trim()) {
+      bodyHtml = `<p class="chatbox-preview-text placeholder">${escapeHtml(t("previewEmpty"))}</p>`;
+    } else if (s.translationPending) {
+      bodyHtml = `<p class="chatbox-preview-text placeholder">${escapeHtml(t("previewPending"))}</p>`;
+    } else if (chunks) {
+      bodyHtml = `<ul class="chatbox-preview-chunks">${chunks.map((c) => `<li><span>${escapeHtml(c)}</span><small>${[...c].length}${p.limit ? `/${p.limit}` : ""}</small></li>`).join("")}</ul>`;
+    } else {
+      const txt = (p && p.text) || d.original;
+      bodyHtml = `<p class="chatbox-preview-text">${escapeHtml(txt)}</p>`;
+    }
+
+    return `<div class="${cls}">
+      <div class="chatbox-preview-head">
+        <span>${escapeHtml(t("previewHeading"))}</span>
+        <output>${escapeHtml(badge)}</output>
+      </div>
+      ${bodyHtml}
+    </div>`;
+  }
+
+  async function translateChatDraft() {
+    const d = state.chatDraft;
+    if (!d.original.trim() || d.busyStage !== null) return;
+    const reqOriginal = d.original;
+    const reqTarget = effectiveChatTarget();
+    d.busyStage = "translate";
+    d.error = "";
+    syncComposerQuickBar();
+    syncComposerDetails(true);
+    try {
+      const res = await apiFetch("/api/v1/chatbox/translate", {
+        method: "POST",
+        body: JSON.stringify({
+          text: reqOriginal,
+          target_language: reqTarget,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        d.translation = data.text || "";
+        d.translationOrigin = { provider: data.provider || "api", model: data.model || null };
+        d.sourceLanguage = data.source_language || null;
+        d.translationBasis = { original: reqOriginal, targetLanguage: reqTarget };
+      } else {
+        d.error = data.detail || t("transFailed");
+      }
+    } catch {
+      d.error = t("disconnected");
+    }
+    d.busyStage = null;
+    syncComposerQuickBar();
+    syncComposerDetails(true);
+    scheduleChatPreview();
+  }
+
+  async function submitChatbox() {
+    const d = state.chatDraft;
+    const s = computeComposerSendState();
+    if (!s.canSend) return;
+
+    const usesTranslation = d.sendMode !== "original";
+    const fresh = isChatTranslationFresh();
+    const autoTranslate = usesTranslation && !fresh;
+    const targetLang = effectiveChatTarget();
+
+    d.busyStage = autoTranslate ? "translate" : "send";
+    d.error = "";
+    syncComposerQuickBar();
+    syncComposerDetails(false);
+
+    try {
+      const res = await apiFetch("/api/v1/chatbox/send", {
+        method: "POST",
+        body: JSON.stringify({
+          original: d.original,
+          translation: !usesTranslation ? null : (fresh ? d.translation : null),
+          translation_origin: fresh ? d.translationOrigin : null,
+          source_language: fresh ? d.sourceLanguage : null,
+          target_language: usesTranslation ? targetLang : null,
+          send_mode: d.sendMode,
+          output_target: d.outputTarget,
+          auto_translate: autoTranslate,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        d.recent.unshift({
+          original: data.original || d.original,
+          translation: data.translation || (fresh ? d.translation : ""),
+        });
+        if (d.recent.length > 5) d.recent.length = 5;
+        d.original = "";
+        d.translation = "";
+        d.translationOrigin = null;
+        d.sourceLanguage = null;
+        d.translationBasis = null;
+        d.preview = null;
+        d.busyStage = null;
+
+        const input = document.getElementById("composer-input");
+        if (input) {
+          input.value = "";
+          autoResizeTextarea(input);
+          input.focus();
+        }
+        syncComposerQuickBar();
+        syncComposerDetails(true);
+        showToast(t("sentToast"));
+        return;
+      }
+      d.error = data.detail || "Send failed";
+    } catch {
+      d.error = t("disconnected");
+    }
+    d.busyStage = null;
+    syncComposerQuickBar();
+    syncComposerDetails(false);
+  }
+
+  // Responsive Settings Panels (View & Translation Control)
+  function buildViewPanelHtml() {
     const rubyAvail = Boolean(state.ruby && state.ruby.dictionary_ready);
     const rubyOn = effectiveRubyEnabled();
     const rubyScript = effectiveRubyScript();
 
     return `<div class="sheet-scrim" data-action="scrim-close">
-      <section class="sheet-panel" role="dialog" aria-modal="true">
+      <section class="sheet-panel" role="dialog" aria-modal="true" aria-label="${escapeHtml(t("viewDrawerTitle"))}">
         <header class="sheet-header">
           <h2>${escapeHtml(t("viewDrawerTitle"))}</h2>
-          <button type="button" class="icon-btn" data-action="close-drawer">${ICONS.close}</button>
+          <button type="button" class="icon-btn" data-action="close-panel">${ICONS.close}</button>
         </header>
         <div class="sheet-body">
           <div class="setting-card">
@@ -1367,30 +2904,99 @@
 
     return targets.map((target, idx) => {
       const isPlamo = !target.use_default_model && target.backend === "plamo_local";
-      const allowedLangs = isPlamo ? plamoLangs : allLangs;
+      const activeProf = !target.use_default_model && target.backend === "api" && target.profile_id
+        ? profiles.find((p) => p.id === target.profile_id)
+        : null;
+      const profLangs = activeProf && Array.isArray(activeProf.supported_languages) && activeProf.supported_languages.length
+        ? activeProf.supported_languages
+        : allLangs;
+      const allowedLangs = isPlamo ? plamoLangs : profLangs;
       const routeValue = target.use_default_model
         ? "__default__"
         : target.backend === "plamo_local"
           ? "__plamo__"
           : `profile:${target.profile_id || ""}`;
+      const showModelInput = Boolean(activeProf && activeProf.requires_model);
+
+      const langOptions = allowedLangs.map((code) => ({
+        value: code,
+        label: langLabel(code),
+        description: code,
+      }));
+      const routeOptions = [
+        { value: "__default__", label: t("defaultRoute") },
+        ...(plamoReady || isPlamo ? [{ value: "__plamo__", label: t("plamoLocal") }] : []),
+        ...profiles.map((p) => ({
+          value: `profile:${p.id}`,
+          label: p.name,
+          description: p.default_model || "",
+        })),
+      ];
+
+      const langDropdownHtml = renderCustomDropdown({
+        id: `target-lang-${groupKey}-${idx}`,
+        value: target.target_language,
+        options: langOptions,
+        searchable: langOptions.length > 8,
+        onSelect: (val) => {
+          if (state.transDraft && state.transDraft[groupKey] && state.transDraft[groupKey][idx]) {
+            state.transDraft[groupKey][idx].target_language = val;
+            syncPanel();
+          }
+        },
+      });
+
+      const routeDropdownHtml = renderCustomDropdown({
+        id: `target-route-${groupKey}-${idx}`,
+        value: routeValue,
+        options: routeOptions,
+        searchable: routeOptions.length > 8,
+        onSelect: (val) => {
+          if (!state.transDraft || !state.translationState) return;
+          const entry = state.transDraft[groupKey] && state.transDraft[groupKey][idx];
+          if (!entry) return;
+          if (val === "__default__") {
+            entry.use_default_model = true;
+          } else if (val === "__plamo__") {
+            entry.use_default_model = false;
+            entry.backend = "plamo_local";
+            entry.profile_id = null;
+            entry.model = state.translationState.plamo_model_id || "plamo-3-translate-0.8b-q4_k_m";
+            entry.thinking_enabled = false;
+            entry.reasoning_control = null;
+            const pLangs = state.translationState.plamo_supported_languages || [];
+            if (pLangs.length && !pLangs.includes(entry.target_language)) {
+              entry.target_language = pLangs[0];
+            }
+          } else if (val.startsWith("profile:")) {
+            const profId = val.slice("profile:".length);
+            const prof = (state.translationState.translation_profiles || []).find((p) => p.id === profId);
+            entry.use_default_model = false;
+            entry.backend = "api";
+            entry.profile_id = profId;
+            entry.model = (entry.model_by_profile && entry.model_by_profile[profId])
+              || (prof && prof.default_model)
+              || "";
+            if (prof && Array.isArray(prof.supported_languages) && prof.supported_languages.length && !prof.supported_languages.includes(entry.target_language)) {
+              entry.target_language = prof.supported_languages[0];
+            }
+          }
+          syncPanel();
+        },
+      });
 
       return `<div class="target-row">
         <div class="target-row-controls">
-          <select class="select-input" data-action="change-target-lang" data-group="${groupKey}" data-idx="${idx}">
-            ${allowedLangs.map((code) => `<option value="${escapeHtml(code)}" ${target.target_language === code ? "selected" : ""}>${escapeHtml(langLabel(code))} (${escapeHtml(code)})</option>`).join("")}
-          </select>
-          <select class="select-input" data-action="change-target-route" data-group="${groupKey}" data-idx="${idx}">
-            <option value="__default__" ${routeValue === "__default__" ? "selected" : ""}>${escapeHtml(t("defaultRoute"))}</option>
-            ${plamoReady || isPlamo ? `<option value="__plamo__" ${routeValue === "__plamo__" ? "selected" : ""}>${escapeHtml(t("plamoLocal"))}</option>` : ""}
-            ${profiles.map((p) => `<option value="profile:${escapeHtml(p.id)}" ${routeValue === `profile:${p.id}` ? "selected" : ""}>${escapeHtml(p.name)}${target.profile_id === p.id && target.model ? ` · ${escapeHtml(target.model)}` : ""}</option>`).join("")}
-          </select>
+          ${langDropdownHtml}
+          ${routeDropdownHtml}
+          ${showModelInput ? `<input type="text" class="text-input" data-action="change-target-model" data-group="${groupKey}" data-idx="${idx}" placeholder="${escapeHtml(t("modelInputPlaceholder"))}" value="${escapeHtml(target.model || "")}" />` : ""}
         </div>
-        ${targets.length > 1 ? `<button type="button" class="secondary-btn" data-action="remove-target" data-group="${groupKey}" data-idx="${idx}">${escapeHtml(t("removeTarget"))}</button>` : ""}
+        ${targets.length > 1 ? `<button type="button" class="secondary-btn compact" data-action="remove-target" data-group="${groupKey}" data-idx="${idx}">${escapeHtml(t("removeTarget"))}</button>` : ""}
       </div>`;
     }).join("");
   }
 
-  function buildTranslationDrawerHtml() {
+  function buildTranslationPanelHtml() {
     const ts = state.translationState;
     if (!ts) return "";
     if (!state.transDraft) initTransDraft();
@@ -1400,12 +3006,12 @@
     const presets = Array.isArray(ts.language_presets) ? ts.language_presets : [];
 
     return `<div class="sheet-scrim" data-action="scrim-close">
-      <section class="sheet-panel" role="dialog" aria-modal="true">
+      <section class="sheet-panel" role="dialog" aria-modal="true" aria-label="${escapeHtml(t("transDrawerTitle"))}">
         <header class="sheet-header">
           <h2>${escapeHtml(t("transDrawerTitle"))}</h2>
-          <button type="button" class="icon-btn" data-action="close-drawer">${ICONS.close}</button>
+          <button type="button" class="icon-btn" data-action="close-panel">${ICONS.close}</button>
         </header>
-        <div class="sheet-body">
+        <div class="sheet-body" id="trans-panel-body">
           ${state.transError ? `<div class="alert-banner error">${escapeHtml(state.transError)}</div>` : ""}
 
           <div class="setting-card">
@@ -1439,13 +3045,13 @@
           <div class="setting-card">
             <span class="setting-card-title">${escapeHtml(t("speakerTargets"))}</span>
             ${buildTargetRowsHtml("speaker_targets", d.speaker_targets)}
-            ${d.speaker_targets.length < 3 ? `<button type="button" class="secondary-btn" data-action="add-target" data-group="speaker_targets">${escapeHtml(t("addTarget"))}</button>` : ""}
+            ${d.speaker_targets.length < 3 ? `<button type="button" class="secondary-btn compact" data-action="add-target" data-group="speaker_targets">${escapeHtml(t("addTarget"))}</button>` : ""}
           </div>
 
           <div class="setting-card">
             <span class="setting-card-title">${escapeHtml(t("micTargets"))}</span>
             ${buildTargetRowsHtml("microphone_targets", d.microphone_targets)}
-            ${d.microphone_targets.length < 3 ? `<button type="button" class="secondary-btn" data-action="add-target" data-group="microphone_targets">${escapeHtml(t("addTarget"))}</button>` : ""}
+            ${d.microphone_targets.length < 3 ? `<button type="button" class="secondary-btn compact" data-action="add-target" data-group="microphone_targets">${escapeHtml(t("addTarget"))}</button>` : ""}
           </div>
 
           <div class="setting-card">
@@ -1465,11 +3071,10 @@
           </div>
 
           <div class="setting-card">
-            <div class="btn-row">
-              <input type="text" class="text-input" id="new-preset-input" maxlength="64" placeholder="${escapeHtml(t("savePresetPlaceholder"))}" value="${escapeHtml(d.new_preset_name)}" />
-            </div>
-            <button type="button" class="primary-btn" ${state.transBusy ? "disabled" : ""} data-action="commit-trans-settings">
-              ${escapeHtml(state.transBusy ? t("applying") : (d.new_preset_name.trim() ? `${t("applySettings")} + ${t("savePresetBtn")}` : t("applySettings")))}
+            <input type="text" class="text-input" id="new-preset-input" maxlength="40" placeholder="${escapeHtml(t("savePresetPlaceholder"))}" value="${escapeHtml(d.new_preset_name)}" />
+            <button type="button" class="primary-btn" id="commit-trans-btn" ${state.transBusy ? "disabled" : ""} data-action="commit-trans-settings">
+              ${state.transBusy ? ICONS.spinner : ""}
+              <span>${escapeHtml(state.transBusy ? t("applying") : (d.new_preset_name.trim() ? `${t("applySettings")} + ${t("savePresetBtn")}` : t("applySettings")))}</span>
             </button>
           </div>
         </div>
@@ -1477,79 +3082,60 @@
     </div>`;
   }
 
-  function buildChatboxDrawerHtml() {
-    const cs = state.chatboxState || {};
-    const d = state.chatDraft;
-    const ts = state.translationState;
-    const allLangs = (ts && ts.supported_translation_languages) || ["ja", "en", "zh-Hans", "ko"];
-    const muted = Boolean(cs.vrchat_mute_status && cs.vrchat_mute_status.muted);
-    const preview = d.preview;
-    const counterText = preview
-      ? `${preview.char_count}${preview.limit ? ` / ${preview.limit}` : ""}${preview.chunks && preview.chunks.length > 1 ? ` (${preview.chunks.length} chunks)` : ""}`
-      : `${d.original.length} / 144`;
-    const counterClass = preview
-      ? (!preview.sendable ? "blocked" : preview.over_limit ? "over" : "")
-      : (d.original.length > 144 ? "over" : "");
+  function syncPanel() {
+    const el = document.getElementById("panel-host");
+    if (!el) return;
+    if (!state.activePanel) {
+      el.innerHTML = "";
+      return;
+    }
+    const prevBody = el.querySelector(".sheet-body");
+    const prevScroll = prevBody ? prevBody.scrollTop : 0;
 
-    return `<div class="sheet-scrim" data-action="scrim-close">
-      <section class="sheet-panel" role="dialog" aria-modal="true">
-        <header class="sheet-header">
-          <h2>${escapeHtml(t("chatDrawerTitle"))}</h2>
-          <button type="button" class="icon-btn" data-action="close-drawer">${ICONS.close}</button>
-        </header>
-        <div class="sheet-body">
-          ${muted ? `<div class="alert-banner warning">${escapeHtml(t("muteBlockedNotice"))}</div>` : ""}
-          ${d.error ? `<div class="alert-banner error">${escapeHtml(d.error)}</div>` : ""}
+    el.innerHTML = state.activePanel === "view"
+      ? buildViewPanelHtml()
+      : state.activePanel === "translation"
+        ? buildTranslationPanelHtml()
+        : "";
 
-          <div class="segmented">
-            <button type="button" class="${d.sendMode === "bilingual" ? "active" : ""}" data-action="set-chat-mode" data-val="bilingual">${escapeHtml(t("sendModeBilingual"))}</button>
-            <button type="button" class="${d.sendMode === "translation" ? "active" : ""}" data-action="set-chat-mode" data-val="translation">${escapeHtml(t("sendModeTrans"))}</button>
-            <button type="button" class="${d.sendMode === "original" ? "active" : ""}" data-action="set-chat-mode" data-val="original">${escapeHtml(t("sendModeOrig"))}</button>
-          </div>
+    const nextBody = el.querySelector(".sheet-body");
+    if (nextBody && prevScroll > 0) nextBody.scrollTop = prevScroll;
 
-          ${d.sendMode !== "original" ? `<div class="row-between">
-            <select class="select-input" id="chat-target-lang" data-action="set-chat-lang">
-              ${allLangs.map((code) => `<option value="${escapeHtml(code)}" ${d.targetLanguage === code ? "selected" : ""}>→ ${escapeHtml(langLabel(code))} (${escapeHtml(code)})</option>`).join("")}
-            </select>
-            <button type="button" class="secondary-btn" ${d.busy || !d.original.trim() ? "disabled" : ""} data-action="chat-translate">${escapeHtml(t("previewTransBtn"))}</button>
-          </div>` : ""}
-
-          <textarea class="textarea-input" id="chat-orig-input" maxlength="5000" placeholder="${escapeHtml(t("chatInputPlaceholder"))}">${escapeHtml(d.original)}</textarea>
-
-          ${d.sendMode !== "original" ? `<textarea class="textarea-input" id="chat-trans-input" maxlength="5000" placeholder="${escapeHtml(t("chatTransPlaceholder"))}">${escapeHtml(d.translation)}</textarea>` : ""}
-
-          <div class="row-between">
-            <span class="char-counter ${counterClass}" id="chat-char-counter">${escapeHtml(counterText)}</span>
-            ${cs.unitext_feature_enabled && cs.unitext_enabled ? `<button type="button" class="secondary-btn" data-action="clear-unitext">${escapeHtml(t("clearUnitextBtn"))}</button>` : ""}
-          </div>
-
-          ${preview && preview.chunks && preview.chunks.length > 1 ? `<div class="preview-box">${escapeHtml(preview.chunks.join("\n---\n"))}</div>` : ""}
-
-          <div class="btn-row">
-            ${d.sendMode !== "original" && !d.translation.trim() ? `<button type="button" class="primary-btn" ${d.busy || !d.original.trim() ? "disabled" : ""} data-action="chat-auto-send">${ICONS.send}<span>${escapeHtml(t("autoSendBtn"))}</span></button>` : `<button type="button" class="primary-btn" ${d.busy || !d.original.trim() ? "disabled" : ""} data-action="chat-send-now">${ICONS.send}<span>${escapeHtml(t("sendNowBtn"))}</span></button>`}
-          </div>
-
-          ${d.recent.length ? `<div class="setting-card">
-            <span class="setting-card-title">${escapeHtml(t("recentSent"))}</span>
-            <div class="preset-list">
-              ${d.recent.map((item, idx) => `<button type="button" class="preset-item" data-action="load-recent-chat" data-idx="${idx}">
-                <div>
-                  <strong>${escapeHtml(item.original)}</strong>
-                  ${item.translation ? `<small>${escapeHtml(item.translation)}</small>` : ""}
-                </div>
-              </button>`).join("")}
-            </div>
-          </div>` : ""}
-        </div>
-      </section>
-    </div>`;
+    const presetInput = document.getElementById("new-preset-input");
+    if (presetInput && state.transDraft) {
+      presetInput.addEventListener("input", () => {
+        state.transDraft.new_preset_name = presetInput.value;
+        const btnSpan = document.querySelector("#commit-trans-btn span");
+        if (btnSpan && !state.transBusy) {
+          btnSpan.textContent = presetInput.value.trim()
+            ? `${t("applySettings")} + ${t("savePresetBtn")}`
+            : t("applySettings");
+        }
+      });
+    }
+    el.querySelectorAll('[data-action="change-target-model"]').forEach((inp) => {
+      inp.addEventListener("input", () => {
+        if (!state.transDraft) return;
+        const group = inp.getAttribute("data-group");
+        const idx = Number(inp.getAttribute("data-idx"));
+        const entry = state.transDraft[group] && state.transDraft[group][idx];
+        if (entry) {
+          entry.model = inp.value;
+          if (entry.profile_id) {
+            entry.model_by_profile = entry.model_by_profile || {};
+            entry.model_by_profile[entry.profile_id] = inp.value;
+          }
+        }
+      });
+    });
   }
 
   function buildAuthHtml() {
     const slots = [];
     for (let i = 0; i < 6; i += 1) {
       const ch = state.pinInput[i] || "";
-      slots.push(`<div class="pin-slot ${ch ? "filled" : ""}">${escapeHtml(ch)}</div>`);
+      const isCursor = !state.pinBusy && i === state.pinInput.length;
+      slots.push(`<div class="pin-slot ${ch ? "filled" : ""} ${isCursor ? "active" : ""}">${escapeHtml(ch)}</div>`);
     }
     const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "⌫"];
     return `<div class="auth-screen">
@@ -1561,206 +3147,158 @@
       <div class="pin-keypad">
         ${keys.map((k) => `<button type="button" class="pin-key" ${state.pinBusy ? "disabled" : ""} data-action="pin-key" data-key="${k}">${k}</button>`).join("")}
       </div>
+      <span class="auth-keyboard-hint">${escapeHtml(t("authKeyboardHint"))}</span>
     </div>`;
   }
 
-  function renderApp() {
-    applyThemeAndScale();
-    const root = document.getElementById("app");
-    if (!root) return;
-    if (!state.authChecked) {
-      root.innerHTML = `<div class="empty-stage"><strong>${escapeHtml(t("connecting"))}</strong></div>`;
-      return;
-    }
-    if (!state.authenticated && state.requireAuth) {
-      root.innerHTML = buildAuthHtml();
-      return;
-    }
-    const drawerHtml = state.activeDrawer === "view"
-      ? buildViewDrawerHtml()
-      : state.activeDrawer === "translation"
-        ? buildTranslationDrawerHtml()
-        : state.activeDrawer === "chatbox"
-          ? buildChatboxDrawerHtml()
-          : "";
-
-    root.innerHTML = `
-      <header class="topbar" id="topbar">${buildTopbarHtml()}</header>
-      <main class="stage" id="stage">${buildStageHtml()}</main>
-      <div id="scroll-btn-host">${!state.pinnedBottom ? buildScrollBtnHtml() : ""}</div>
-      <div class="bottom-bar" id="bottom-bar">${buildBottomBarHtml()}</div>
-      <div id="drawer-host">${drawerHtml}</div>
-      <div id="toast-host">${state.toast ? `<div class="toast">${escapeHtml(state.toast)}</div>` : ""}</div>
-    `;
-    bindStageScroll();
-    bindDrawerInputs();
-  }
-
-  function buildScrollBtnHtml() {
-    const label = state.unreadCount > 0 ? `${t("jumpLatest")} (${state.unreadCount})` : t("jumpLatest");
-    return `<button type="button" class="scroll-latest-btn" data-action="scroll-latest">${ICONS.down}<span>${escapeHtml(label)}</span></button>`;
-  }
-
-  function renderTopbarOnly() {
-    const el = document.getElementById("topbar");
-    if (el) el.innerHTML = buildTopbarHtml();
-  }
-  function renderStageOnly() {
-    const el = document.getElementById("stage");
-    if (el) el.innerHTML = buildStageHtml();
-  }
-  function renderBottomBarOnly() {
-    const el = document.getElementById("bottom-bar");
-    if (el) el.innerHTML = buildBottomBarHtml();
-  }
-  function renderFloatingScrollBtn() {
-    const el = document.getElementById("scroll-btn-host");
-    if (el) el.innerHTML = !state.pinnedBottom ? buildScrollBtnHtml() : "";
-  }
-  function renderToastOnly() {
-    const el = document.getElementById("toast-host");
-    if (el) el.innerHTML = state.toast ? `<div class="toast">${escapeHtml(state.toast)}</div>` : "";
-  }
-  function renderDrawerOnly() {
-    const el = document.getElementById("drawer-host");
-    if (!el) return;
-    el.innerHTML = state.activeDrawer === "view"
-      ? buildViewDrawerHtml()
-      : state.activeDrawer === "translation"
-        ? buildTranslationDrawerHtml()
-        : state.activeDrawer === "chatbox"
-          ? buildChatboxDrawerHtml()
-          : "";
-    bindDrawerInputs();
-  }
-
-  function bindStageScroll() {
-    const stage = document.getElementById("stage");
-    if (!stage) return;
-    stage.addEventListener("scroll", () => {
-      const distance = stage.scrollHeight - stage.scrollTop - stage.clientHeight;
-      const atBottom = distance <= 64;
-      if (atBottom !== state.pinnedBottom) {
-        state.pinnedBottom = atBottom;
-        if (atBottom) state.unreadCount = 0;
-        renderFloatingScrollBtn();
-      }
-    }, { passive: true });
-  }
-
-  let previewTimer = null;
-  function scheduleChatPreview() {
-    if (previewTimer !== null) window.clearTimeout(previewTimer);
-    previewTimer = window.setTimeout(async () => {
-      previewTimer = null;
-      const d = state.chatDraft;
-      if (!d.original.trim()) {
-        d.preview = null;
+  function handlePinCharInput(key) {
+    if (state.pinBusy) return;
+    state.pinError = "";
+    if (key === "C") {
+      state.pinInput = "";
+    } else if (key === "⌫") {
+      state.pinInput = state.pinInput.slice(0, -1);
+    } else if (state.pinInput.length < 6 && /^\d$/.test(key || "")) {
+      state.pinInput += key;
+      if (state.pinInput.length === 6) {
+        void submitPin();
         return;
       }
-      if (d.sendMode !== "original" && !d.translation.trim()) {
-        d.preview = null;
-        return;
-      }
-      const cs = state.chatboxState || {};
-      try {
-        const res = await apiFetch("/api/v1/chatbox/preview", {
-          method: "POST",
-          body: JSON.stringify({
-            original: d.original,
-            translation: d.sendMode === "original" ? null : d.translation,
-            translation_origin: d.translationOrigin,
-            source_language: null,
-            target_language: d.targetLanguage || null,
-            send_mode: d.sendMode,
-            output_target: d.outputTarget,
-            message_format: cs.message_format || "original_newline_translation",
-            custom_format: cs.custom_format || null,
-            overflow_policy: cs.osc_overflow_policy || "split",
-          }),
-        });
-        if (res.ok) {
-          d.preview = await res.json();
-          const counter = document.getElementById("chat-char-counter");
-          if (counter && d.preview) {
-            counter.textContent = `${d.preview.char_count}${d.preview.limit ? ` / ${d.preview.limit}` : ""}${d.preview.chunks && d.preview.chunks.length > 1 ? ` (${d.preview.chunks.length} chunks)` : ""}`;
-          }
-        }
-      } catch { /* ignore */ }
-    }, 180);
+    }
+    syncView();
   }
 
-  function bindDrawerInputs() {
-    const origInput = document.getElementById("chat-orig-input");
-    if (origInput) {
-      origInput.addEventListener("input", (e) => {
-        state.chatDraft.original = e.target.value;
-        state.chatDraft.error = "";
-        renderDrawerButtonsState();
-        scheduleChatPreview();
-      });
-    }
-    const transInput = document.getElementById("chat-trans-input");
-    if (transInput) {
-      transInput.addEventListener("input", (e) => {
-        state.chatDraft.translation = e.target.value;
-        state.chatDraft.error = "";
-        scheduleChatPreview();
-      });
-    }
-    const presetInput = document.getElementById("new-preset-input");
-    if (presetInput && state.transDraft) {
-      presetInput.addEventListener("input", (e) => {
-        state.transDraft.new_preset_name = e.target.value;
-      });
-    }
-  }
-
-  function renderDrawerButtonsState() {
-    const d = state.chatDraft;
-    const hasOrig = Boolean(d.original.trim());
-    document.querySelectorAll('[data-action="chat-translate"], [data-action="chat-auto-send"], [data-action="chat-send-now"]').forEach((btn) => {
-      btn.disabled = d.busy || !hasOrig;
-    });
-    const counter = document.getElementById("chat-char-counter");
-    if (counter && !d.preview) {
-      counter.textContent = `${d.original.length} / 144`;
-    }
-  }
-
-  // Event Delegation
+  // Global Event Delegation (Click, Keyboard & Paste)
   document.addEventListener("click", async (event) => {
+    const dropdownHost = document.getElementById("dropdown-host");
+    const clickedInsideDropdownMenu = Boolean(dropdownHost && dropdownHost.contains(event.target));
+    const clickedDropdownTrigger = event.target.closest('[data-action="toggle-dropdown"]');
+
+    if (state.openDropdown && !clickedInsideDropdownMenu && !clickedDropdownTrigger) {
+      closeDropdown(false);
+    }
+
+    // Close filter popover when clicking outside filter-anchor
+    if (state.filterMenuOpen) {
+      const filterAnchor = document.getElementById("filter-anchor");
+      if (filterAnchor && !filterAnchor.contains(event.target)) {
+        state.filterMenuOpen = false;
+        syncTopbar();
+      }
+    }
+    // Close upward composer popover when clicking outside composer-shell (and not in portaled dropdown)
+    if (state.composerDetailsOpen && !clickedInsideDropdownMenu) {
+      const shell = document.getElementById("composer-shell");
+      if (shell && !shell.contains(event.target)) {
+        closeDropdown(false);
+        state.composerDetailsOpen = false;
+        syncComposerQuickBar();
+        syncComposerDetails(false);
+      }
+    }
+
     const target = event.target.closest("[data-action]");
     if (!target) return;
     const action = target.getAttribute("data-action");
 
+    if (action === "toggle-dropdown") {
+      const ddId = target.getAttribute("data-dd-id");
+      if (!ddId) return;
+      if (state.openDropdown && state.openDropdown.id === ddId) {
+        closeDropdown(false);
+      } else {
+        state.openDropdown = { id: ddId, query: "" };
+        syncDropdownMenu(false);
+        const searchInp = document.getElementById("dropdown-search-input");
+        if (searchInp && window.matchMedia("(hover: hover)").matches) {
+          requestAnimationFrame(() => searchInp.focus({ preventScroll: true }));
+        }
+      }
+      return;
+    }
+    if (action === "select-dropdown-option") {
+      const val = target.getAttribute("data-val");
+      const openInfo = state.openDropdown;
+      if (!openInfo || val === null) return;
+      const spec = dropdownRegistry.get(openInfo.id);
+      closeDropdown(true);
+      if (spec && typeof spec.onSelect === "function") {
+        spec.onSelect(val);
+      }
+      return;
+    }
+
     if (action === "scrim-close") {
       if (event.target === target) {
-        state.activeDrawer = null;
-        renderDrawerOnly();
-        renderTopbarOnly();
+        closeDropdown(false);
+        state.activePanel = null;
+        syncPanel();
+        syncTopbar();
       }
       return;
     }
-    if (action === "close-drawer") {
-      state.activeDrawer = null;
-      renderDrawerOnly();
-      renderTopbarOnly();
+    if (action === "close-panel") {
+      closeDropdown(false);
+      state.activePanel = null;
+      syncPanel();
+      syncTopbar();
       return;
     }
-    if (action === "open-drawer") {
-      const drawer = target.getAttribute("data-drawer");
-      if (drawer === "translation") initTransDraft();
-      state.activeDrawer = state.activeDrawer === drawer ? null : drawer;
-      renderDrawerOnly();
-      renderTopbarOnly();
-      if (state.activeDrawer === "chatbox") {
-        requestAnimationFrame(() => document.getElementById("chat-orig-input")?.focus());
+    if (action === "open-panel") {
+      closeDropdown(false);
+      const panel = target.getAttribute("data-panel");
+      if (panel === "translation") initTransDraft();
+      state.activePanel = state.activePanel === panel ? null : panel;
+      state.filterMenuOpen = false;
+      state.composerDetailsOpen = false;
+      syncComposerQuickBar();
+      syncComposerDetails(false);
+      syncPanel();
+      syncTopbar();
+      return;
+    }
+    if (action === "toggle-filter-menu") {
+      closeDropdown(false);
+      state.filterMenuOpen = !state.filterMenuOpen;
+      if (state.filterMenuOpen) {
+        state.composerDetailsOpen = false;
+        syncComposerQuickBar();
+        syncComposerDetails(false);
       }
+      syncTopbar();
+      return;
+    }
+    if (action === "reset-filters") {
+      prefs.showSpeaker = true;
+      prefs.showMic = true;
+      prefs.showChatbox = true;
+      prefs.targetFilter = "all";
+      savePrefs();
+      syncTopbar();
+      syncStage();
+      return;
+    }
+    if (action === "toggle-composer-details") {
+      closeDropdown(false);
+      state.composerDetailsOpen = !state.composerDetailsOpen;
+      if (state.composerDetailsOpen && state.filterMenuOpen) {
+        state.filterMenuOpen = false;
+        syncTopbar();
+      }
+      syncComposerQuickBar();
+      syncComposerDetails(true);
+      return;
+    }
+    if (action === "composer-submit") {
+      await submitChatbox();
       return;
     }
     if (action === "scroll-latest") {
       scrollToBottom(false);
+      return;
+    }
+    if (action === "load-older") {
+      await loadOlderHistory();
       return;
     }
     if (action === "toggle-awake") {
@@ -1770,8 +3308,8 @@
     if (action === "filter-lang") {
       prefs.targetFilter = target.getAttribute("data-lang") || "all";
       savePrefs();
-      renderTopbarOnly();
-      renderStageOnly();
+      syncTopbar();
+      syncStage();
       return;
     }
     if (action === "set-pref") {
@@ -1780,7 +3318,7 @@
       if (key && val) {
         prefs[key] = val;
         savePrefs();
-        renderApp();
+        syncMainFragments();
       }
       return;
     }
@@ -1789,51 +3327,69 @@
       if (key) {
         prefs[key] = !prefs[key];
         savePrefs();
-        renderApp();
+        syncMainFragments();
       }
       return;
     }
     if (action === "toggle-ruby") {
       prefs.rubyEnabled = !effectiveRubyEnabled();
       savePrefs();
-      renderApp();
+      syncMainFragments();
       return;
     }
     if (action === "set-ruby-script") {
       prefs.rubyScript = target.getAttribute("data-val") || "hiragana";
       savePrefs();
-      renderApp();
+      syncMainFragments();
       return;
     }
     if (action === "pin-key") {
-      const key = target.getAttribute("data-key");
-      state.pinError = "";
-      if (key === "C") state.pinInput = "";
-      else if (key === "⌫") state.pinInput = state.pinInput.slice(0, -1);
-      else if (state.pinInput.length < 6 && /^\d$/.test(key || "")) {
-        state.pinInput += key;
-        if (state.pinInput.length === 6) {
-          void submitPin();
-          return;
-        }
+      handlePinCharInput(target.getAttribute("data-key"));
+      return;
+    }
+    if (action === "copy-sub") {
+      const id = Number(target.getAttribute("data-id"));
+      const sub = state.subtitles.find((s) => s.id === id);
+      if (!sub) return;
+      const ok = await copyTextUniversal(buildCopyPayloadForSubtitle(sub));
+      if (ok) {
+        state.copiedSubId = id;
+        syncStage();
+        showToast(t("copySuccess"));
+        window.setTimeout(() => {
+          if (state.copiedSubId === id) {
+            state.copiedSubId = null;
+            syncStage();
+          }
+        }, 1600);
+      } else {
+        showToast(t("copyFailed"), "error");
       }
-      renderApp();
       return;
     }
     if (action === "translate-sub") {
       const id = Number(target.getAttribute("data-id"));
-      if (!Number.isInteger(id)) return;
+      if (!Number.isInteger(id) || state.translatingIds.has(id)) return;
       state.translatingIds.add(id);
-      renderStageOnly();
+      syncStage();
       try {
         const res = await apiFetch(`/api/v1/subtitles/${id}/translate`, { method: "POST", body: "{}" });
         if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
           state.translatingIds.delete(id);
-          renderStageOnly();
+          let set = state.failedTranslations.get(id);
+          if (!set) {
+            set = new Set();
+            state.failedTranslations.set(id, set);
+          }
+          set.add("default");
+          syncStage();
+          showToast(data.detail || t("transFailed"), "error");
         }
       } catch {
         state.translatingIds.delete(id);
-        renderStageOnly();
+        syncStage();
+        showToast(t("disconnected"), "error");
       }
       return;
     }
@@ -1843,7 +3399,7 @@
       const body = mode === "preset" ? { mode: "preset", preset_id: presetId } : { mode: "global" };
       state.transBusy = true;
       state.transError = "";
-      renderDrawerOnly();
+      syncPanel();
       try {
         const res = await apiFetch("/api/v1/language-session", {
           method: "POST",
@@ -1861,18 +3417,19 @@
         state.transError = t("disconnected");
       }
       state.transBusy = false;
-      renderApp();
+      syncMainFragments();
+      scheduleChatPreview();
       return;
     }
     if (action === "set-trans-mode" && state.transDraft) {
       state.transDraft.translation_mode = target.getAttribute("data-val") || "automatic";
-      renderDrawerOnly();
+      syncPanel();
       return;
     }
     if (action === "toggle-trans-bool" && state.transDraft) {
       const key = target.getAttribute("data-key");
       if (key) state.transDraft[key] = !state.transDraft[key];
-      renderDrawerOnly();
+      syncPanel();
       return;
     }
     if (action === "add-target" && state.transDraft && state.translationState) {
@@ -1889,7 +3446,7 @@
           model: "",
           thinking_enabled: false,
         });
-        renderDrawerOnly();
+        syncPanel();
       }
       return;
     }
@@ -1899,14 +3456,14 @@
       const list = state.transDraft[group];
       if (Array.isArray(list) && list.length > 1 && list[idx]) {
         list.splice(idx, 1);
-        renderDrawerOnly();
+        syncPanel();
       }
       return;
     }
     if (action === "commit-trans-settings" && state.transDraft && state.translationState) {
       state.transBusy = true;
       state.transError = "";
-      renderDrawerOnly();
+      syncPanel();
       const d = state.transDraft;
       const payload = {
         expected_revision: state.translationState.revision,
@@ -1943,89 +3500,31 @@
         state.transError = t("disconnected");
       }
       state.transBusy = false;
-      renderApp();
+      syncMainFragments();
+      scheduleChatPreview();
       return;
     }
     if (action === "set-chat-mode") {
       state.chatDraft.sendMode = target.getAttribute("data-val") || "bilingual";
       state.chatDraft.preview = null;
-      renderDrawerOnly();
+      state.chatDraft.error = "";
+      syncComposerQuickBar();
+      syncComposerDetails(true);
+      scheduleChatPreferencesSync();
+      scheduleChatPreview();
+      return;
+    }
+    if (action === "set-chat-output") {
+      state.chatDraft.outputTarget = target.getAttribute("data-val") || "both";
+      state.chatDraft.preview = null;
+      syncComposerQuickBar();
+      syncComposerDetails(true);
+      scheduleChatPreferencesSync();
       scheduleChatPreview();
       return;
     }
     if (action === "chat-translate") {
-      const d = state.chatDraft;
-      if (!d.original.trim() || d.busy) return;
-      d.busy = true;
-      d.error = "";
-      renderDrawerOnly();
-      try {
-        const res = await apiFetch("/api/v1/chatbox/translate", {
-          method: "POST",
-          body: JSON.stringify({
-            text: d.original,
-            target_language: d.targetLanguage || undefined,
-          }),
-        });
-        const data = await res.json();
-        if (res.ok) {
-          d.translation = data.text || "";
-          d.translationOrigin = { provider: data.provider || "api", model: data.model || null };
-          if (data.target_language) d.targetLanguage = data.target_language;
-        } else {
-          d.error = data.detail || "Translation failed";
-        }
-      } catch {
-        d.error = t("disconnected");
-      }
-      d.busy = false;
-      renderDrawerOnly();
-      scheduleChatPreview();
-      return;
-    }
-    if (action === "chat-auto-send" || action === "chat-send-now") {
-      const d = state.chatDraft;
-      if (!d.original.trim() || d.busy) return;
-      d.busy = true;
-      d.error = "";
-      renderDrawerOnly();
-      const autoTranslate = action === "chat-auto-send";
-      try {
-        const res = await apiFetch("/api/v1/chatbox/send", {
-          method: "POST",
-          body: JSON.stringify({
-            original: d.original,
-            translation: d.sendMode === "original" ? null : (d.translation || null),
-            translation_origin: d.translationOrigin,
-            target_language: d.targetLanguage || null,
-            send_mode: d.sendMode,
-            output_target: d.outputTarget,
-            auto_translate: autoTranslate,
-          }),
-        });
-        const data = await res.json();
-        if (res.ok) {
-          d.recent.unshift({
-            original: data.original || d.original,
-            translation: data.translation || d.translation || "",
-          });
-          if (d.recent.length > 5) d.recent.length = 5;
-          d.original = "";
-          d.translation = "";
-          d.translationOrigin = null;
-          d.preview = null;
-          state.activeDrawer = null;
-          showToast(t("sentToast"));
-          d.busy = false;
-          renderApp();
-          return;
-        }
-        d.error = data.detail || "Send failed";
-      } catch {
-        d.error = t("disconnected");
-      }
-      d.busy = false;
-      renderDrawerOnly();
+      await translateChatDraft();
       return;
     }
     if (action === "load-recent-chat") {
@@ -2034,78 +3533,130 @@
       if (item) {
         state.chatDraft.original = item.original;
         state.chatDraft.translation = item.translation || "";
-        renderDrawerOnly();
+        state.chatDraft.translationBasis = item.translation
+          ? { original: item.original, targetLanguage: effectiveChatTarget() }
+          : null;
+        const input = document.getElementById("composer-input");
+        if (input) {
+          input.value = item.original;
+          autoResizeTextarea(input);
+          input.focus();
+        }
+        syncComposerQuickBar();
+        syncComposerDetails(true);
         scheduleChatPreview();
       }
       return;
     }
     if (action === "clear-unitext") {
       try {
-        await apiFetch("/api/v1/chatbox/clear-unitext", { method: "POST", body: "{}" });
-        showToast("UniText cleared");
+        const res = await apiFetch("/api/v1/chatbox/clear-unitext", { method: "POST", body: "{}" });
+        if (res.ok) showToast(t("unitextClearedToast"));
       } catch { /* ignore */ }
     }
   });
 
-  document.addEventListener("change", (event) => {
-    const target = event.target;
-    if (!(target instanceof HTMLSelectElement)) return;
-    const action = target.getAttribute("data-action");
-    if (action === "set-chat-lang") {
-      state.chatDraft.targetLanguage = target.value;
-      state.chatDraft.translation = "";
-      renderDrawerOnly();
-      return;
-    }
-    if (action === "change-target-lang" && state.transDraft) {
-      const group = target.getAttribute("data-group");
-      const idx = Number(target.getAttribute("data-idx"));
-      if (state.transDraft[group] && state.transDraft[group][idx]) {
-        state.transDraft[group][idx].target_language = target.value;
+  window.addEventListener("scroll", (ev) => {
+    if (!state.openDropdown) return;
+    const host = document.getElementById("dropdown-host");
+    if (host && host.contains(ev.target)) return;
+    syncDropdownMenu(true);
+  }, { capture: true, passive: true });
+
+  window.addEventListener("resize", () => {
+    if (state.openDropdown) syncDropdownMenu(true);
+  }, { passive: true });
+
+  // Global Keyboard Support: Auth PIN Entry, Dropdown Navigation & Escape Closing
+  document.addEventListener("keydown", (event) => {
+    if (isImeComposing(event)) return;
+    if (shellMode === "auth" && !state.authenticated && state.requireAuth) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (/^\d$/.test(event.key)) {
+        event.preventDefault();
+        handlePinCharInput(event.key);
+      } else if (event.key === "Backspace") {
+        event.preventDefault();
+        handlePinCharInput("⌫");
+      } else if (event.key === "Escape" || event.key === "Delete") {
+        event.preventDefault();
+        handlePinCharInput("C");
+      } else if (event.key === "Enter" && state.pinInput.length === 6) {
+        event.preventDefault();
+        void submitPin();
       }
       return;
     }
-    if (action === "change-target-route" && state.transDraft && state.translationState) {
-      const group = target.getAttribute("data-group");
-      const idx = Number(target.getAttribute("data-idx"));
-      const entry = state.transDraft[group] && state.transDraft[group][idx];
-      if (!entry) return;
-      const val = target.value;
-      if (val === "__default__") {
-        entry.use_default_model = true;
-      } else if (val === "__plamo__") {
-        entry.use_default_model = false;
-        entry.backend = "plamo_local";
-        entry.profile_id = null;
-        entry.model = state.translationState.plamo_model_id || "plamo-3-translate-0.8b-q4_k_m";
-        const plamoLangs = state.translationState.plamo_supported_languages || [];
-        if (plamoLangs.length && !plamoLangs.includes(entry.target_language)) {
-          entry.target_language = plamoLangs[0];
-        }
-      } else if (val.startsWith("profile:")) {
-        const profId = val.slice("profile:".length);
-        entry.use_default_model = false;
-        entry.backend = "api";
-        entry.profile_id = profId;
-        const existingModel = (entry.model_by_profile && entry.model_by_profile[profId])
-          || (state.translationState.default_model_selection && state.translationState.default_model_selection.profile_id === profId
-            ? state.translationState.default_model_selection.model
-            : "");
-        if (existingModel) entry.model = existingModel;
+
+    if (state.openDropdown && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      const host = document.getElementById("dropdown-host");
+      const items = host ? Array.from(host.querySelectorAll(".dropdown-option")) : [];
+      if (items.length > 0) {
+        event.preventDefault();
+        const idx = items.indexOf(document.activeElement);
+        const nextIdx = event.key === "ArrowUp"
+          ? (idx <= 0 ? items.length - 1 : idx - 1)
+          : (idx + 1) % items.length;
+        items[nextIdx]?.focus();
       }
-      renderDrawerOnly();
+      return;
+    }
+
+    if (event.key === "Escape") {
+      if (state.openDropdown) {
+        event.preventDefault();
+        closeDropdown(true);
+      } else if (state.activePanel) {
+        event.preventDefault();
+        state.activePanel = null;
+        syncPanel();
+        syncTopbar();
+      } else if (state.filterMenuOpen) {
+        event.preventDefault();
+        state.filterMenuOpen = false;
+        syncTopbar();
+      } else if (state.composerDetailsOpen) {
+        event.preventDefault();
+        state.composerDetailsOpen = false;
+        syncComposerQuickBar();
+        syncComposerDetails(false);
+        document.getElementById("composer-input")?.focus();
+      }
     }
   });
 
-  // Mobile Soft Keyboard Viewport Adaptation & Screen Unlock Instant Reconnect
+  // Clipboard Paste Support on Auth PIN Screen
+  document.addEventListener("paste", (event) => {
+    if (shellMode !== "auth" || state.authenticated || !state.requireAuth || state.pinBusy) return;
+    const raw = (event.clipboardData && event.clipboardData.getData("text")) || "";
+    const digits = raw.replace(/\D/g, "").slice(0, 6);
+    if (!digits) return;
+    event.preventDefault();
+    state.pinError = "";
+    state.pinInput = digits;
+    if (state.pinInput.length === 6) {
+      void submitPin();
+    } else {
+      syncView();
+    }
+  });
+
+  // Soft Keyboard Dynamic Viewport & Screen Unlock Instant Reconnect
   if (window.visualViewport) {
     const syncViewport = () => {
       const vv = window.visualViewport;
-      const offset = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop));
-      document.documentElement.style.setProperty("--vv-offset-bottom", `${Math.round(offset)}px`);
+      document.documentElement.style.setProperty("--app-vh", `${Math.round(vv.height)}px`);
+      if (vv.offsetTop > 0) {
+        window.scrollTo(0, 0);
+      }
+      if (state.pinnedBottom) {
+        const stage = document.getElementById("stage");
+        if (stage) stage.scrollTop = stage.scrollHeight;
+      }
     };
     window.visualViewport.addEventListener("resize", syncViewport);
     window.visualViewport.addEventListener("scroll", syncViewport);
+    syncViewport();
   }
 
   document.addEventListener("visibilitychange", () => {
