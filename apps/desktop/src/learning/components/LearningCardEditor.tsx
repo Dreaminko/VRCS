@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, CreditCard, LayoutTemplate, Plus, PlusCircle, RefreshCw, RotateCcw, WholeWord } from "lucide-react";
 
@@ -56,6 +56,7 @@ export function LearningCardEditor({
   onOpenCardTemplates?: (templateKey?: string) => void;
 }) {
   const { t } = useTranslation();
+  const generateHintId = useId();
   const editor = useLearningCardDraftEditor(item, workspace);
   const { cardType, templateId, draft, dirty: draftDirty } = editor;
   const cardRef = useRef<HTMLElement>(null);
@@ -114,6 +115,10 @@ export function LearningCardEditor({
     : item.draft_stale || workingTextDirty ? "learning.card.stale"
     : ankiAvailable && !ankiEnabled ? "learning.card.ankiDisabled"
     : "";
+  const fillBlankGenerateBlocked = activeTemplate.cardType === "fill_blank" && !fillBlankSelection.canGenerate;
+  const fillBlankGenerateHint = !disabled && Boolean(workingText.trim()) && fillBlankGenerateBlocked
+    ? t(canUseAi ? "learning.card.fillBlank.empty" : "learning.card.fillBlank.selectLearningWordsHint")
+    : undefined;
 
   const actions = useLearningCardActions({
     item,
@@ -268,22 +273,34 @@ export function LearningCardEditor({
               {t(analyzing ? "learning.ai.analyzing" : "learning.card.generateBreakdownWithAi")}
             </button>
           )}
-          <button
-            className={draft ? "secondary-button" : "primary-button"}
-            type="button"
-            aria-busy={generating}
-            disabled={disabled || !workingText.trim() || (activeTemplate.cardType === "fill_blank" && !fillBlankSelection.canGenerate)}
-            onClick={() => void actions.generate()}
+          <span
+            className="learning-card-generate-trigger"
+            data-tooltip={fillBlankGenerateHint}
+            data-tooltip-prose={fillBlankGenerateHint ? "" : undefined}
           >
-            {generating ? (
-              <RefreshCw className="learning-spin" size={14} />
-            ) : draft ? (
-              <RefreshCw size={14} />
-            ) : (
-              <PlusCircle size={14} />
+            <button
+              className={draft ? "secondary-button" : "primary-button"}
+              type="button"
+              aria-busy={generating}
+              aria-describedby={fillBlankGenerateHint ? generateHintId : undefined}
+              disabled={disabled || !workingText.trim() || fillBlankGenerateBlocked}
+              onClick={() => void actions.generate()}
+            >
+              {generating ? (
+                <RefreshCw className="learning-spin" size={14} />
+              ) : draft ? (
+                <RefreshCw size={14} />
+              ) : (
+                <PlusCircle size={14} />
+              )}
+              {t(generating ? "common.loading" : draft ? "learning.card.regenerate" : "learning.card.generate")}
+            </button>
+            {fillBlankGenerateHint && (
+              <span id={generateHintId} className="learning-sr-only">
+                {fillBlankGenerateHint}
+              </span>
             )}
-            {t(generating ? "common.loading" : draft ? "learning.card.regenerate" : "learning.card.generate")}
-          </button>
+          </span>
         </div>
       </div>
       {activeTemplate.cardType === "fill_blank" && (

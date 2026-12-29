@@ -4,6 +4,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 
 import {
+  applyNativeTokenSelection,
   beginEditingManualNative,
   buildBlankedSentence,
   buildLocalPrepareFallback,
@@ -15,6 +16,7 @@ import {
   hoveredCounterpartIds,
   matchSpansToTokenIds,
   pickRandomBlankIds,
+  resolveFillBlankSelectionState,
   selectedSpansFromTokenIds,
   shouldShowManualNativeInput,
   shuffleFillBlankCardData,
@@ -328,6 +330,119 @@ test("manual native translation state keeps input mounted while typing and switc
   // Re-committing unchanged text reports committedChanged = false.
   const noopCommit = commitManualNativeDraft(state);
   assert.equal(noopCommit.committedChanged, false);
+});
+
+test("blocks offline native token selection, clears stale pending native text, and computes canGenerate accurately", () => {
+  const learning = "고양이는 우주선 안에 넣어진 후 우주로 갔다.";
+  const native = "The cat went to outer space after being put in a spaceship.";
+  const lTokens = tokenizeSentenceLocally(learning, "ko");
+  const nTokens = tokenizeSentenceLocally(native, "en");
+  const idOf = (tokens: typeof lTokens, word: string) => tokens.find((t) => t.text === word)!.id;
+  const alignments = [
+    { learning_ids: [idOf(lTokens, "우주선")], native_ids: [idOf(nTokens, "spaceship")] },
+  ];
+
+  // Offline: native selection is blocked and stale pendingNativeTexts are cleared.
+  const offlineClick = applyNativeTokenSelection({
+    canUseAi: false,
+    selectedLearningIds: new Set(),
+    pendingNativeTexts: ["cat"],
+    nativeTokenId: idOf(nTokens, "spaceship"),
+    nativeTokenText: "spaceship",
+    alignments,
+    learningTokens: lTokens,
+  });
+  assert.equal(offlineClick.blocked, true);
+  assert.equal(offlineClick.aligned, false);
+  assert.equal(offlineClick.nextLearningIds.size, 0);
+  assert.deepEqual(offlineClick.nextPendingNativeTexts, []);
+
+  // Offline summary: stale pending native text never enables canGenerate or pending preview.
+  assert.deepEqual(
+    resolveFillBlankSelectionState({
+      canUseAi: false,
+      selectedBlankCount: 0,
+      pendingNativeTexts: ["cat"],
+    }),
+    {
+      canSelectNative: false,
+      selectedNativeTexts: [],
+      showPendingNativePreview: false,
+      canGenerate: false,
+    },
+  );
+
+  // Offline summary: selecting a learning-side blank enables canGenerate while keeping native read-only.
+  assert.deepEqual(
+    resolveFillBlankSelectionState({
+      canUseAi: false,
+      selectedBlankCount: 1,
+      pendingNativeTexts: ["cat"],
+    }),
+    {
+      canSelectNative: false,
+      selectedNativeTexts: [],
+      showPendingNativePreview: false,
+      canGenerate: true,
+    },
+  );
+
+  // Online: aligned native click updates learning IDs; unaligned native click toggles pendingNativeTexts.
+  const onlineAligned = applyNativeTokenSelection({
+    canUseAi: true,
+    selectedLearningIds: new Set(),
+    pendingNativeTexts: [],
+    nativeTokenId: idOf(nTokens, "spaceship"),
+    nativeTokenText: "spaceship",
+    alignments,
+    learningTokens: lTokens,
+  });
+  assert.equal(onlineAligned.blocked, false);
+  assert.equal(onlineAligned.aligned, true);
+  assert.ok(onlineAligned.nextLearningIds.has(idOf(lTokens, "우주선")));
+
+  const onlinePending = applyNativeTokenSelection({
+    canUseAi: true,
+    selectedLearningIds: new Set(),
+    pendingNativeTexts: [],
+    nativeTokenId: idOf(nTokens, "cat"),
+    nativeTokenText: "cat",
+    alignments: [],
+    learningTokens: lTokens,
+  });
+  assert.equal(onlinePending.blocked, false);
+  assert.equal(onlinePending.aligned, false);
+  assert.deepEqual(onlinePending.nextPendingNativeTexts, ["cat"]);
+
+  // Online summary: pending native text enables canGenerate and shows pending preview when no blanks selected.
+  assert.deepEqual(
+    resolveFillBlankSelectionState({
+      canUseAi: true,
+      selectedBlankCount: 0,
+      pendingNativeTexts: onlinePending.nextPendingNativeTexts,
+    }),
+    {
+      canSelectNative: true,
+      selectedNativeTexts: ["cat"],
+      showPendingNativePreview: true,
+      canGenerate: true,
+    },
+  );
+
+  // Online summary: once a learning blank is selected, pending preview hides while canGenerate stays true.
+  assert.deepEqual(
+    resolveFillBlankSelectionState({
+      canUseAi: true,
+      selectedBlankCount: 1,
+      pendingNativeTexts: onlinePending.nextPendingNativeTexts,
+    }),
+    {
+      canSelectNative: true,
+      selectedNativeTexts: ["cat"],
+      showPendingNativePreview: false,
+      canGenerate: true,
+    },
+  );
 });
 
 test("FillBlankBuilder uses a multi-line textarea that stretches to match the learning lane height", () => {
