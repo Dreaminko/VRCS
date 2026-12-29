@@ -5,15 +5,18 @@ import { BookOpenText, RefreshCw, Search, Settings, X } from "lucide-react";
 import { timestamp } from "../../shared/app-utils";
 import { isImeComposingEvent } from "../../shared/lib/ime";
 import { useTimeFormat } from "../../shared/useTimeFormat";
+import { useVirtualList } from "../../shared/hooks/use-virtual-list";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
-import { useLearningInboxVirtualWindow } from "../hooks/useLearningInboxVirtualWindow";
 import { getLearningItemEdits } from "../learning-store-core";
 import type { LearningItemKind, LearningItemSummary } from "../types";
 import { LearningItemDetail } from "./LearningItemDetail";
 import { LearningSettingsDialog } from "./LearningSettingsDialog";
+
+const ESTIMATED_INBOX_ROW_HEIGHT = 76;
+const estimateInboxRowHeight = () => ESTIMATED_INBOX_ROW_HEIGHT;
 
 export function LearningInbox({
   workspace,
@@ -48,6 +51,7 @@ export function LearningInbox({
   const detailPaneRef = useRef<HTMLElement>(null);
   const detailScrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const pendingFocusRef = useRef<{ id: number; preventScroll?: boolean } | null>(null);
   const scrollPositions = useRef<Record<string, number>>({});
   const revealedSelectionIdRef = useRef<number | null>(null);
   const itemsRef = useRef(workspace.items);
@@ -59,10 +63,18 @@ export function LearningInbox({
   );
   const kindFilterOptions = useMemo(() => kindOptions(t), [t]);
   const statusFilterOptions = useMemo(() => statusOptions(t), [t]);
-  const virtualWindow = useLearningInboxVirtualWindow({
-    items: filteredItems,
-    listRef,
+  const getScrollElement = useCallback(() => listRef.current, []);
+  const getItemKey = useCallback(
+    (index: number) => filteredItems[index]?.id ?? index,
+    [filteredItems],
+  );
+  const virtualWindow = useVirtualList({
+    count: filteredItems.length,
+    getScrollElement,
+    estimateSize: estimateInboxRowHeight,
+    getItemKey,
     disabled: workspace.loading,
+    initialViewportHeight: 640,
   });
   const syncListScroll = virtualWindow.syncScroll;
   const filterResetKey = `${query}\0${kindFilter}\0${workspace.statusFilter}`;
@@ -142,22 +154,37 @@ export function LearningInbox({
     });
   }, [onDetailOpen, workspace.setSelectedId]);
 
+  useLayoutEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    const target = listRef.current?.querySelector<HTMLButtonElement>(
+      `.learning-item-row[data-item-id="${pending.id}"]`,
+    );
+    if (!target || target.offsetParent === null) return;
+    pendingFocusRef.current = null;
+    target.focus(pending.preventScroll ? { preventScroll: true } : undefined);
+  });
+
   const returnToList = () => {
     onDetailOpen(false);
     requestAnimationFrame(() => {
       const list = listRef.current;
       if (!list || activeId === null) return;
-      const selector = `.learning-item-row[data-item-id="${activeId}"]`;
-      const existing = list.querySelector<HTMLButtonElement>(selector);
-      if (existing) {
-        existing.focus({ preventScroll: true });
-        return;
-      }
       const activeIndex = filteredItems.findIndex((candidate) => candidate.id === activeId);
       if (activeIndex < 0) return;
-      virtualWindow.scrollToIndex(activeIndex, { block: "center" });
-      requestAnimationFrame(() => {
-        listRef.current?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
+      virtualWindow.scrollToIndex(activeIndex, {
+        block: "center",
+        onSettled: () => {
+          const target = listRef.current?.querySelector<HTMLButtonElement>(
+            `.learning-item-row[data-item-id="${activeId}"]`,
+          );
+          if (target && target.offsetParent !== null) {
+            pendingFocusRef.current = null;
+            target.focus({ preventScroll: true });
+          } else {
+            pendingFocusRef.current = { id: activeId, preventScroll: true };
+          }
+        },
       });
     });
   };
@@ -272,12 +299,16 @@ export function LearningInbox({
             const nextItem = filteredItems[nextIndex];
             if (!nextItem) return;
             workspace.setSelectedId(nextItem.id);
+            const existing = listRef.current?.querySelector<HTMLButtonElement>(
+              `.learning-item-row[data-item-id="${nextItem.id}"]`,
+            );
             virtualWindow.scrollToIndex(nextIndex, { block: "nearest" });
-            requestAnimationFrame(() => {
-              listRef.current
-                ?.querySelector<HTMLButtonElement>(`.learning-item-row[data-item-id="${nextItem.id}"]`)
-                ?.focus();
-            });
+            if (existing) {
+              pendingFocusRef.current = null;
+              existing.focus();
+            } else {
+              pendingFocusRef.current = { id: nextItem.id };
+            }
           }}
         >
           {workspace.loading ? (
@@ -304,6 +335,8 @@ export function LearningInbox({
               return (
                 <LearningItemRow
                   key={candidate.id}
+                  rowRef={virtualWindow.measureElement}
+                  dataIndex={segment.index}
                   item={candidate}
                   active={candidate.id === activeId}
                   locale={workspace.locale}
@@ -403,11 +436,15 @@ export function LearningInbox({
 }
 
 const LearningItemRow = memo(function LearningItemRow({
+  rowRef,
+  dataIndex,
   item,
   active,
   locale,
   onSelect,
 }: {
+  rowRef?: (node: HTMLElement | null) => void;
+  dataIndex?: number;
   item: LearningItemSummary;
   active: boolean;
   locale: string;
@@ -420,6 +457,8 @@ const LearningItemRow = memo(function LearningItemRow({
   const preview = item.source_translation || context;
   return (
     <button
+      ref={rowRef}
+      data-index={dataIndex}
       className={`learning-item-row ${active ? "active" : ""}`}
       type="button"
       data-item-id={item.id}

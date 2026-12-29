@@ -399,6 +399,15 @@ async function virtualWindowHarness() {
         slots[slot] = next;
       }];
     },
+    useReducer(reducer: (state: unknown, action: unknown) => unknown, initial: unknown) {
+      const slot = index++;
+      if (!(slot in slots)) slots[slot] = initial;
+      return [slots[slot], (action: unknown) => {
+        const next = reducer(slots[slot], action);
+        if (!Object.is(next, slots[slot])) changed = true;
+        slots[slot] = next;
+      }];
+    },
     useRef(initial: unknown) {
       const slot = index++;
       if (!(slot in slots)) slots[slot] = { current: initial };
@@ -436,25 +445,30 @@ async function virtualWindowHarness() {
   const key = `learningInboxVirtualTest${Math.random().toString(36).slice(2)}`;
   Object.assign(globalThis, { [key]: { hooks } });
   const bundle = await build({
-    entryPoints: [fileURLToPath(new URL("../src/learning/hooks/useLearningInboxVirtualWindow.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../src/shared/hooks/use-virtual-list.ts", import.meta.url))],
     bundle: true, write: false, format: "esm", platform: "node",
     plugins: [{
       name: "react-hooks-mock",
       setup(builder) {
-        builder.onResolve({ filter: /^react$/ }, (args) => ({ path: args.path, namespace: "test" }));
-        builder.onLoad({ filter: /.*/, namespace: "test" }, () => ({
-          contents: `export const {useState, useRef, useMemo, useCallback, useLayoutEffect, useEffect} = globalThis.${key}.hooks;`,
-        }));
+        builder.onResolve({ filter: /^(react|react-dom)$/ }, (args) => ({ path: args.path, namespace: "test" }));
+        builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
+          if (args.path === "react-dom") {
+            return { contents: "export const flushSync = (fn) => fn();" };
+          }
+          return {
+            contents: `export const {useState, useReducer, useRef, useMemo, useCallback, useLayoutEffect, useEffect} = globalThis.${key}.hooks;`,
+          };
+        });
       },
     }],
   });
   const mod = await import(
     `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
-  ) as typeof import("../src/learning/hooks/useLearningInboxVirtualWindow.ts");
+  ) as typeof import("../src/shared/hooks/use-virtual-list.ts");
   Reflect.deleteProperty(globalThis, key);
 
-  let current!: ReturnType<typeof mod.useLearningInboxVirtualWindow>;
-  function flush(options: Parameters<typeof mod.useLearningInboxVirtualWindow>[0]) {
+  let current!: ReturnType<typeof mod.useVirtualList>;
+  function flush(options: Parameters<typeof mod.useVirtualList>[0]) {
     for (let cycle = 0; cycle < 20; cycle++) {
       let settled = false;
       for (let syncPass = 0; syncPass < 20; syncPass++) {
@@ -462,7 +476,7 @@ async function virtualWindowHarness() {
         index = 0;
         layoutSlot = 0;
         passiveSlot = 0;
-        current = mod.useLearningInboxVirtualWindow(options);
+        current = mod.useVirtualList(options);
         while (pendingLayout.length) {
           const slot = pendingLayout.shift()!;
           layoutEffects[slot].cleanup?.();
@@ -495,20 +509,47 @@ async function virtualWindowHarness() {
   return { mod, flush, unmount, get current() { return current; } };
 }
 
-test("useLearningInboxVirtualWindow skips virtualization at or below 40 items and virtualizes above 40", async () => {
+test("useVirtualList skips virtualization at or below 40 items and virtualizes above 40", async () => {
   const harness = await virtualWindowHarness();
+  const scrollListeners = new Set<() => void>();
   const listEl = {
     scrollTop: 0,
     clientHeight: 500,
-    addEventListener() {},
-    removeEventListener() {},
-    querySelectorAll() { return []; },
+    scrollHeight: 9120,
+    ownerDocument: {
+      defaultView: {
+        setTimeout: globalThis.setTimeout.bind(globalThis),
+        clearTimeout: globalThis.clearTimeout.bind(globalThis),
+        requestAnimationFrame: (cb: FrameRequestCallback) => globalThis.setTimeout(() => cb(Date.now()), 0),
+        cancelAnimationFrame: (id: number) => globalThis.clearTimeout(id),
+      },
+    },
+    scrollTo({ top }: { top?: number }) {
+      if (typeof top === "number") {
+        this.scrollTop = top;
+        for (const listener of scrollListeners) listener();
+      }
+    },
+    addEventListener(type: string, listener: () => void) {
+      if (type === "scroll") scrollListeners.add(listener);
+    },
+    removeEventListener(type: string, listener: () => void) {
+      if (type === "scroll") scrollListeners.delete(listener);
+    },
+    getBoundingClientRect: () => ({ width: 320, height: 500, top: 0, left: 0, bottom: 500, right: 320 }),
   };
-  const listRef = { current: listEl as unknown as HTMLDivElement };
+  const getScrollElement = () => listEl as unknown as HTMLDivElement;
+  const estimateSize = () => 76;
 
   try {
     const fortyItems = Array.from({ length: 40 }, (_, i) => summary(i + 1));
-    const small = harness.flush({ items: fortyItems, listRef });
+    const small = harness.flush({
+      count: fortyItems.length,
+      getScrollElement,
+      estimateSize,
+      getItemKey: (i) => fortyItems[i].id,
+      initialViewportHeight: 500,
+    });
     assert.equal(small.virtualized, false);
     assert.equal(small.startIndex, 0);
     assert.equal(small.endIndex, 39);
@@ -516,24 +557,31 @@ test("useLearningInboxVirtualWindow skips virtualization at or below 40 items an
     assert.equal(small.segments.every((segment) => segment.type === "item"), true);
 
     const largeItems = Array.from({ length: 120 }, (_, i) => summary(i + 1));
-    const large = harness.flush({ items: largeItems, listRef });
+    const largeOpts = {
+      count: largeItems.length,
+      getScrollElement,
+      estimateSize,
+      getItemKey: (i: number) => largeItems[i].id,
+      initialViewportHeight: 500,
+    };
+    const large = harness.flush(largeOpts);
     assert.equal(large.virtualized, true);
     assert.equal(large.startIndex, 0);
-    assert.equal(large.totalHeight, 120 * harness.mod.ESTIMATED_INBOX_ROW_HEIGHT);
+    assert.equal(large.totalHeight, 120 * 76);
     const mountedCount = large.segments.filter((segment) => segment.type === "item").length;
     assert.ok(mountedCount > 0 && mountedCount < 30, `expected bounded mounted count, got ${mountedCount}`);
     assert.equal(large.segments.at(-1)?.type, "spacer");
 
     // Scroll to an off-screen index and verify the window shifts to mount it.
-    large.scrollToIndex(80, { block: "center" });
-    const scrolled = harness.flush({ items: largeItems, listRef });
+    large.scrollToIndex(80, { align: "center" });
+    const scrolled = harness.flush(largeOpts);
     assert.ok(scrolled.startIndex <= 80 && scrolled.endIndex >= 80, "index 80 should be mounted after scrollToIndex");
     assert.equal(scrolled.segments[0]?.type, "spacer");
 
     // Resetting scroll to 0 brings the window back to the top.
     listEl.scrollTop = 0;
     scrolled.syncScroll(0);
-    const reset = harness.flush({ items: largeItems, listRef });
+    const reset = harness.flush(largeOpts);
     assert.equal(reset.startIndex, 0);
     assert.equal(reset.topSpacerHeight, 0);
   } finally {
@@ -541,7 +589,7 @@ test("useLearningInboxVirtualWindow skips virtualization at or below 40 items an
   }
 });
 
-test("useLearningInboxVirtualWindow updates cached heights via ResizeObserver for rows without preview text", async () => {
+test("useVirtualList updates cached heights via measureElement and ResizeObserver for variable rows", async () => {
   const observedEntries: Array<{ observer: MockResizeObserver; element: unknown }> = [];
   const originalResizeObserver = globalThis.ResizeObserver;
   class MockResizeObserver {
@@ -560,41 +608,64 @@ test("useLearningInboxVirtualWindow updates cached heights via ResizeObserver fo
   const harness = await virtualWindowHarness();
   try {
     const items = Array.from({ length: 60 }, (_, i) => summary(i + 1));
-    const currentHeights: number[] = Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? 54 : 76));
-    const rowElements = currentHeights.map((_, i) => ({
-      getBoundingClientRect: () => ({ height: currentHeights[i] }),
-    }));
-    let maxMeasuredCount = 0;
     const listEl = {
       scrollTop: 0,
       clientHeight: 500,
+      scrollHeight: 4560,
+      ownerDocument: {
+        defaultView: {
+          ResizeObserver: MockResizeObserver,
+          setTimeout: globalThis.setTimeout.bind(globalThis),
+          clearTimeout: globalThis.clearTimeout.bind(globalThis),
+          requestAnimationFrame: (cb: FrameRequestCallback) => globalThis.setTimeout(() => cb(Date.now()), 0),
+          cancelAnimationFrame: (id: number) => globalThis.clearTimeout(id),
+        },
+      },
+      scrollTo({ top }: { top?: number }) {
+        if (typeof top === "number") this.scrollTop = top;
+      },
       addEventListener() {},
       removeEventListener() {},
-      querySelectorAll() {
-        const mountedCount = harness.current
-          ? harness.current.segments.filter((segment) => segment.type === "item").length
-          : 13;
-        maxMeasuredCount = Math.max(maxMeasuredCount, mountedCount);
-        return rowElements.slice(0, mountedCount);
-      },
+      getBoundingClientRect: () => ({ width: 320, height: 500, top: 0, left: 0, bottom: 500, right: 320 }),
     };
-    const listRef = { current: listEl as unknown as HTMLDivElement };
+    const opts = {
+      count: items.length,
+      getScrollElement: () => listEl as unknown as HTMLDivElement,
+      estimateSize: () => 76,
+      getItemKey: (i: number) => items[i].id,
+      initialViewportHeight: 500,
+    };
 
-    const measured = harness.flush({ items, listRef });
-    assert.ok(maxMeasuredCount > 0 && maxMeasuredCount <= rowElements.length);
-    const measuredSum = currentHeights.slice(0, maxMeasuredCount).reduce((sum, h) => sum + h, 0);
-    const unmeasuredSum = (60 - maxMeasuredCount) * 76;
+    const initial = harness.flush(opts);
+    const mountedIndices = initial.segments
+      .filter((segment): segment is { type: "item"; index: number } => segment.type === "item")
+      .map((segment) => segment.index);
+    const rowHeights = new Map<number, number>(mountedIndices.map((idx) => [idx, idx % 2 === 0 ? 54 : 76]));
+    const rowElements = mountedIndices.map((idx) => ({
+      isConnected: true,
+      getAttribute: (name: string) => (name === "data-index" ? String(idx) : null),
+      offsetHeight: 0,
+      getBoundingClientRect: () => ({ height: rowHeights.get(idx) ?? 76 }),
+    }));
+    for (const el of rowElements) {
+      initial.measureElement(el as unknown as HTMLElement);
+    }
+
+    const measured = harness.flush(opts);
+    const measuredSum = mountedIndices.reduce((sum, idx) => sum + (rowHeights.get(idx) ?? 76), 0);
+    const unmeasuredSum = (60 - mountedIndices.length) * 76;
     assert.equal(measured.totalHeight, measuredSum + unmeasuredSum);
 
-    // Simulate ResizeObserver reporting row 1 shrinking from 76px to 52px (e.g., preview text removed).
-    const rowObserverEntry = observedEntries.find((entry) => entry.element === rowElements[1]);
+    // Simulate ResizeObserver reporting row 1 shrinking from 76px to 52px.
+    const row1 = rowElements[1];
+    const rowObserverEntry = observedEntries.find((entry) => entry.element === row1);
     assert.ok(rowObserverEntry, "expected ResizeObserver to observe mounted row element");
-    currentHeights[1] = 52;
+    rowHeights.set(1, 52);
     rowObserverEntry.observer.callback(
-      [{ target: rowElements[1] as unknown as Element, borderBoxSize: [{ blockSize: 52, inlineSize: 280 }] } as unknown as ResizeObserverEntry],
+      [{ target: row1 as unknown as Element, borderBoxSize: [{ blockSize: 52, inlineSize: 280 }] } as unknown as ResizeObserverEntry],
       rowObserverEntry.observer as unknown as ResizeObserver,
     );
-    const updated = harness.flush({ items, listRef });
+    const updated = harness.flush(opts);
     assert.equal(updated.totalHeight, measured.totalHeight - (76 - 52));
   } finally {
     harness.unmount();
@@ -602,7 +673,7 @@ test("useLearningInboxVirtualWindow updates cached heights via ResizeObserver fo
   }
 });
 
-test("useLearningInboxVirtualWindow prefers offsetHeight over transformed bounding rects and bounds oscillating scrollTop resyncs", async () => {
+test("useVirtualList prefers offsetHeight over transformed bounding rects and keeps pinned indices mounted", async () => {
   const originalResizeObserver = globalThis.ResizeObserver;
   class NoopResizeObserver {
     observe() {}
@@ -614,66 +685,58 @@ test("useLearningInboxVirtualWindow prefers offsetHeight over transformed boundi
   const harness = await virtualWindowHarness();
   try {
     const items = Array.from({ length: 80 }, (_, i) => summary(i + 1));
-    const listeners = new Map<string, () => void>();
+    const listEl = {
+      scrollTop: 0,
+      clientHeight: 500,
+      scrollHeight: 6080,
+      ownerDocument: {
+        defaultView: {
+          ResizeObserver: NoopResizeObserver,
+          setTimeout: globalThis.setTimeout.bind(globalThis),
+          clearTimeout: globalThis.clearTimeout.bind(globalThis),
+          requestAnimationFrame: (cb: FrameRequestCallback) => globalThis.setTimeout(() => cb(Date.now()), 0),
+          cancelAnimationFrame: (id: number) => globalThis.clearTimeout(id),
+        },
+      },
+      scrollTo({ top }: { top?: number }) {
+        if (typeof top === "number") this.scrollTop = top;
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      getBoundingClientRect: () => ({ width: 320, height: 500, top: 0, left: 0, bottom: 500, right: 320 }),
+    };
+    const opts = {
+      count: items.length,
+      getScrollElement: () => listEl as unknown as HTMLDivElement,
+      estimateSize: () => 76,
+      getItemKey: (i: number) => items[i].id,
+      pinnedIndices: [75],
+      initialViewportHeight: 500,
+    };
+
+    const initial = harness.flush(opts);
+    const mountedIndices = initial.segments
+      .filter((segment): segment is { type: "item"; index: number } => segment.type === "item")
+      .map((segment) => segment.index);
+    assert.ok(mountedIndices.includes(75), "expected pinned index 75 to stay mounted outside viewport");
+
     // Simulate a scale(0.992) ancestor transform where getBoundingClientRect().height is shrunken
     // relative to the true CSS layout offsetHeight.
-    const rowElements = Array.from({ length: 24 }, () => ({
-      offsetHeight: 92,
-      getBoundingClientRect: () => ({ height: 91.26 }),
-    }));
+    for (const idx of mountedIndices) {
+      initial.measureElement({
+        isConnected: true,
+        getAttribute: (name: string) => (name === "data-index" ? String(idx) : null),
+        offsetHeight: 92,
+        getBoundingClientRect: () => ({ height: 91.26 }),
+      } as unknown as HTMLElement);
+    }
 
-    let maxMeasuredCount = 0;
-    let oscillating = false;
-    let currentScrollTop = 0;
-    const listEl = {
-      get scrollTop() {
-        if (oscillating) {
-          // Flip back and forth across a row boundary on every layout read to mimic scroll anchoring oscillation.
-          currentScrollTop = currentScrollTop === 920 ? 930 : 920;
-        }
-        return currentScrollTop;
-      },
-      set scrollTop(value: number) {
-        currentScrollTop = value;
-      },
-      clientHeight: 500,
-      addEventListener(type: string, handler: () => void) {
-        listeners.set(type, handler);
-      },
-      removeEventListener(type: string) {
-        listeners.delete(type);
-      },
-      querySelectorAll() {
-        const mountedCount = harness.current
-          ? harness.current.segments.filter((segment) => segment.type === "item").length
-          : 15;
-        maxMeasuredCount = Math.max(maxMeasuredCount, mountedCount);
-        return rowElements.slice(0, mountedCount);
-      },
-    };
-    const listRef = { current: listEl as unknown as HTMLDivElement };
-
-    const initial = harness.flush({ items, listRef });
-    assert.ok(maxMeasuredCount > 0);
+    const measured = harness.flush(opts);
     assert.equal(
-      initial.totalHeight,
-      maxMeasuredCount * 92 + (items.length - maxMeasuredCount) * harness.mod.ESTIMATED_INBOX_ROW_HEIGHT,
+      measured.totalHeight,
+      mountedIndices.length * 92 + (items.length - mountedIndices.length) * 76,
       "initial measurement should use untransformed offsetHeight rather than scaled bounding rect",
     );
-
-    // Trigger pathological synchronous scrollTop oscillation and verify layout effects settle cleanly.
-    oscillating = true;
-    currentScrollTop = 920;
-    assert.doesNotThrow(() => {
-      harness.flush({ items, listRef });
-    });
-
-    // After yielding, real scroll events should still resync normally.
-    oscillating = false;
-    currentScrollTop = 2400;
-    listeners.get("scroll")?.();
-    const afterScroll = harness.flush({ items, listRef });
-    assert.ok(afterScroll.startIndex > 15, `expected window to advance after real scroll, got startIndex=${afterScroll.startIndex}`);
   } finally {
     harness.unmount();
     globalThis.ResizeObserver = originalResizeObserver;
@@ -690,6 +753,13 @@ test("LearningInbox keeps handleSelectItem and filter options stable across item
       if (!(slot in slots)) slots[slot] = typeof initial === "function" ? initial() : initial;
       return [slots[slot], (value: unknown) => {
         slots[slot] = typeof value === "function" ? value(slots[slot]) : value;
+      }];
+    },
+    useReducer(reducer: (state: unknown, action: unknown) => unknown, initial: unknown) {
+      const slot = index++;
+      if (!(slot in slots)) slots[slot] = initial;
+      return [slots[slot], (action: unknown) => {
+        slots[slot] = reducer(slots[slot], action);
       }];
     },
     useRef(initial: unknown) {
@@ -747,11 +817,14 @@ test("LearningInbox keeps handleSelectItem and filter options stable across item
       name: "inbox-component-boundaries",
       setup(builder) {
         builder.onResolve({
-          filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|\/DropdownField$|\/EmptyState$|\/InlineAlert$|\/LearningItemDetail$|\/LearningSettingsDialog$|\/useTimeFormat$|\/app-utils$/,
+          filter: /^(react|react-dom|react\/jsx-runtime|react-i18next|lucide-react)$|\/DropdownField$|\/EmptyState$|\/InlineAlert$|\/LearningItemDetail$|\/LearningSettingsDialog$|\/useTimeFormat$|\/app-utils$/,
         }, (args) => ({ path: args.path, namespace: "test" }));
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
           if (args.path === "react") {
-            return { contents: `export const {memo, useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect} = globalThis.${key}.hooks;` };
+            return { contents: `export const {memo, useState, useReducer, useRef, useMemo, useCallback, useEffect, useLayoutEffect} = globalThis.${key}.hooks;` };
+          }
+          if (args.path === "react-dom") {
+            return { contents: "export const flushSync = (fn) => fn();" };
           }
           if (args.path === "react/jsx-runtime") {
             return { contents: `export const jsx = globalThis.${key}.jsx; export const jsxs = globalThis.${key}.jsx; export const Fragment = Symbol("Fragment");` };

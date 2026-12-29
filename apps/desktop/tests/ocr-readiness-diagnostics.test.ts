@@ -71,6 +71,16 @@ function createHookRunner() {
     useLayoutEffect(callback: () => (() => void) | void, deps?: unknown[]) {
       return hooks.useEffect(callback, deps);
     },
+    useReducer<S, A>(reducer: (state: S, action: A) => S, initialArg: S, init?: (arg: S) => S) {
+      const slot = index++;
+      if (!(slot in slots)) {
+        slots[slot] = init ? init(initialArg) : initialArg;
+      }
+      const dispatch = (action: A) => {
+        slots[slot] = reducer(slots[slot] as S, action);
+      };
+      return [slots[slot] as S, dispatch] as const;
+    },
     useId() {
       return "test-id";
     },
@@ -183,7 +193,7 @@ async function bundleOcrCard(
         );
         builder.onLoad({ filter: /.*/, namespace: "mock" }, (args) => {
           if (args.path === "react") {
-            return { contents: `export const { useState, useRef, useMemo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useId } = globalThis.${key}.hooks;` };
+            return { contents: `export const { useState, useReducer, useRef, useMemo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useId } = globalThis.${key}.hooks;` };
           }
           if (args.path === "react/jsx-runtime") {
             return { contents: "export const Fragment = ({ children }) => children; export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx;" };

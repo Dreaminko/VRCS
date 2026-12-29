@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Check, LoaderCircle, PlusCircle, Sparkles, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -74,6 +74,8 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   learningCaptured = false,
   selectionLearningBusy = false,
   selectionLearningCaptured = false,
+  rowRef,
+  dataIndex,
 }: {
   subtitle: Subtitle;
   playerName?: string;
@@ -106,6 +108,8 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   learningCaptured?: boolean;
   selectionLearningBusy?: boolean;
   selectionLearningCaptured?: boolean;
+  rowRef?: (node: HTMLElement | null) => void;
+  dataIndex?: number;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
@@ -444,9 +448,15 @@ export const SubtitleBubble = memo(function SubtitleBubble({
     [source, subtitle.translations],
   );
 
+  const setArticleElement = useCallback((node: HTMLElement | null) => {
+    articleRef.current = node;
+    rowRef?.(node);
+  }, [rowRef]);
+
   return (
     <article
-      ref={articleRef}
+      ref={setArticleElement}
+      data-index={dataIndex}
       data-subtitle-id={subtitle.id ?? undefined}
       data-popover-open={menuPosition !== null || analysisPopoverOpen ? "true" : undefined}
       className={`message-group source-${source} ${selected ? "subtitle-selected" : ""} ${focused ? "subtitle-search-focused" : ""}`}

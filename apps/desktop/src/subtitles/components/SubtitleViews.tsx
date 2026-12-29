@@ -5,6 +5,7 @@ import { Globe2, LoaderCircle, SlidersHorizontal, TriangleAlert } from "lucide-r
 import { useTranslation } from "react-i18next";
 import { subtitleVisible } from "../player-history";
 
+import { useVirtualList } from "../../shared/hooks/use-virtual-list";
 import type { LookupOrigin } from "../../shared/protocol/lookup";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import type { ConversationTransitionPhase } from "../../conversations/useConversationTransition";
@@ -17,7 +18,11 @@ import {
   useSubtitleBoxSelection,
   type SubtitleSelectionRect,
 } from "../hooks/useSubtitleBoxSelection";
-import { useSubtitleVirtualWindow } from "../hooks/useSubtitleVirtualWindow";
+import {
+  estimateSubtitleRowHeight,
+  SUBTITLE_LIST_GAP,
+  subtitleRowKey,
+} from "../hooks/useSubtitleVirtualWindow";
 import { ConversationSkeleton } from "./ConversationSkeleton";
 import { EmptyLiveView, LivePartials } from "./LivePartials";
 import { SubtitleBubble } from "./SubtitleBubble";
@@ -148,10 +153,28 @@ export const LiveView = memo(function LiveView({
     return pinned.length ? pinned : EMPTY_NUMBER_ARRAY;
   }, [chronological, openQuickAnalysisKey, quickAnalyses]);
   const stickToBottom = focusedSubtitleId === null && Boolean(onStickToBottom);
-  const virtualWindow = useSubtitleVirtualWindow({
-    items: chronological,
-    scrollContainerRef,
+  const getScrollElement = useCallback(() => scrollContainerRef.current, [scrollContainerRef]);
+  const estimateSize = useCallback(
+    (index: number) => {
+      const subtitle = chronological[index];
+      return subtitle ? estimateSubtitleRowHeight(subtitle) : estimateSubtitleRowHeight({});
+    },
+    [chronological],
+  );
+  const getItemKey = useCallback(
+    (index: number) => {
+      const subtitle = chronological[index];
+      return subtitle ? subtitleRowKey(subtitle, index) : index;
+    },
+    [chronological],
+  );
+  const virtualWindow = useVirtualList({
+    count: chronological.length,
+    getScrollElement,
     listRef: containerRef,
+    estimateSize,
+    getItemKey,
+    gap: SUBTITLE_LIST_GAP,
     pinnedIndices,
     disabled: transitionPhase === "waiting" || transitionPhase === "skeleton",
     anchorBottom: stickToBottom,
@@ -233,7 +256,7 @@ export const LiveView = memo(function LiveView({
     }
     const focusIndex = chronological.findIndex((subtitle) => subtitle.id === focusedSubtitleId);
     if (focusIndex !== -1) {
-      virtualWindow.scrollToIndex(focusIndex);
+      virtualWindow.scrollToIndex(focusIndex, { align: "center" });
     }
   }, [
     chronological,
@@ -320,6 +343,8 @@ export const LiveView = memo(function LiveView({
               return (
                 <div
                   key={subtitle.id ?? `${subtitle.created_at}-${index}`}
+                  ref={virtualWindow.measureElement}
+                  data-index={index}
                   className={`world-marker ${subtitle.id === focusedSubtitleId ? "subtitle-search-focused" : ""}`}
                   data-subtitle-id={subtitle.id ?? undefined}
                 >
@@ -350,6 +375,8 @@ export const LiveView = memo(function LiveView({
             return (
               <SubtitleBubble
                 key={subtitle.id ?? `${subtitle.created_at}-${index}`}
+                rowRef={virtualWindow.measureElement}
+                dataIndex={index}
                 subtitle={subtitle}
                 playerName={playerName}
                 focused={subtitle.id === focusedSubtitleId}

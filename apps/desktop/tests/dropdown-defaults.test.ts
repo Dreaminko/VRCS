@@ -56,6 +56,13 @@ function createHooks() {
           slots[slot] = typeof value === "function" ? value(slots[slot]) : value;
         }];
       },
+      useReducer(reducer: (state: unknown, action: unknown) => unknown, initial: unknown) {
+        const slot = index++;
+        if (!(slot in slots)) slots[slot] = initial;
+        return [slots[slot], (action: unknown) => {
+          slots[slot] = reducer(slots[slot], action);
+        }];
+      },
       useRef(initial: unknown) {
         const slot = index++;
         if (!(slot in slots)) slots[slot] = { current: initial };
@@ -127,13 +134,13 @@ test("DropdownField supplies localized fallback copy for missing or whitespace-o
         }, (args) => ({ path: args.path, namespace: "test" }));
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
           if (args.path === "react") {
-            return { contents: `export const {useEffect, useId, useLayoutEffect, useMemo, useRef, useState} = globalThis.${key}.hooks;` };
+            return { contents: `export const {useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState} = globalThis.${key}.hooks;` };
           }
           if (args.path === "react/jsx-runtime") {
             return { contents: `export const jsx = globalThis.${key}.jsx; export const jsxs = globalThis.${key}.jsx; export const Fragment = Symbol("Fragment");` };
           }
           if (args.path === "react-dom") {
-            return { contents: "export const createPortal = (node) => node;" };
+            return { contents: "export const createPortal = (node) => node; export const flushSync = (fn) => fn();" };
           }
           if (args.path === "react-i18next") {
             return { contents: `export const useTranslation = () => globalThis.${key}.useTranslation();` };
