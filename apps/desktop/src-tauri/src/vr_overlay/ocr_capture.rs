@@ -1,5 +1,5 @@
 use super::pose::SpaceId;
-use super::renderer::Texture;
+use crate::desktop_capture::image::Image;
 use std::time::Instant;
 
 #[derive(Clone, Copy, Default)]
@@ -10,7 +10,7 @@ pub struct CaptureMotion {
 
 #[derive(Clone)]
 pub struct EyeCapture {
-    pub image: Texture,
+    pub image: Image,
     /// Image-space tangent bounds [left, right, top, bottom], with Y pointing down.
     pub projection: [f32; 4],
     pub eye_to_head: [[f32; 4]; 3],
@@ -21,7 +21,7 @@ pub struct EyeCapture {
 impl EyeCapture {
     pub fn calibration(&self) -> Self {
         Self {
-            image: Texture {
+            image: Image {
                 width: self.image.width,
                 height: self.image.height,
                 pixels: Vec::new(),
@@ -252,13 +252,7 @@ pub fn dump_debug_capture(
         for (idx, suffix) in [(0usize, "left"), (1usize, "right")] {
             if let Some(eye) = capture.eyes.get(idx)
                 && !eye.image.pixels.is_empty()
-                && let Ok(bytes) = crate::desktop_capture::image::encode_png(
-                    &crate::desktop_capture::image::Image {
-                        width: eye.image.width,
-                        height: eye.image.height,
-                        pixels: eye.image.pixels.clone(),
-                    },
-                )
+                && let Ok(bytes) = crate::desktop_capture::image::encode_png(&eye.image)
             {
                 let _ = std::fs::write(dir.join(format!("scan_{scan_id}_{suffix}.png")), bytes);
             }
@@ -267,7 +261,7 @@ pub fn dump_debug_capture(
 }
 
 pub struct CaptureCrop {
-    pub image: Texture,
+    pub image: Image,
     pub offset: [f32; 2],
     pub scale: [f32; 2],
 }
@@ -309,7 +303,7 @@ impl CropTransform {
     }
 }
 
-pub fn center_crop(image: &Texture, fraction: f32) -> Result<CaptureCrop, String> {
+pub fn center_crop(image: &Image, fraction: f32) -> Result<CaptureCrop, String> {
     region_crop(image, center_bounds(image.width, image.height, fraction)?)
 }
 
@@ -327,12 +321,12 @@ pub fn center_bounds(width: u32, height: u32, fraction: f32) -> Result<[u32; 4],
     Ok([x, y, x + crop_width, y + crop_height])
 }
 
-pub fn region_crop(image: &Texture, bounds: [u32; 4]) -> Result<CaptureCrop, String> {
+pub fn region_crop(image: &Image, bounds: [u32; 4]) -> Result<CaptureCrop, String> {
     region_crop_max_edge(image, bounds, 1536)
 }
 
 pub fn region_crop_max_edge(
-    image: &Texture,
+    image: &Image,
     [x, y, right, bottom]: [u32; 4],
     max_edge: u32,
 ) -> Result<CaptureCrop, String> {
@@ -364,7 +358,7 @@ pub fn region_crop_max_edge(
             pixels.extend_from_slice(&image.pixels[offset..offset + width as usize * 4]);
         }
         return Ok(CaptureCrop {
-            image: Texture {
+            image: Image {
                 width: output_width,
                 height: output_height,
                 pixels,
@@ -428,7 +422,7 @@ pub fn region_crop_max_edge(
         }
     }
     Ok(CaptureCrop {
-        image: Texture {
+        image: Image {
             width: output_width,
             height: output_height,
             pixels,
@@ -442,15 +436,10 @@ pub fn region_crop_max_edge(
 }
 
 #[cfg(test)]
-pub fn encode_png(image: Texture) -> Result<Vec<u8>, String> {
+pub fn encode_png(image: Image) -> Result<Vec<u8>, String> {
     if image.width > 16384 || image.height > 16384 {
         return Err("Invalid OCR image dimensions".into());
     }
-    let image = crate::desktop_capture::image::Image {
-        width: image.width,
-        height: image.height,
-        pixels: image.pixels,
-    };
     let bytes = crate::desktop_capture::image::encode_png(&image)?;
     if bytes.len() > 8 * 1024 * 1024 {
         return Err("Encoded OCR image exceeds size limit".into());
@@ -477,7 +466,7 @@ mod tests {
         let head = super::super::transform::matrix(0., 90., 0., [1., 2., 3.]);
         for x in [-0.03, 0.03] {
             let eye = EyeCapture {
-                image: Texture {
+                image: Image {
                     width: 1,
                     height: 1,
                     pixels: vec![],
@@ -502,7 +491,7 @@ mod tests {
 
     #[test]
     fn dragged_crop_uses_selected_pixels_and_restores_off_center_coordinates() {
-        let image = Texture {
+        let image = Image {
             width: 4,
             height: 4,
             pixels: (0..16).flat_map(|value| [value, 0, 0, 255]).collect(),
@@ -576,7 +565,7 @@ mod tests {
 
     #[test]
     fn ocr_center_crop_and_coordinate_restore_keep_original_eye_positions() {
-        let image = Texture {
+        let image = Image {
             width: 4,
             height: 4,
             pixels: (0..16).flat_map(|value| [value, 0, 0, 255]).collect(),
@@ -590,7 +579,7 @@ mod tests {
         let mut polygon = [[0., 0.], [2., 0.], [2., 2.], [0., 2.]];
         crop.transform().restore(&mut polygon);
         assert_eq!(polygon, [[1., 1.], [3., 1.], [3., 3.], [1., 3.]]);
-        let image = Texture {
+        let image = Image {
             width: 3072,
             height: 2,
             pixels: vec![255; 3072 * 2 * 4],
@@ -604,7 +593,7 @@ mod tests {
 
     #[test]
     fn fractional_downsampling_preserves_color_alpha_and_crop_offset() {
-        let image = Texture {
+        let image = Image {
             width: 2054,
             height: 1,
             pixels: (0..2054)
@@ -627,7 +616,7 @@ mod tests {
 
     #[test]
     fn ultrawide_capture_is_resized_before_recognition() {
-        let image = Texture {
+        let image = Image {
             width: 5120,
             height: 2,
             pixels: [20, 40, 60, 255].repeat(5120 * 2),
@@ -644,7 +633,7 @@ mod tests {
             pixels[(row * 3072 + 1) * 4..(row * 3072 + 2) * 4].copy_from_slice(&[0, 0, 0, 255]);
         }
         let crop = center_crop(
-            &Texture {
+            &Image {
                 width: 3072,
                 height: 2,
                 pixels,
@@ -662,7 +651,7 @@ mod tests {
         let mut pixels = [255_u8, 255, 255, 255].repeat(3073);
         pixels[4..8].copy_from_slice(&[0, 0, 0, 255]);
         let crop = center_crop(
-            &Texture {
+            &Image {
                 width: 3073,
                 height: 1,
                 pixels,
@@ -678,7 +667,7 @@ mod tests {
 
     #[test]
     fn ocr_crop_restore_maps_output_edges_to_fractional_crop_bounds() {
-        let image = Texture {
+        let image = Image {
             width: 4095,
             height: 3073,
             pixels: vec![255; 4095 * 3073 * 4],
@@ -701,7 +690,7 @@ mod tests {
     #[test]
     fn ocr_png_preserves_capture_dimensions_and_rgba_channels() {
         let pixels = [10, 20, 30, 255].repeat(6);
-        let encoded = encode_png(Texture {
+        let encoded = encode_png(Image {
             width: 3,
             height: 2,
             pixels: pixels.clone(),
@@ -720,7 +709,7 @@ mod tests {
     fn epipolar_crop_bounds_covers_near_and_far_depths() {
         let head = super::super::transform::matrix(0., 0., 0., [0.; 3]);
         let eye0 = EyeCapture {
-            image: Texture {
+            image: Image {
                 width: 400,
                 height: 400,
                 pixels: vec![],

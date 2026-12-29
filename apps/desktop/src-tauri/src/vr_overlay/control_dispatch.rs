@@ -4,8 +4,8 @@ use tauri::{AppHandle, Emitter};
 
 use super::bridge::BridgeCoordinator;
 use super::control_protocol::{self, ControlAction, ControlSource};
+use super::lock_unpoisoned;
 use super::player_display;
-use super::sync::lock_unpoisoned;
 
 pub(super) fn dispatch_control(
     app: &AppHandle,

@@ -125,7 +125,7 @@ pub struct OcrRuntime {
     pipeline: Option<watch::Receiver<Option<PipelineProgress>>>,
     feedback: Option<Feedback>,
     pub progress_labels: ProgressLabels,
-    reader_labels: super::wrist_labels::WristLabels,
+    reader_labels: super::dashboard::WristLabels,
     progress_surface: SurfaceRenderer,
     configuration: Option<Arc<ScanConfiguration>>,
     selecting: bool,
@@ -187,7 +187,7 @@ impl OcrRuntime {
             pipeline: None,
             feedback: None,
             progress_labels: ProgressLabels::default(),
-            reader_labels: super::wrist_labels::WristLabels::default(),
+            reader_labels: super::dashboard::WristLabels::default(),
             progress_surface: SurfaceRenderer::new(SurfaceId::OcrProgress),
             configuration: None,
             selecting: false,
@@ -338,7 +338,7 @@ impl OcrRuntime {
         }
     }
 
-    pub fn set_reader_labels(&mut self, labels: super::wrist_labels::WristLabels) {
+    pub fn set_reader_labels(&mut self, labels: super::dashboard::WristLabels) {
         if self.reader_labels != labels {
             self.reader_labels = labels.clone();
             self.wrist_view = None;
@@ -2170,8 +2170,9 @@ mod tests {
         );
     }
 
-    use super::super::{ocr_capture::EyeCapture, renderer::Texture, transform};
+    use super::super::{ocr_capture::EyeCapture, transform};
     use super::*;
+    use crate::desktop_capture::image::Image;
     use vrcs_core::ocr::{BlockTranslation, TextBlock};
 
     #[test]
@@ -2320,7 +2321,7 @@ mod tests {
     fn capture() -> Arc<StereoCapture> {
         let pose = transform::matrix(0., 0., 0., [0.; 3]);
         let eye = EyeCapture {
-            image: Texture {
+            image: Image {
                 width: 2,
                 height: 2,
                 pixels: vec![0; 16],

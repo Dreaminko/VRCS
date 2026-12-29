@@ -28,20 +28,20 @@ mod imp {
     #[cfg(target_arch = "x86_64")]
     use std::cell::RefCell;
 
+    use crate::desktop_capture::image::Image;
     #[cfg(target_arch = "x86_64")]
     use crate::vr_overlay::gpu_ui::draw::DrawList;
-    use crate::vr_overlay::renderer::Texture;
 
     pub struct Capture;
 
     pub(crate) enum Captured {
-        Cpu(Texture),
+        Cpu(Image),
         #[cfg(target_arch = "x86_64")]
         Gpu(RefCell<Option<DrawList>>),
     }
 
     impl Captured {
-        pub(crate) fn cpu_texture(&self) -> Result<&Texture, String> {
+        pub(crate) fn cpu_texture(&self) -> Result<&Image, String> {
             match self {
                 Self::Cpu(texture) => Ok(texture),
                 #[cfg(target_arch = "x86_64")]

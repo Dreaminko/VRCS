@@ -26,7 +26,7 @@ use windows::Win32::{
 };
 use windows::core::Interface;
 
-use super::renderer::Texture;
+use crate::desktop_capture::image::Image;
 
 pub(crate) struct SharedDevice {
     pub(crate) device: ID3D11Device,
@@ -79,7 +79,7 @@ impl Device {
         &mut self,
         view: *mut c_void,
         region: impl FnOnce(u32, u32) -> Result<[u32; 4], String>,
-    ) -> Result<(Texture, [u32; 4], [u32; 2]), String> {
+    ) -> Result<(Image, [u32; 4], [u32; 2]), String> {
         let readback = unsafe { self.begin_readback(0, view, region)? };
         self.flush();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -196,7 +196,7 @@ impl Device {
         })
     }
 
-    pub fn poll_readback(&self, readback: &Readback) -> Result<Option<Texture>, String> {
+    pub fn poll_readback(&self, readback: &Readback) -> Result<Option<Image>, String> {
         let staging = &readback.staging;
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         // D3D11_MAP_FLAG_DO_NOT_WAIT: never wait on the VR worker for GPU completion.
@@ -265,7 +265,7 @@ impl Device {
             }
         }
         unsafe { self.context.Unmap(&staging.texture, 0) };
-        Ok(Some(Texture {
+        Ok(Some(Image {
             width: copy_w,
             height: copy_h,
             pixels,
@@ -340,7 +340,7 @@ mod tests {
     };
     use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
 
-    fn capture_test_texture(device: &Device, source: &Texture) -> ID3D11Texture2D {
+    fn capture_test_texture(device: &Device, source: &Image) -> ID3D11Texture2D {
         let desc = D3D11_TEXTURE2D_DESC {
             Width: source.width,
             Height: source.height,
@@ -381,7 +381,7 @@ mod tests {
         let mut device = Device::create(0).unwrap();
         let shared = acquire_shared_device(0).unwrap();
         assert_eq!(device.raw_device(), shared.device.as_raw());
-        let source = Texture {
+        let source = Image {
             width: 3,
             height: 2,
             pixels: vec![

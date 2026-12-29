@@ -6,9 +6,8 @@ use super::UiRuntime;
 use super::pointer::InteractionTargets;
 use super::state::{UiSnapshot, UiTick};
 use crate::vr_overlay::backend::{Backend, OverlayKind, menu_wrist_config};
-use crate::vr_overlay::dialogue;
 use crate::vr_overlay::layout_edit::{EditDraft, GrabTarget};
-use crate::vr_overlay::placement::{Mode, Pose};
+use crate::vr_overlay::placement::{self, Mode, Pose};
 use crate::vr_overlay::player_display;
 use crate::vr_overlay::pose::{DeviceId, SpaceId};
 use crate::vr_overlay::surface::SurfaceStore;
@@ -43,7 +42,7 @@ impl UiRuntime {
         tick: &UiTick,
     ) -> TickContext {
         if tick.business {
-            let bridge = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge);
+            let bridge = crate::vr_overlay::lock_unpoisoned(&self.layout.bridge);
             let version = bridge.ui_version();
             if self.snapshot.snapshot_version != Some(version) {
                 self.snapshot.snapshot = Arc::new((
@@ -58,8 +57,7 @@ impl UiRuntime {
         let snapshot = self.snapshot.snapshot.clone();
         let (view, _, _, owner_active) = snapshot.as_ref();
         let owner_active = *owner_active
-            && crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge)
-                .owns_epoch(view.owner_epoch);
+            && crate::vr_overlay::lock_unpoisoned(&self.layout.bridge).owns_epoch(view.owner_epoch);
         let tracking = backend.ocr_tracking().ok();
         let origin = tracking.as_ref().map(|t| t.2);
         if backend.tracking_reset()
@@ -83,7 +81,7 @@ impl UiRuntime {
             edit_grabbing_device,
             edit_grabbing_target,
         ) = {
-            let mut bridge = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge);
+            let mut bridge = crate::vr_overlay::lock_unpoisoned(&self.layout.bridge);
             {
                 let placement = bridge.placement_mut();
                 if let Some((head, _, _)) = tracking {
@@ -92,7 +90,7 @@ impl UiRuntime {
                 placement.sync_mode(Mode::from_config(&config.wrist.anchor_mode));
                 placement.sync_follow_view(config.wrist.follow_view);
                 if let Some((head, _, _)) = tracking {
-                    placement.initialize_world(dialogue::in_front(head));
+                    placement.initialize_world(placement::in_front(head));
                 }
             }
             let edit = bridge.layout_edit_mut();
@@ -171,7 +169,7 @@ impl UiRuntime {
         let (dialogue_device, dialogue_angle) =
             backend.wrist_device_and_angle(active_wrist_cfg, ctx.head);
         let dialogue_angle = dialogue_angle.filter(|angle| angle.is_finite());
-        let bridge = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge);
+        let bridge = crate::vr_overlay::lock_unpoisoned(&self.layout.bridge);
         let placement = bridge.placement();
         self.dialogue.available = if ctx.edit_active {
             dialogue_device.is_some()

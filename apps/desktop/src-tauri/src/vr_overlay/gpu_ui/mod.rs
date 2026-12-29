@@ -298,10 +298,10 @@ mod tests {
         ];
         #[cfg(windows)]
         {
+            use crate::vr_overlay::dashboard::WristLabels;
             use crate::vr_overlay::ocr_plane::{OcrScene, OcrSceneBlock};
             use crate::vr_overlay::ocr_progress::{ProgressTask, ProgressView, Stage};
             use crate::vr_overlay::ocr_wrist::{View as ReaderView, ViewMode};
-            use crate::vr_overlay::wrist_labels::WristLabels;
 
             views.push((
                 SurfaceId::Reader,
@@ -654,8 +654,8 @@ mod tests {
     #[test]
     fn reader_right_aligned_header_stays_within_surface_bounds() {
         use super::draw::InstanceKind;
+        use crate::vr_overlay::dashboard::WristLabels;
         use crate::vr_overlay::ocr_wrist::{View as ReaderView, ViewMode};
-        use crate::vr_overlay::wrist_labels::WristLabels;
 
         let mut engine = GpuUiEngine::new();
         let mut rt = SurfaceRuntimeState::default();
@@ -841,8 +841,8 @@ mod tests {
         // 3. Reader on page 1: initial page sync applies geom.offset, scrolling back to 0 stays at 0.
         #[cfg(windows)]
         {
+            use crate::vr_overlay::dashboard::WristLabels;
             use crate::vr_overlay::ocr_wrist::{View as ReaderView, ViewMode};
-            use crate::vr_overlay::wrist_labels::WristLabels;
 
             let mut r_rt = SurfaceRuntimeState::default();
             let long_translation = (0..30)
@@ -1507,8 +1507,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn vision_reader_toolbar_omits_question_button() {
+        use crate::vr_overlay::dashboard::WristLabels;
         use crate::vr_overlay::ocr_wrist::{View as ReaderView, ViewMode};
-        use crate::vr_overlay::wrist_labels::WristLabels;
 
         let mut engine = GpuUiEngine::new();
         let mut rt = SurfaceRuntimeState::default();
@@ -1557,8 +1557,8 @@ mod tests {
     #[test]
     fn reader_bottom_capsule_floats_over_viewport_for_vision_and_ocr() {
         use super::draw::InstanceKind;
+        use crate::vr_overlay::dashboard::WristLabels;
         use crate::vr_overlay::ocr_wrist::{View as ReaderView, ViewMode};
-        use crate::vr_overlay::wrist_labels::WristLabels;
 
         let mut engine = GpuUiEngine::new();
         let now = Instant::now();

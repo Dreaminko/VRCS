@@ -10,8 +10,6 @@ mod cursor;
 #[cfg(windows)]
 mod d3d11_texture;
 mod dashboard;
-#[cfg(any(windows, linux_vr))]
-mod dialogue;
 #[cfg(any(windows, linux_vr, test))]
 #[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 pub(crate) mod gpu_ui;
@@ -65,7 +63,6 @@ mod surface_frame;
 #[cfg(any(windows, linux_vr, test))]
 #[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 pub(crate) mod surface_protocol;
-mod sync;
 #[cfg(any(windows, linux_vr, test))]
 #[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 mod transform;
@@ -79,12 +76,13 @@ mod ui_runtime;
 mod visibility;
 #[cfg(windows)]
 mod vision_runtime;
-mod wrist_labels;
 #[cfg(any(windows, linux_vr, test))]
 #[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 mod wrist_menu;
 #[cfg(all(linux_vr, target_arch = "x86_64"))]
 pub(crate) mod xr;
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::State;
 
@@ -92,6 +90,10 @@ use control_protocol::{ControlRequest, ControlSnapshot};
 use dashboard::DashboardViewModel;
 pub use runtime::Manager;
 use runtime::{SampleKind, VrOverlayStatus};
+
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn require_control_owner(window: &tauri::WebviewWindow) -> Result<(), String> {
     if window.label() == "main" {
@@ -680,10 +682,34 @@ mod dependency_graph_tests {
     fn production_vr_overlay_submodules_are_acyclic() {
         let (submodules, graph) = build_dependency_graph();
         assert!(
-            submodules.len() >= 40,
-            "expected at least 40 production vr_overlay submodules, found {}",
-            submodules.len()
+            !submodules.is_empty(),
+            "expected non-empty production vr_overlay submodules"
         );
+        assert!(
+            graph.values().any(|deps| !deps.is_empty()),
+            "expected non-empty dependency edges in vr_overlay graph"
+        );
+        for anchor in [
+            "backend",
+            "bridge",
+            "control_protocol",
+            "control_types",
+            "dashboard",
+            "gpu_ui",
+            "placement",
+            "player_audio_ui",
+            "player_display",
+            "runtime",
+            "surface",
+            "surface_frame",
+            "surface_protocol",
+            "ui_runtime",
+        ] {
+            assert!(
+                submodules.contains(anchor),
+                "expected core vr_overlay anchor module `{anchor}`"
+            );
+        }
 
         let sccs = tarjan_sccs(&graph);
         if !sccs.is_empty() {
@@ -729,5 +755,16 @@ mod dependency_graph_tests {
             !graph["backend"].contains("surface"),
             "vr_overlay::backend must not depend on vr_overlay::surface"
         );
+        assert!(
+            graph["control_types"].is_empty(),
+            "vr_overlay::control_types must have no vr_overlay dependencies, found {:?}",
+            graph["control_types"]
+        );
+        for forbidden in ["surface", "backend"] {
+            assert!(
+                !graph["surface_frame"].contains(forbidden),
+                "vr_overlay::surface_frame must not depend on vr_overlay::{forbidden}"
+            );
+        }
     }
 }

@@ -12,7 +12,7 @@ use super::{
 };
 use crate::vision_image::prepare_image;
 #[cfg(test)]
-use crate::{vision_image::resize, vr_overlay::renderer::Texture};
+use crate::{desktop_capture::image::Image, vision_image::resize};
 use std::{sync::mpsc, time::Instant};
 use vrcs_core::{
     VisionConfig, VisionDisplayMode, VrOcrConfig, VrOcrDisplayMode,
@@ -112,7 +112,7 @@ pub struct VisionRuntime {
     head_pose: Option<[[f32; 4]; 3]>,
     buttons: Vec<Button>,
     pages: usize,
-    labels: super::wrist_labels::WristLabels,
+    labels: super::dashboard::WristLabels,
     pointer: Pointer,
 }
 
@@ -142,7 +142,7 @@ impl VisionRuntime {
             head_pose: None,
             buttons: Vec::new(),
             pages: 1,
-            labels: super::wrist_labels::WristLabels::default(),
+            labels: super::dashboard::WristLabels::default(),
             pointer: Pointer::default(),
         }
     }
@@ -151,7 +151,7 @@ impl VisionRuntime {
         self.service = Some(service);
     }
 
-    pub fn set_labels(&mut self, labels: super::wrist_labels::WristLabels) {
+    pub fn set_labels(&mut self, labels: super::dashboard::WristLabels) {
         if self.labels != labels {
             self.labels = labels;
             self.invalidate_render();
@@ -1031,7 +1031,7 @@ mod tests {
     use super::*;
     #[test]
     fn resize_preserves_pixels_and_bounds() {
-        let image = Texture {
+        let image = Image {
             width: 4,
             height: 2,
             pixels: (0..32).collect(),

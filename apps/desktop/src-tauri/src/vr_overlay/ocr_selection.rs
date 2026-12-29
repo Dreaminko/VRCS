@@ -270,7 +270,7 @@ impl Selection {
         &self,
         eye: &EyeCapture,
         max_edge: u32,
-    ) -> Result<super::renderer::Texture, String> {
+    ) -> Result<crate::desktop_capture::image::Image, String> {
         let bounds = self
             .crop_bounds(eye)
             .ok_or("OCR frame left the view before capture")?;
@@ -346,7 +346,7 @@ impl Selection {
                 pixels[dst + 3] = 255;
             }
         }
-        Ok(super::renderer::Texture {
+        Ok(crate::desktop_capture::image::Image {
             width: out_w,
             height: out_h,
             pixels,
@@ -356,13 +356,13 @@ impl Selection {
 
 #[cfg(test)]
 mod tests {
-    use super::super::renderer::Texture;
     use super::super::transform;
     use super::*;
+    use crate::desktop_capture::image::Image;
 
     fn eye(x: f32, head: [[f32; 4]; 3]) -> EyeCapture {
         EyeCapture {
-            image: Texture {
+            image: Image {
                 width: 200,
                 height: 100,
                 pixels: vec![],

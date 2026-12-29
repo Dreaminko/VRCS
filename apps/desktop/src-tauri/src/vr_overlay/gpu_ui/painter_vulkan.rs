@@ -8,7 +8,7 @@ use ash::vk;
 use super::draw::{DrawList, Instance, MaskVertex};
 use super::ocr_scene::quad_homography;
 use super::text::{ATLAS_R8_SIZE, ATLAS_RGBA_SIZE, GlyphAtlas};
-use crate::vr_overlay::renderer::Texture;
+use crate::desktop_capture::image::Image;
 
 const UI_VERT_SPV: &[u8] = include_bytes!("shaders/ui.vert.spv");
 const UI_FRAG_SPV: &[u8] = include_bytes!("shaders/ui.frag.spv");
@@ -1169,14 +1169,14 @@ impl VulkanPainter {
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
-    pub fn render_rgba(&mut self, atlas: &GlyphAtlas, draw: &DrawList) -> Result<Texture, String> {
+    pub fn render_rgba(&mut self, atlas: &GlyphAtlas, draw: &DrawList) -> Result<Image, String> {
         self.sync_atlases(atlas);
         self.render_rgba_synced(draw)
     }
 
     /// Renders `draw` using previously synced glyph atlases and reads back RGBA pixels
     /// for Linux OpenVR `SetOverlayRaw`. Reuses pooled render targets keyed by `(width, height)`.
-    pub fn render_rgba_synced(&mut self, draw: &DrawList) -> Result<Texture, String> {
+    pub fn render_rgba_synced(&mut self, draw: &DrawList) -> Result<Image, String> {
         let w = draw.width.max(1);
         let h = draw.height.max(1);
 
@@ -1350,7 +1350,7 @@ impl VulkanPainter {
             }
             self.device.unmap_memory(rb.memory);
         }
-        Ok(Texture {
+        Ok(Image {
             pixels,
             width: out_w,
             height: out_h,
@@ -2593,7 +2593,7 @@ mod tests {
         assert_eq!(painter.rgba_reset_gen, 1);
         assert_eq!(painter.rgba_synced_dirty, 1);
 
-        let pixel_at = |tex: &Texture, x: u32, y: u32| -> [u8; 4] {
+        let pixel_at = |tex: &Image, x: u32, y: u32| -> [u8; 4] {
             let idx = (y as usize * tex.width as usize + x as usize) * 4;
             [
                 tex.pixels[idx],
