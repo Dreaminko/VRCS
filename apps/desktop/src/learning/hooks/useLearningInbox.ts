@@ -42,7 +42,7 @@ export type LearningBusyAction = "save" | "analysis" | "translate" | "draft" | "
 const MAX_LOADED_LEARNING_ITEMS = 500;
 const MAX_CACHED_LEARNING_DETAILS = 64;
 
-export function useLearningInbox(ready: boolean, enabled = ready) {
+export function useLearningInbox(active: boolean, enabled = active) {
   const { t } = useTranslation();
   const [items, setItems] = useState<LearningItemSummary[]>([]);
   const [statusFilter, setStatusFilterState] = useState<LearningStatusFilter>("all");
@@ -76,6 +76,9 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
   const statusFilterRef = useRef(statusFilter);
   const kindFilterRef = useRef(kindFilter);
   const prevDebouncedQueryRef = useRef(debouncedQuery);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const wasActiveRef = useRef(active);
   const wasEnabledRef = useRef(enabled);
   const loadedForFilterRef = useRef(false);
 
@@ -187,6 +190,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
       pageCursorRef.current = undefined;
     }
     if (!enabled) {
+      wasActiveRef.current = false;
       if (wasEnabledRef.current) {
         wasEnabledRef.current = false;
         loadedForFilterRef.current = false;
@@ -214,17 +218,41 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
       return;
     }
     wasEnabledRef.current = true;
-    if (ready && !loadedForFilterRef.current) {
+    if (!active) {
+      if (wasActiveRef.current) {
+        wasActiveRef.current = false;
+        detailControllerRef.current?.abort();
+        detailControllerRef.current = null;
+        detailRequestRef.current += 1;
+        detailCacheRef.current.clear();
+        setSelectedItem(null);
+        setDetailLoading(false);
+        setDetailError("");
+        if (itemsRef.current.length > LEARNING_PAGE_SIZE) {
+          const firstPage = itemsRef.current.slice(0, LEARNING_PAGE_SIZE);
+          itemsRef.current = firstPage;
+          pageCursorRef.current = firstPage.length
+            ? Math.min(...firstPage.map((item) => item.id))
+            : undefined;
+          setItems(firstPage);
+          setHasMore(true);
+          setLoadingMore(false);
+        }
+      }
+      return;
+    }
+    wasActiveRef.current = true;
+    if (!loadedForFilterRef.current) {
       void loadItems(false, queryChanged);
     }
-  }, [debouncedQuery, enabled, kindFilter, ready, statusFilter]);
+  }, [active, debouncedQuery, enabled, kindFilter, statusFilter]);
 
   useEffect(() => {
     detailControllerRef.current?.abort();
     detailControllerRef.current = null;
     const requestId = ++detailRequestRef.current;
 
-    if (!enabled || selectedId === null) {
+    if (!enabled || !active || selectedId === null) {
       setSelectedItem(null);
       setDetailLoading(false);
       setDetailError("");
@@ -234,13 +262,6 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     const cached = getCachedDetail(selectedId);
     if (cached) {
       setSelectedItem(cached);
-      setDetailLoading(false);
-      setDetailError("");
-      return;
-    }
-
-    if (!ready) {
-      setSelectedItem(null);
       setDetailLoading(false);
       setDetailError("");
       return;
@@ -299,11 +320,11 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
         detailControllerRef.current = null;
       }
     };
-  }, [cacheDetail, detailReloadToken, enabled, getCachedDetail, ready, selectedId, t]);
+  }, [active, cacheDetail, detailReloadToken, enabled, getCachedDetail, selectedId, t]);
 
   useEffect(() => {
-    if (!ready && items.length === 0) return;
-    if (loading || (ready && !loadedForFilterRef.current)) return;
+    if (!active && items.length === 0) return;
+    if (loading || (active && !loadedForFilterRef.current)) return;
     if (selectedId !== null) {
       if (items.some((item) => item.id === selectedId)) return;
       const cached = detailCacheRef.current.get(selectedId);
@@ -316,7 +337,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
       }
     }
     setSelectedId(items[0]?.id ?? null);
-  }, [items, loading, ready, selectedId]);
+  }, [active, items, loading, selectedId]);
 
   useEffect(() => () => {
     listRequestRef.current += 1;
@@ -330,7 +351,9 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
   }, []);
 
   const applyItem = useCallback((item: LearningItem, select = true) => {
-    cacheDetail(item);
+    if (activeRef.current || select) {
+      cacheDetail(item);
+    }
     const summary = learningItemToSummary(item);
     setItems((current) => {
       if (
@@ -343,10 +366,10 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     });
     if (select) {
       setSelectedId(item.id);
-      setSelectedItem(item);
+      if (activeRef.current) setSelectedItem(item);
       setDetailLoading(false);
       setDetailError("");
-    } else if (selectedIdRef.current === item.id) {
+    } else if (activeRef.current && selectedIdRef.current === item.id) {
       setSelectedItem(item);
       setDetailLoading(false);
       setDetailError("");

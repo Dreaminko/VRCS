@@ -10,7 +10,9 @@ import {
 } from "../src/subtitles/inline-breakdown.ts";
 import {
   combineSubtitleText,
+  MAX_CACHED_QUICK_ANALYSES,
   mergeInlineBreakdownFields,
+  pruneQuickAnalyses,
   subtitleCopyText,
   subtitleSelectionCopyText,
   type SubtitleQuickAnalysis,
@@ -275,6 +277,34 @@ test("mergeInlineBreakdownFields replaces inline segments for inline sentence an
   );
   assert.equal(inlineSentenceMerged.inlineBreakdownReady, false);
   assert.deepEqual(inlineSentenceMerged.inlineSegments, sentenceSegments);
+});
+
+test("pruneQuickAnalyses enforces LRU bound while preserving open and in-flight entries", () => {
+  assert.equal(MAX_CACHED_QUICK_ANALYSES, 32);
+  const makeEntry = (key: string, status: SubtitleQuickAnalysis["status"] = "completed"): SubtitleQuickAnalysis => ({
+    key,
+    anchorSubtitleId: 1,
+    sourceText: key,
+    itemId: 1,
+    status,
+    taskType: "sentence_analysis",
+    analysis: null,
+    error: "",
+  });
+
+  const entries: Record<string, SubtitleQuickAnalysis> = {
+    "subtitle:open": makeEntry("subtitle:open", "completed"),
+    "subtitle:busy": makeEntry("subtitle:busy", "analyzing"),
+    "subtitle:old-1": makeEntry("subtitle:old-1", "completed"),
+    "subtitle:old-2": makeEntry("subtitle:old-2", "error"),
+    "subtitle:recent": makeEntry("subtitle:recent", "completed"),
+  };
+  const pruned = pruneQuickAnalyses(entries, "subtitle:open", 3);
+  assert.deepEqual(Object.keys(pruned), [
+    "subtitle:open",
+    "subtitle:busy",
+    "subtitle:recent",
+  ]);
 });
 
 test("releaseSelectionRange collapses cloned range onto documentElement to release detached nodes", () => {

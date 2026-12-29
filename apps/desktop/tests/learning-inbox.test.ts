@@ -925,3 +925,47 @@ test("LearningInbox keeps handleSelectItem and filter options stable across item
   assert.equal(secondKindOptions, firstKindOptions, "kindOptions must stay referentially stable when t does not change");
 });
 
+test("leaving Learning page releases cached full details and trims extra pages while preserving first-page summaries", async () => {
+  let listLoads = 0;
+  const detailFetches: number[] = [];
+  const inbox = await inboxHarness({
+    async learningItems(options) {
+      listLoads += 1;
+      const start = options?.beforeId ? options.beforeId - 1 : 120;
+      return Array.from({ length: 50 }, (_, i) => summary(start - i));
+    },
+    async learningItem(id) {
+      detailFetches.push(id);
+      return item(id, "analyzed");
+    },
+  });
+
+  inbox.flush(true, true);
+  await Promise.resolve();
+  inbox.flush(true, true);
+  await Promise.resolve();
+  inbox.flush(true, true);
+  assert.equal(listLoads, 1);
+  assert.equal(inbox.current.items.length, 50);
+  assert.equal((inbox.current.selectedItem as LearningItem | null)?.id, 120);
+
+  await inbox.current.loadMore();
+  inbox.flush(true, true);
+  assert.equal(inbox.current.items.length, 100);
+
+  // Leave Learning page (active=false, enabled=true): full detail cache cleared & summaries trimmed to 50.
+  inbox.flush(false, true);
+  assert.equal(inbox.current.selectedItem, null);
+  assert.equal(inbox.current.items.length, 50);
+  assert.equal(inbox.current.hasMore, true);
+
+  // Return to Learning page: summary list is reused without reload, active item detail is re-fetched.
+  inbox.flush(true, true);
+  await Promise.resolve();
+  inbox.flush(true, true);
+  assert.equal(listLoads, 2);
+  assert.equal((inbox.current.selectedItem as LearningItem | null)?.id, 120);
+  assert.deepEqual(detailFetches, [120, 120]);
+});
+
+

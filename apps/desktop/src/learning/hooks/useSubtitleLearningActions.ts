@@ -1,8 +1,10 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   combineSubtitleText,
+  MAX_CACHED_QUICK_ANALYSES,
   mergeInlineBreakdownFields,
+  pruneQuickAnalyses,
   type SubtitleQuickAnalysis,
 } from "../../subtitles/subtitle-actions";
 import type { Subtitle } from "../../subtitles/types";
@@ -30,33 +32,76 @@ type QuickAnalysisTarget = {
   nativeText?: string | null;
 };
 
+export { MAX_CACHED_QUICK_ANALYSES, pruneQuickAnalyses };
+
 export function useSubtitleLearningActions({
   workspace,
   clearLookup,
   openLearningPage,
+  conversationId = null,
 }: {
   workspace: LearningWorkspaceController;
   clearLookup: () => void;
   openLearningPage: () => void;
+  conversationId?: string | null;
 }) {
   const [analysesByKey, setAnalysesByKey] = useState<Record<string, SubtitleQuickAnalysis>>({});
   const [openAnalysisKey, setOpenAnalysisKey] = useState<string | null>(null);
   const analysesByKeyRef = useRef(analysesByKey);
+  const openAnalysisKeyRef = useRef(openAnalysisKey);
+  openAnalysisKeyRef.current = openAnalysisKey;
   const requestSeqRef = useRef<Record<string, number>>({});
+  const prevConversationIdRef = useRef<string | null>(conversationId);
 
-  const setAnalysisEntry = useCallback((key: string, entry: SubtitleQuickAnalysis) => {
-    const next = { ...analysesByKeyRef.current, [key]: entry };
+  const commitAnalyses = useCallback((raw: Record<string, SubtitleQuickAnalysis>, openKey: string | null) => {
+    const next = pruneQuickAnalyses(raw, openKey);
+    for (const seqKey of Object.keys(requestSeqRef.current)) {
+      if (!(seqKey in next)) {
+        delete requestSeqRef.current[seqKey];
+      }
+    }
     analysesByKeyRef.current = next;
     setAnalysesByKey(next);
   }, []);
+
+  const setAnalysisEntry = useCallback((key: string, entry: SubtitleQuickAnalysis) => {
+    const raw = { ...analysesByKeyRef.current };
+    delete raw[key];
+    raw[key] = entry;
+    commitAnalyses(raw, openAnalysisKeyRef.current);
+  }, [commitAnalyses]);
 
   const removeAnalysisEntry = useCallback((key: string) => {
     if (!(key in analysesByKeyRef.current)) return;
     const next = { ...analysesByKeyRef.current };
     delete next[key];
+    delete requestSeqRef.current[key];
     analysesByKeyRef.current = next;
     setAnalysesByKey(next);
   }, []);
+
+  useEffect(() => {
+    const previous = prevConversationIdRef.current;
+    if (conversationId !== null) {
+      prevConversationIdRef.current = conversationId;
+    }
+    if (previous === null || conversationId === null || previous === conversationId) return;
+    openAnalysisKeyRef.current = null;
+    setOpenAnalysisKey(null);
+    const current = analysesByKeyRef.current;
+    const keys = Object.keys(current);
+    if (keys.length === 0) return;
+    const retained: Record<string, SubtitleQuickAnalysis> = {};
+    for (const key of keys) {
+      if (current[key].status === "analyzing") {
+        retained[key] = current[key];
+      } else {
+        delete requestSeqRef.current[key];
+      }
+    }
+    analysesByKeyRef.current = retained;
+    setAnalysesByKey(retained);
+  }, [conversationId]);
 
   const openLearningItem = useCallback((itemId: number, item?: LearningItem) => {
     clearLookup();

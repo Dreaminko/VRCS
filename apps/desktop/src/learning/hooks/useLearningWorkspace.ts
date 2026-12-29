@@ -26,7 +26,7 @@ import type { Settings } from "../../shared/protocol/settings";
 export type { LearningPreferences } from "./useLearningAiConfiguration";
 export type { FillBlankPreferences } from "../preferences";
 
-const MAX_FILL_BLANK_PREPARE_CACHE = 64;
+const MAX_FILL_BLANK_PREPARE_CACHE = 24;
 
 export function useLearningWorkspace(active: boolean, ready = active, settings?: Settings | null) {
   const { t, i18n } = useTranslation();
@@ -43,6 +43,7 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
 
   useEffect(() => {
     if (!ready) {
+      prepareCacheRef.current.clear();
       clearAllLearningItemEdits();
     }
   }, [ready]);
@@ -158,7 +159,11 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
       explanationLanguage,
     ].join("|");
     const cached = prepareCacheRef.current.get(cacheKey);
-    if (cached) return cached;
+    if (cached) {
+      prepareCacheRef.current.delete(cacheKey);
+      prepareCacheRef.current.set(cacheKey, cached);
+      return cached;
+    }
 
     const response = await learningApi.prepareFillBlank(
       itemId,

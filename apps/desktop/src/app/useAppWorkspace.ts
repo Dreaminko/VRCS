@@ -91,6 +91,7 @@ export function useAppWorkspace({
     workspace: learningWorkspace,
     clearLookup: selection.clear,
     openLearningPage,
+    conversationId: subtitles.openedConversationId,
   });
   const chatbox = useChatboxWorkspace(
     settings.value,

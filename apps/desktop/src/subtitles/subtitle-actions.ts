@@ -23,6 +23,28 @@ export type SubtitleQuickAnalysis = {
   alignmentNativeText?: string | null;
 };
 
+export const MAX_CACHED_QUICK_ANALYSES = 32;
+
+export function pruneQuickAnalyses(
+  entries: Record<string, SubtitleQuickAnalysis>,
+  openKey: string | null,
+  maxEntries = MAX_CACHED_QUICK_ANALYSES,
+): Record<string, SubtitleQuickAnalysis> {
+  const keys = Object.keys(entries);
+  if (keys.length <= maxEntries) return entries;
+  let excess = keys.length - maxEntries;
+  const next: Record<string, SubtitleQuickAnalysis> = {};
+  for (const key of keys) {
+    const entry = entries[key];
+    if (excess > 0 && key !== openKey && entry.status !== "analyzing") {
+      excess -= 1;
+      continue;
+    }
+    next[key] = entry;
+  }
+  return next;
+}
+
 export function mergeInlineBreakdownFields(
   previous: SubtitleQuickAnalysis | undefined,
   analysis: LearningAnalysis,
