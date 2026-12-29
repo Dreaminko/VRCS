@@ -11,6 +11,7 @@ import {
   FILL_BLANK_PREPARE_DEBOUNCE_MS,
   MAX_FILL_BLANK_CHOICES,
   MIN_FILL_BLANK_CHOICES,
+  applyNativeTokenSelection,
   beginEditingManualNative,
   buildBlankedSentence,
   buildLocalPrepareFallback,
@@ -22,6 +23,7 @@ import {
   hoveredCounterpartIds,
   matchSpansToTokenIds,
   pickRandomBlankIds,
+  resolveFillBlankSelectionState,
   selectedSpansFromTokenIds,
   shouldShowManualNativeInput,
   shuffleFillBlankCardData,
@@ -169,10 +171,23 @@ export function FillBlankBuilder({
   );
   selectedSpansRef.current = selectedSpans;
 
+  const selectionState = useMemo(
+    () => resolveFillBlankSelectionState({
+      canUseAi,
+      selectedBlankCount: selectedSpans.length,
+      pendingNativeTexts,
+    }),
+    [canUseAi, pendingNativeTexts, selectedSpans.length],
+  );
+
   // Auto-align when visible in Fill-in-the-Blank mode and AI is configured.
   useEffect(() => {
     if (!active || !canUseAi || !workingText.trim()) {
       setPreparing(false);
+      if (!canUseAi) {
+        setPendingNativeTexts((current) => (current.length > 0 ? [] : current));
+        setHovered((current) => (current?.side === "native" ? null : current));
+      }
       return;
     }
     const controller = new AbortController();
@@ -258,10 +273,16 @@ export function FillBlankBuilder({
     onSelectionChange({
       nativeSentence: prepared.native_sentence,
       blanks: selectedSpans,
-      selectedNativeTexts: pendingNativeTexts,
-      canGenerate: selectedSpans.length > 0 || (canUseAi && pendingNativeTexts.length > 0),
+      selectedNativeTexts: selectionState.selectedNativeTexts,
+      canGenerate: selectionState.canGenerate,
     });
-  }, [canUseAi, onSelectionChange, pendingNativeTexts, prepared.native_sentence, selectedSpans]);
+  }, [
+    onSelectionChange,
+    prepared.native_sentence,
+    selectedSpans,
+    selectionState.canGenerate,
+    selectionState.selectedNativeTexts,
+  ]);
 
   const syncedNativeIds = useMemo(
     () => highlightedNativeIds(selectedLearningIds, prepared.alignments),
@@ -282,22 +303,22 @@ export function FillBlankBuilder({
   };
 
   const handleToggleNative = (tokenId: number, tokenText: string) => {
-    if (disabled) return;
-    const result = toggleNativeToken(
+    if (disabled || !selectionState.canSelectNative) return;
+    const result = applyNativeTokenSelection({
+      canUseAi: selectionState.canSelectNative,
       selectedLearningIds,
-      tokenId,
-      prepared.alignments,
-      prepared.learning_tokens,
-    );
+      pendingNativeTexts,
+      nativeTokenId: tokenId,
+      nativeTokenText: tokenText,
+      alignments: prepared.alignments,
+      learningTokens: prepared.learning_tokens,
+    });
+    if (result.blocked) return;
     if (result.aligned) {
       setSelectedLearningIds(result.nextLearningIds);
       return;
     }
-    setPendingNativeTexts((current) => (
-      current.includes(tokenText)
-        ? current.filter((entry) => entry !== tokenText)
-        : [...current, tokenText]
-    ));
+    setPendingNativeTexts(result.nextPendingNativeTexts);
   };
 
   const handleRandom = () => {
@@ -496,30 +517,36 @@ export function FillBlankBuilder({
             )}
           </div>
           {!showManualInput ? (
-            <div className="learning-fill-blank-tokens" lang={explanationLanguage}>
-              {prepared.native_tokens.map((token) => {
-                if (!token.selectable) {
-                  return <span key={token.id} className="learning-token-punct">{token.text}</span>;
-                }
-                const isSelected = syncedNativeIds.has(token.id)
-                  || pendingNativeSet.has(token.text.trim().toLowerCase());
-                const isAlignedHover = !isSelected && Boolean(hoverHighlights?.native.has(token.id));
-                return (
-                  <button
-                    key={token.id}
-                    type="button"
-                    disabled={disabled}
-                    aria-pressed={isSelected}
-                    className={`learning-token-chip${isSelected ? " is-selected" : ""}${isAlignedHover ? " is-aligned-hover" : ""}`}
-                    onClick={() => handleToggleNative(token.id, token.text)}
-                    onMouseEnter={() => setHovered({ side: "native", id: token.id })}
-                    onMouseLeave={() => setHovered(null)}
-                  >
-                    {token.text}
-                  </button>
-                );
-              })}
-            </div>
+            selectionState.canSelectNative ? (
+              <div className="learning-fill-blank-tokens" lang={explanationLanguage}>
+                {prepared.native_tokens.map((token) => {
+                  if (!token.selectable) {
+                    return <span key={token.id} className="learning-token-punct">{token.text}</span>;
+                  }
+                  const isSelected = syncedNativeIds.has(token.id)
+                    || pendingNativeSet.has(token.text.trim().toLowerCase());
+                  const isAlignedHover = !isSelected && Boolean(hoverHighlights?.native.has(token.id));
+                  return (
+                    <button
+                      key={token.id}
+                      type="button"
+                      disabled={disabled}
+                      aria-pressed={isSelected}
+                      className={`learning-token-chip${isSelected ? " is-selected" : ""}${isAlignedHover ? " is-aligned-hover" : ""}`}
+                      onClick={() => handleToggleNative(token.id, token.text)}
+                      onMouseEnter={() => setHovered({ side: "native", id: token.id })}
+                      onMouseLeave={() => setHovered(null)}
+                    >
+                      {token.text}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="learning-fill-blank-native-readonly" lang={explanationLanguage}>
+                {prepared.native_sentence}
+              </p>
+            )
           ) : (
             <div className="learning-field">
               <input
@@ -559,7 +586,7 @@ export function FillBlankBuilder({
           <button
             type="button"
             className="secondary-button"
-            disabled={disabled || (selectedLearningIds.size === 0 && pendingNativeTexts.length === 0)}
+            disabled={disabled || (selectedLearningIds.size === 0 && selectionState.selectedNativeTexts.length === 0)}
             onClick={handleClear}
           >
             <X size={14} aria-hidden="true" />
@@ -650,11 +677,11 @@ export function FillBlankBuilder({
             <p className="learning-fill-blank-answers">{selectedSpans.map((span) => span.text).join(", ")}</p>
           </div>
         </div>
-      ) : pendingNativeTexts.length > 0 ? (
+      ) : selectionState.showPendingNativePreview ? (
         <div className="learning-fill-blank-preview">
           <div className="learning-fill-blank-preview-row">
             <span>{t("learning.card.fillBlank.pendingNativeLabel")}</span>
-            <p className="learning-fill-blank-answers">{pendingNativeTexts.join(", ")}</p>
+            <p className="learning-fill-blank-answers">{selectionState.selectedNativeTexts.join(", ")}</p>
           </div>
         </div>
       ) : null}

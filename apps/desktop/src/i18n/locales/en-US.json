@@ -811,7 +811,8 @@
           "answerOrderLabel": "Correct answer (Learning order)",
           "pendingNativeLabel": "Selected native words (auto-aligned)",
           "nativePlaceholder": "Optional: native translation…",
-          "noAiHint": "Configure an AI model in Settings for cross-lingual word clicking, matching-conjugation distractors, and grammar notes. Basic multi-blank cards still work offline.",
+          "noAiHint": "Click words in the learning sentence to create blanks offline. Configure an AI model in Settings for cross-lingual word clicking, matching-conjugation distractors, and grammar notes.",
+          "selectLearningWordsHint": "Select one or more words in the learning sentence above to generate a fill-in-the-blank card.",
           "empty": "Select one or more words above to generate a fill-in-the-blank card."
         },
         "appendAnalysis": "Append AI analysis",

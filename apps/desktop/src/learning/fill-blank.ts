@@ -312,6 +312,87 @@ export function toggleNativeToken(
   return { nextLearningIds: next, aligned: true };
 }
 
+export interface FillBlankSelectionSummary {
+  canSelectNative: boolean;
+  selectedNativeTexts: string[];
+  showPendingNativePreview: boolean;
+  canGenerate: boolean;
+}
+
+export function resolveFillBlankSelectionState({
+  canUseAi,
+  selectedBlankCount,
+  pendingNativeTexts,
+}: {
+  canUseAi: boolean;
+  selectedBlankCount: number;
+  pendingNativeTexts: readonly string[];
+}): FillBlankSelectionSummary {
+  const canSelectNative = canUseAi;
+  const selectedNativeTexts = canSelectNative ? [...pendingNativeTexts] : [];
+  return {
+    canSelectNative,
+    selectedNativeTexts,
+    showPendingNativePreview: canSelectNative && selectedBlankCount === 0 && selectedNativeTexts.length > 0,
+    canGenerate: selectedBlankCount > 0 || (canSelectNative && selectedNativeTexts.length > 0),
+  };
+}
+
+export function applyNativeTokenSelection({
+  canUseAi,
+  selectedLearningIds,
+  pendingNativeTexts,
+  nativeTokenId,
+  nativeTokenText,
+  alignments,
+  learningTokens,
+}: {
+  canUseAi: boolean;
+  selectedLearningIds: ReadonlySet<number>;
+  pendingNativeTexts: readonly string[];
+  nativeTokenId: number;
+  nativeTokenText: string;
+  alignments: readonly FillBlankAlignment[];
+  learningTokens: readonly FillBlankToken[];
+}): {
+  nextLearningIds: Set<number>;
+  nextPendingNativeTexts: string[];
+  aligned: boolean;
+  blocked: boolean;
+} {
+  if (!canUseAi) {
+    return {
+      nextLearningIds: new Set(selectedLearningIds),
+      nextPendingNativeTexts: [],
+      aligned: false,
+      blocked: true,
+    };
+  }
+  const result = toggleNativeToken(
+    selectedLearningIds,
+    nativeTokenId,
+    alignments,
+    learningTokens,
+  );
+  if (result.aligned) {
+    return {
+      nextLearningIds: result.nextLearningIds,
+      nextPendingNativeTexts: [...pendingNativeTexts],
+      aligned: true,
+      blocked: false,
+    };
+  }
+  const nextPendingNativeTexts = pendingNativeTexts.includes(nativeTokenText)
+    ? pendingNativeTexts.filter((entry) => entry !== nativeTokenText)
+    : [...pendingNativeTexts, nativeTokenText];
+  return {
+    nextLearningIds: result.nextLearningIds,
+    nextPendingNativeTexts,
+    aligned: false,
+    blocked: false,
+  };
+}
+
 export function highlightedNativeIds(
   selectedLearningIds: ReadonlySet<number>,
   alignments: readonly FillBlankAlignment[],
