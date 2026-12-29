@@ -600,7 +600,11 @@ impl<R: Read + Seek> Ntfs<R> {
             } else {
                 let size = usize::try_from(qword(attr.bytes, 48)?).map_err(|_| BAD)?;
                 self.read_runs(&attr.runs()?, 0, size).inspect_err(|_| {
-                    tracing::warn!(base, size, "failed to read non-resident NTFS $ATTRIBUTE_LIST");
+                    tracing::warn!(
+                        base,
+                        size,
+                        "failed to read non-resident NTFS $ATTRIBUTE_LIST"
+                    );
                 })?
             };
             let mut at = 0;
@@ -709,15 +713,13 @@ impl<R: Read + Seek> Ntfs<R> {
                     }
                 } else if attr.kind == 0xb0 {
                     if attr.bytes[8] == 0 {
-                        bitmap = Some(
-                            Zeroizing::new(
-                                attr.resident()
-                                    .inspect_err(|_| {
-                                        tracing::warn!("invalid NTFS root directory $BITMAP");
-                                    })?
-                                    .to_vec(),
-                            ),
-                        );
+                        bitmap = Some(Zeroizing::new(
+                            attr.resident()
+                                .inspect_err(|_| {
+                                    tracing::warn!("invalid NTFS root directory $BITMAP");
+                                })?
+                                .to_vec(),
+                        ));
                     } else {
                         bitmap_runs.extend(attr.runs()?);
                         if qword(attr.bytes, 16)? == 0 {
