@@ -560,6 +560,107 @@ async fn streams_filtered_subtitles_sends_osc_chatbox_and_updates_translation_se
         .unwrap();
     assert_eq!(mic_trans.status(), StatusCode::FORBIDDEN);
 
+    // Verify preset-shadowing fix: when a preset (JP Bar: mic -> ja) is active and the user
+    // patches global targets back to "en" (same as old global), the active language session
+    // resets to Global so effective microphone_targets immediately reflects "en".
+    client
+        .post(format!("{base}/api/v1/language-session"))
+        .header(header::ORIGIN, &base)
+        .header(header::COOKIE, &cookie)
+        .header(COMPANION_HEADER, "1")
+        .json(&json!({ "mode": "preset", "preset_id": "00000000-0000-4000-8000-000000000001" }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    let reset_patch: Value = client
+        .patch(format!("{base}/api/v1/translation-settings"))
+        .header(header::ORIGIN, &base)
+        .header(header::COOKIE, &cookie)
+        .header(COMPANION_HEADER, "1")
+        .json(&json!({
+            "microphone_targets": [{
+                "target_language": "en",
+                "use_default_model": true,
+                "backend": "api",
+                "profile_id": null,
+                "model": "",
+                "thinking_enabled": false
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        reset_patch["translation_state"]["language_session"]["kind"],
+        "global"
+    );
+    assert_eq!(
+        reset_patch["translation_state"]["microphone_targets"][0]["target_language"],
+        "en"
+    );
+
+    // Verify subtitle history pagination (`GET /api/v1/subtitles?before_id=...&limit=10`)
+    crate::db::db_call(handle.state.content.db.clone(), |db| {
+        for i in 0..14 {
+            db.add_subtitle(&Subtitle {
+                id: None,
+                conversation_id: None,
+                text: format!("paged-msg-{i}"),
+                speaker: None,
+                language: Some("en".into()),
+                started_at: None,
+                ended_at: None,
+                source: "speaker".into(),
+                created_at: now_iso8601(),
+                translations: Vec::new(),
+            })?;
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let page1: Value = client
+        .get(format!("{base}/api/v1/subtitles?limit=10"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let page1_items = page1["subtitles"].as_array().unwrap();
+    assert_eq!(page1_items.len(), 10);
+    assert_eq!(page1["has_more"], true);
+    let cursor_id = page1["next_before_id"].as_i64().unwrap();
+
+    let page2: Value = client
+        .get(format!(
+            "{base}/api/v1/subtitles?before_id={cursor_id}&limit=10"
+        ))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let page2_items = page2["subtitles"].as_array().unwrap();
+    assert!(!page2_items.is_empty());
+    assert!(page2_items.last().unwrap()["id"].as_i64().unwrap() < cursor_id);
+
     handle.shutdown().await.unwrap();
     llm_server.abort();
 }

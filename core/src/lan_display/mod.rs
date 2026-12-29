@@ -227,6 +227,7 @@ fn build_router(state: Arc<LanDisplayState>) -> Router {
 
     let data_routes = Router::new()
         .route("/api/v1/bootstrap", get(bootstrap::get_bootstrap))
+        .route("/api/v1/subtitles", get(bootstrap::get_subtitles_page))
         .route("/api/v1/ws", get(ws::ws_handler))
         .route(
             "/api/v1/ruby",

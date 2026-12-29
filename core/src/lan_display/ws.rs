@@ -14,7 +14,8 @@ use crate::config::LanDisplayConfig;
 use crate::domain_events::{SubtitleLifecycleEvent, UiStatusEvent};
 
 use super::bootstrap::{
-    build_control_state, build_host_config_json, serialize_subtitle, source_allowed,
+    build_capture_state_json, build_control_state, build_host_config_json, serialize_subtitle,
+    source_allowed,
 };
 use super::security::{ensure_authenticated, is_same_http_origin};
 use super::{LanDisplayState, MAX_DISPLAY_CLIENTS, json_error};
@@ -140,9 +141,11 @@ async fn handle_socket(
     });
 
     let cfg = state.effective_lan_display_config();
+    let mut last_capture_state = build_capture_state_json(&state.app);
     let connected_payload = json!({
         "type": "connected",
         "host_config": build_host_config_json(&cfg),
+        "capture_state": last_capture_state,
     })
     .to_string();
     if !enqueue_text(&outbound_tx, connected_payload) {
@@ -165,11 +168,29 @@ async fn handle_socket(
         .ok()
         .flatten();
 
+    let mut capture_poll = tokio::time::interval(Duration::from_secs(2));
+    capture_poll.tick().await;
+
     let mut kicked_slow_client = false;
     loop {
         tokio::select! {
             _ = stop_rx.changed() => break,
             _ = core_shutdown.changed() => break,
+            _ = capture_poll.tick() => {
+                let next_capture = build_capture_state_json(&state.app);
+                if next_capture != last_capture_state {
+                    last_capture_state = next_capture.clone();
+                    let payload = json!({
+                        "type": "capture_state_updated",
+                        "capture_state": next_capture,
+                    })
+                    .to_string();
+                    if !enqueue_text(&outbound_tx, payload) {
+                        kicked_slow_client = true;
+                        break;
+                    }
+                }
+            }
             _ = auth_epoch_rx.changed() => {
                 // Access code rotated: drop existing sessions so clients must re-authenticate.
                 session_cookie_authenticated = false;
@@ -248,9 +269,12 @@ async fn handle_socket(
                 if changed.is_err() {
                     break;
                 }
+                let next_capture = build_capture_state_json(&state.app);
+                last_capture_state = next_capture.clone();
                 let payload = json!({
                     "type": "vrchat_mute_status",
                     "status": *mute_rx.borrow(),
+                    "capture_state": next_capture,
                 })
                 .to_string();
                 if !enqueue_text(&outbound_tx, payload) {
@@ -272,9 +296,12 @@ async fn handle_socket(
                     break;
                 }
                 let control = build_control_state(&state.app);
+                let next_capture = build_capture_state_json(&state.app);
+                last_capture_state = next_capture.clone();
                 let payload = json!({
                     "type": "translation_state_updated",
                     "host_config": build_host_config_json(&next_cfg),
+                    "capture_state": next_capture,
                     "ruby": control.ruby,
                     "chatbox_state": control.chatbox_state,
                     "translation_state": control.translation_state,

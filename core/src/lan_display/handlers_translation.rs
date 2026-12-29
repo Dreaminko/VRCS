@@ -451,6 +451,13 @@ pub(super) async fn patch_translation_settings(
     Json(input): Json<TranslationSettingsPatchInput>,
 ) -> LanDisplayResult<Json<Value>> {
     ensure_translation_control_permission(&state, &headers)?;
+    let touches_language_or_translation = input.apply_preset_id.is_some()
+        || input.translation_mode.is_some()
+        || input.speaker_targets.is_some()
+        || input.microphone_targets.is_some()
+        || input.speaker_recognition_languages.is_some()
+        || input.microphone_recognition_languages.is_some();
+
     let mut candidate = {
         let mut cfg = state.app.config.config.read().expect("config lock").clone();
         cfg.resolve_model_assignments();
@@ -481,12 +488,12 @@ pub(super) async fn patch_translation_settings(
     if let Some(mode) = input.translation_mode {
         candidate.translation.mode = mode;
     }
-    if let Some(targets) = input.speaker_targets {
-        validate_target_profiles(&candidate, &targets)?;
+    if let Some(mut targets) = input.speaker_targets {
+        hydrate_and_validate_target_profiles(&candidate, &mut targets)?;
         candidate.translation.speaker_targets = targets;
     }
-    if let Some(targets) = input.microphone_targets {
-        validate_target_profiles(&candidate, &targets)?;
+    if let Some(mut targets) = input.microphone_targets {
+        hydrate_and_validate_target_profiles(&candidate, &mut targets)?;
         candidate.translation.microphone_targets = targets;
     }
     if let Some(langs) = input.speaker_recognition_languages {
@@ -517,6 +524,8 @@ pub(super) async fn patch_translation_settings(
             candidate.unitext.enabled = unitext_enabled;
         }
     }
+
+    let mut saved_preset_id: Option<String> = None;
     if let Some(raw_name) = input.save_as_preset_name {
         let name = raw_name.trim();
         if name.is_empty() || name.chars().count() > 40 || name.chars().any(char::is_control) {
@@ -538,6 +547,7 @@ pub(super) async fn patch_translation_settings(
             existing.speaker_targets = candidate.translation.speaker_targets.clone();
             existing.microphone_targets = candidate.translation.microphone_targets.clone();
             existing.osc_translation_strategy = candidate.osc.translation_strategy.clone();
+            saved_preset_id = Some(existing.id.clone());
         } else {
             if candidate.language_presets.len() >= 5 {
                 return Err(LanDisplayError::new(
@@ -546,8 +556,9 @@ pub(super) async fn patch_translation_settings(
                     "Language presets cannot exceed 5 entries",
                 ));
             }
+            let new_id = uuid::Uuid::new_v4().to_string();
             candidate.language_presets.push(LanguagePreset {
-                id: uuid::Uuid::new_v4().to_string(),
+                id: new_id.clone(),
                 name: name.to_owned(),
                 speaker_recognition_languages: candidate.asr.speaker_languages.clone(),
                 microphone_recognition_languages: candidate.asr.microphone_languages.clone(),
@@ -556,6 +567,7 @@ pub(super) async fn patch_translation_settings(
                 microphone_targets: candidate.translation.microphone_targets.clone(),
                 osc_translation_strategy: candidate.osc.translation_strategy.clone(),
             });
+            saved_preset_id = Some(new_id);
         }
     }
 
@@ -564,6 +576,36 @@ pub(super) async fn patch_translation_settings(
         .await
         .map_err(map_op_error)?;
 
+    if let Some(preset_id) = saved_preset_id {
+        let latest_global = state.app.config.config.read().expect("config lock").clone();
+        if let Ok(next_session) = select_session(
+            CaptureStartInput {
+                language_preset_id: Some(preset_id),
+                language_override: None,
+            },
+            &latest_global,
+        ) {
+            switch_active_language_session(&state.app, next_session)
+                .await
+                .map_err(map_op_error)?;
+        }
+    } else if touches_language_or_translation {
+        let active_is_non_global = !matches!(
+            *state
+                .app
+                .config
+                .language_session
+                .read()
+                .expect("language session lock"),
+            ActiveLanguageSession::Global
+        );
+        if active_is_non_global {
+            switch_active_language_session(&state.app, ActiveLanguageSession::Global)
+                .await
+                .map_err(map_op_error)?;
+        }
+    }
+
     let control = build_control_state(&state.app);
     Ok(Json(json!({
         "translation_state": control.translation_state,
@@ -571,21 +613,43 @@ pub(super) async fn patch_translation_settings(
     })))
 }
 
-fn validate_target_profiles(
+fn hydrate_and_validate_target_profiles(
     current: &crate::config::AppConfig,
-    targets: &[TranslationTargetConfig],
+    targets: &mut [TranslationTargetConfig],
 ) -> LanDisplayResult<()> {
     for target in targets {
         if !target.use_default_model
             && target.backend == crate::config::TranslationBackend::Api
             && let Some(profile_id) = target.profile_id.as_deref()
-            && crate::providers::find_profile(&current.asr.api_profiles, profile_id).is_none()
         {
-            return Err(LanDisplayError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "settings.unknown_profile",
-                format!("Unknown translation API profile: {profile_id}"),
-            ));
+            if crate::providers::find_profile(&current.asr.api_profiles, profile_id).is_none() {
+                return Err(LanDisplayError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "settings.unknown_profile",
+                    format!("Unknown translation API profile: {profile_id}"),
+                ));
+            }
+            if target.model.trim().is_empty() {
+                let fallback = target
+                    .model_by_profile
+                    .get(profile_id)
+                    .cloned()
+                    .filter(|m| !m.trim().is_empty())
+                    .or_else(|| {
+                        (current.model_defaults.translation.profile_id.as_deref()
+                            == Some(profile_id)
+                            && !current.model_defaults.translation.model.trim().is_empty())
+                        .then(|| current.model_defaults.translation.model.clone())
+                    })
+                    .or_else(|| {
+                        (current.model_defaults.text.profile_id.as_deref() == Some(profile_id)
+                            && !current.model_defaults.text.model.trim().is_empty())
+                        .then(|| current.model_defaults.text.model.clone())
+                    });
+                if let Some(model) = fallback {
+                    target.model = model;
+                }
+            }
         }
     }
     Ok(())
