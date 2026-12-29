@@ -307,7 +307,7 @@ Valid canonical Rust serde wire values for `LocalTranslationProtocolSetting`:
 | `standard_chat` | Uses standard OpenAI-compatible chat completions with VRCS's configured translation system prompt. |
 | `plamo_pfml3` | Uses native PLaMo 3 (`PFML3`) raw `/v1/completions` prompt formatting; does not require a GGUF `chat_template`. |
 | `translate_gemma` | Uses native TranslateGemma raw `/v1/completions` prompt formatting; does not require a GGUF `chat_template`. |
-| `index_translate` | Uses native Index-Translate single-user chat prompt formatting with glossary and context handling. |
+| `index_translate` | Uses native Index-Translate single-user chat prompt formatting with glossary handling. |
 | `hunyuan_mt` | Uses native HY-MT / Hunyuan-MT single-user chat prompt formatting with glossary and context handling. |
 
 ---
