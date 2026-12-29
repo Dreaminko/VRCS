@@ -16,9 +16,9 @@
   scrollbar-width: none;
 }
 .settings-tabbar-wrap::-webkit-scrollbar { display: none; }
-.settings-tabbar-shell {
+.settings-tabbar {
+  position: relative;
   display: inline-flex;
-  align-items: center;
   min-width: max-content;
   gap: 4px;
   margin: 0 auto;
@@ -29,33 +29,29 @@
   user-select: none;
   transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-.settings-tabbar {
-  position: relative;
-  display: inline-flex;
-  min-width: max-content;
-  gap: 4px;
-}
 .settings-tabbar button {
   display: inline-flex;
-  width: 40px;
-  min-width: 40px;
+  width: var(--settings-control-compact-height);
+  min-width: var(--settings-control-compact-height);
+  height: var(--settings-control-compact-height);
   min-height: var(--settings-control-compact-height);
   align-items: center;
   justify-content: center;
   gap: 0;
-  padding: 0 10px;
+  padding: 0;
   overflow: hidden;
   border: 0;
   border-radius: var(--radius-pill);
   color: var(--text-secondary);
   background: transparent;
   cursor: pointer;
+  touch-action: pan-y;
   font-size: var(--settings-text-label);
   font-weight: var(--settings-weight-heading);
   line-height: var(--settings-leading-tight);
   letter-spacing: 0;
   white-space: nowrap;
-  transition: background-color 140ms ease-out, box-shadow 140ms ease-out, color 140ms ease-out, gap 150ms ease-out, transform 140ms ease-out, width 150ms ease-out;
+  transition: background-color 140ms ease-out, box-shadow 140ms ease-out, color 140ms ease-out, gap 150ms ease-out, padding 150ms ease-out, transform 140ms ease-out, width 150ms ease-out;
 }
 .settings-tabbar button:hover { color: var(--text); background: var(--surface-hover); }
 .settings-tabbar button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
@@ -93,34 +89,22 @@
   transform: translateX(0);
 }
 .settings-tabbar-reordering { border-color: var(--primary-ink); }
-.settings-tabbar-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding-left: 4px;
-  border-left: 1px solid var(--border);
+.settings-tabbar-reordering button {
+  cursor: grab;
+  touch-action: none;
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1), color 140ms ease-out;
 }
-.settings-tabbar-action {
-  display: inline-grid;
-  width: 32px;
-  height: var(--settings-control-compact-height);
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill);
-  color: var(--text-secondary);
-  background: transparent;
-  cursor: pointer;
-  transition: background-color 140ms ease-out, color 140ms ease-out;
-}
-.settings-tabbar-action:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
-.settings-tabbar-action:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
-.settings-tabbar-action:disabled { opacity: 0.4; cursor: default; }
-.settings-tabbar-action.is-active {
+.settings-tabbar-reordering button:active { transform: none; }
+.settings-tabbar-reordering button.settings-tab-dragging {
+  position: relative;
+  z-index: 1;
   color: var(--primary-ink);
   background: var(--surface-selected);
-  box-shadow: var(--shadow-subtle);
+  box-shadow: 0 0 0 2px var(--focus-ring), var(--shadow-floating);
+  cursor: grabbing;
+  transform: translateX(var(--settings-tab-drag-x, 0px));
 }
+.settings-tab-dragging .settings-tab-icon { transform: translateY(-1px) scale(1.08); }
 .settings-tab-tooltip {
   position: fixed;
   z-index: var(--z-tooltip);

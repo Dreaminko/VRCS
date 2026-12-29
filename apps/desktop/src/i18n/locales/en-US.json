@@ -1350,11 +1350,7 @@
         "connections": "Connections",
         "about": "About",
         "vrOverlay": "VR Overlay",
-        "vision": "Vision",
-        "reorder": "Reorder tabs",
-        "reorderDone": "Done reordering",
-        "moveLeft": "Move tab left",
-        "moveRight": "Move tab right"
+        "vision": "Vision"
       },
       "about": {
         "version": "Version {{version}}",

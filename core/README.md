@@ -50,6 +50,7 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 | 识别管线与 `/api/capture/start` `/api/capture/stop` | 已实现双音源采集、VAD 上传门控、增量事件、最终结果 SQLite 写入与 WebSocket 发布（`src/pipeline/`） |
 | 本地推理与自定义 GGUF | 已实现本地 PLaMo 翻译、自定义本地 GGUF 文本/视觉模型（`llama-server`，含 PLaMo 3 / TranslateGemma / Index-Translate / HY-MT 专用翻译协议）、内置免密钥 Index-Translate 翻译提供方及统一 GPU 发现与设备选择（`src/gpu.rs`、`src/llm/`、`src/translation/`、`src/providers/endpoints/index_translate.rs`） |
 | 本地 OCR 与视觉问答 | 已实现 PP-OCRv6（CPU / DirectML）、视觉模型 OCR 及多模态视觉问答 SSE 流式输出（`src/ocr/`、`src/vision/`） |
+| 离线日语假名注音（Ruby） | 已实现基于本地 Sudachi 词典（`<storage.model_directory>/ruby`）的离线日语注音与词典资产管理，提供 5 个 `/api/ruby/*` 路由（`POST /api/ruby/annotate`、`GET /api/ruby/assets`、`POST /api/ruby/assets/{id}/download`、`POST /api/ruby/assets/{id}/cancel`、`DELETE /api/ruby/assets/{id}`）（`src/ruby/`、`src/server/ruby.rs`） |
 | 内置 MCP 服务 | 已实现 Streamable HTTP/SSE 与 `--mcp-stdio` 传输，提供上下文、字幕、词典/翻译工具、9 个自动化工具 + 2 个自动化资源（`vrcs://automations/list`、`vrcs://automations/catalog`）+ 1 个自动化提示词（`vrcs_create_automation_assistant`）及受保护设置修改（`src/mcp/`、`src/server/mcp.rs`） |
 | 局域网推理服务 | 已实现 TLS 证书固定 HTTPS 局域网推理共享、mDNS 自动发现与 6 位 PIN 配对，提供 `/api/lan-server/*`、`/api/lan-client/*` 控制路由及 `lan_pairing_pin_updated`、`lan_active_requests_updated` WebSocket 事件（`src/lan_server/`、`src/server/lan.rs`） |
 | 局域网副屏服务 | 已实现内嵌响应式局域网副屏 Web 服务（HTTP + WebSocket）、扫码令牌与 6 位访问码验证、实时字幕/译文/Ruby 注音、受控 OSC Chatbox 发送与翻译语言快捷控制（`src/lan_display/`、`src/server/lan_display.rs`） |
@@ -59,7 +60,7 @@ SQLite 数据库已演进至 schema v19（兼容已有 `vrcs.db` 自动迁移，
 
 Core 首次启动时会从 Silero 官方仓库下载固定的 v6.2.1 模型到配置文件同目录的 `models/`。下载文件仅在大小为 2,327,524 字节且 SHA-256 为 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3` 时安装；已有文件也会在启动和加载时校验。`VRCS_SILERO_MODEL` 可将同一固定版本放在自行管理的位置，此路径不会触发自动下载。模型下载、校验、初始化或推理失败时自动回退到能量检测，`/health` 的 `vad_backend` 和 `vad_model_version` 会报告实际状态。
 
-新配置的 ASR 模型包默认存放在配置文件同目录的 `models/asr/`，可通过设置页或 `storage.model_directory` 自定义；相对路径以配置文件目录为基准。旧配置保留原目录，包括 `models/whisper/` 和其中的 Qwen 包。修改保存位置时，Core 只迁移托管 Qwen 包；目标冲突或迁移失败时保留原设置与原目录。旧 Whisper 文件和其他非托管文件留在原目录，不会自动删除。`VRCS_ASR_MODEL_DIR` 可在启动时覆盖该设置。
+托管本地模型与词典资产默认存放在配置文件同目录的 `models/asr/`，可通过设置页或 `storage.model_directory` 自定义；相对路径以配置文件目录为基准。旧配置保留原目录，包括 `models/whisper/` 和其中的 Qwen 包。修改保存位置时，Core 会先停止运行中的 Qwen 与 PLaMo 运行时，并一起迁移 Qwen、PLaMo、PP-OCRv6（`<storage.model_directory>/ocr/ppocrv6-small`）和 Ruby（`<storage.model_directory>/ruby`）四个托管目录；目标冲突或迁移失败时回滚已迁移目录并保留原设置与原目录。旧 Whisper 文件和其他非托管文件留在原目录，不会自动删除。`VRCS_ASR_MODEL_DIR` 可在启动时覆盖该共享托管模型目录。
 
 Qwen 模型包通过 `/api/asr/local-models/qwen` 管理，支持 0.6B Q8_0 和 1.7B Q8_0；默认包仍为 0.6B，1.7B 的主权重与音频投影器合计约 2.52 GB。下载源固定到已知仓库版本，官方 Hugging Face 和 ModelScope 镜像使用同一组预期大小与 SHA-256；校验通过后才激活模型包。文件未变化时复用校验记录。
 

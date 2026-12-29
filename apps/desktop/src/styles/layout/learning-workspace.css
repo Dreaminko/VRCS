@@ -510,8 +510,9 @@
   gap: 12px;
 }
 .learning-fill-blank-lane {
-  display: grid;
-  align-content: start;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
   border: 0;
@@ -520,6 +521,7 @@
 }
 .learning-fill-blank-lane-header {
   display: flex;
+  min-height: 24px;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
@@ -582,6 +584,20 @@
   color: var(--primary-ink);
   background: var(--primary-soft);
   font-weight: 600;
+}
+.learning-field.learning-fill-blank-native-field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.learning-field.learning-fill-blank-native-field textarea {
+  display: block;
+  flex: 1 0 auto;
+  min-height: 80px;
+  resize: none;
+  overflow-y: hidden;
+  font-size: 13px;
+  line-height: 1.65;
 }
 .learning-fill-blank-controls {
   display: flex;

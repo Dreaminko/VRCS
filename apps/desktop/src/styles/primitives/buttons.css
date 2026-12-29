@@ -14,7 +14,6 @@
     color var(--motion-duration-fast) var(--motion-ease-standard),
     background-color var(--motion-duration-fast) var(--motion-ease-standard),
     border-color var(--motion-duration-fast) var(--motion-ease-standard),
-    box-shadow var(--motion-duration-fast) var(--motion-ease-standard),
     transform var(--motion-duration-fast) var(--motion-ease-snappy);
 }
 .secondary-button, .primary-button, .anki-button {
@@ -29,16 +28,14 @@
   border: 1px solid var(--border);
   color: var(--text-secondary);
   background: var(--surface);
-  box-shadow: var(--button-highlight), var(--control-shadow);
 }
-.secondary-button:disabled { opacity: 0.5; box-shadow: none; cursor: wait; }
+.secondary-button:disabled { opacity: 0.5; cursor: wait; }
 .primary-button, .anki-button, .model-download-button {
   border: 1px solid var(--primary);
   color: var(--on-primary);
   background: var(--primary);
-  box-shadow: var(--button-primary-highlight), var(--control-shadow);
 }
-.primary-button:disabled, .anki-button:disabled { opacity: 0.45; box-shadow: none; cursor: not-allowed; }
+.primary-button:disabled, .anki-button:disabled { opacity: 0.45; cursor: not-allowed; }
 @media (hover: hover) {
   .secondary-button:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text); background: var(--surface-elevated); }
   .primary-button:hover:not(:disabled),
@@ -46,8 +43,7 @@
   .model-download-button:hover:not(:disabled) { border-color: var(--primary-hover); background: var(--primary-hover); }
 }
 :is(.secondary-button, .primary-button, .anki-button, .model-download-button, .model-delete-button):active:not(:disabled) {
-  transform: translateY(0.5px);
-  box-shadow: var(--button-pressed-shadow);
+  transform: scale(0.98);
 }
 
 .button-label-stack {

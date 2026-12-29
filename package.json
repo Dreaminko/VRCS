@@ -5,7 +5,9 @@
   "engines": {
     "node": ">=24"
   },
-  "workspaces": ["apps/desktop"],
+  "workspaces": [
+    "apps/desktop"
+  ],
   "scripts": {
     "dev": "npm run dev:desktop",
     "dev:vulkan": "npm --workspace apps/desktop run tauri -- dev --features vulkan",
@@ -18,5 +20,9 @@
     "i18n:new": "node scripts/create-locale.mjs",
     "build:frontend": "npm --workspace apps/desktop run build",
     "build": "powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": true
   }
 }

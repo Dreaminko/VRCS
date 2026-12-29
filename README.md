@@ -40,15 +40,16 @@
 
 ### VR Immersion & Visual AI
 
-- **VR Overlay**: View multilingual subtitles in your headset or on your wrist via SteamVR (OpenXR & OpenVR), reposition overlays in VR layout edit mode, and adjust display, languages, and Chatbox settings directly from the VR dashboard.
+- **VR Overlay**: View multilingual subtitles (with optional offline Japanese Ruby / furigana annotations) in your headset or on your wrist via SteamVR (OpenXR & OpenVR), reposition overlays in VR layout edit mode, and adjust display, languages, and Chatbox settings directly from the VR dashboard.
 - **VRChat OSC Chatbox & UniText**: Send mic captions and translations to the Chatbox (with quick input, translation preview, mute sync, and OSC inbound relay), or display captions on an avatar-mounted [UniText](https://github.com/Dreaminko/UniText) prop.
 - **OCR translation**: Select text on desktop or in VR using local PP-OCRv6 or a multimodal vision model, and view translations in a window, on your wrist, or overlaid on the source text in VR.
 - **Visual Q&A**: Ask questions about selected desktop or VR regions by typing or voice. *(VR OCR and Visual Q&A are currently Windows-only.)*
 
 ### Language Learning Workflow
 
+- **Offline Japanese Ruby (furigana) annotations**: Render on-device phonetic readings (hiragana, katakana, or Hepburn romaji) above Japanese text across desktop subtitles, VR headset and wrist overlays, and Anki cards using a managed local Sudachi dictionary.
 - **Yomitan, word breakdown & Ask AI**: Import Yomitan dictionaries to look up words, trigger inline word-for-word breakdown and sentence analysis from subtitles, or Ask AI for multi-turn explanations and session reviews.
-- **Anki export**: Customize card templates and analysis blocks, create vocabulary, sentence-pattern, word-breakdown, or interactive fill-in-the-blank cards, and export them straight to Anki via AnkiConnect.
+- **Anki export**: Customize card templates and analysis blocks, create vocabulary, sentence-pattern, word-breakdown, or interactive fill-in-the-blank cards (with optional Japanese Ruby / furigana annotations), and export them straight to Anki via AnkiConnect.
 - **Conversation history**: Search past sessions locally and optionally generate AI summary titles.
 
 ### Automation & Global Search AI
@@ -82,12 +83,12 @@
 
 ## Privacy
 
-VRCS never saves raw audio; subtitle history, learning items, dictionaries, and settings stay local by default, and local ASR, local LLMs/translation, and local OCR run fully on your device.
+VRCS never saves raw audio; subtitle history, learning items, dictionaries, and settings stay local by default, and local ASR, local LLMs/translation, local OCR, and offline Japanese Ruby (furigana) annotations run fully on your device.
 
 <details>
 <summary>Details on cloud services & data handling</summary>
 
-VRCS does not save raw audio. Subtitle history, learning items, dictionaries, and settings are stored locally by default. Local Qwen ASR, local PLaMo and custom GGUF models, and local OCR process audio, text, and images on your device; cloud speech recognition sends speech segments to the selected provider.
+VRCS does not save raw audio. Subtitle history, learning items, dictionaries, and settings are stored locally by default. Local Qwen ASR, local PLaMo and custom GGUF models, local OCR, and offline Japanese Ruby annotations (powered by a local Sudachi dictionary) process audio, text, and images on your device; cloud speech recognition sends speech segments to the selected provider.
 
 Cloud translation, learning analysis, and Ask AI send relevant text, explicitly selected context, and submitted questions to the configured service. Whether locally recognized text stays on-device or leaves your machine depends on the translation and AI services you choose (if you use local PLaMo or a custom local GGUF model, text also stays on your device).
 

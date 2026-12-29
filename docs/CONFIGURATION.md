@@ -48,7 +48,7 @@ Schema version: `57` defines 31 top-level keys in `AppConfig`:
 | `model_defaults` | object | Shared default model bindings for `text`, `translation`, and `vision` tasks. |
 | `learning_ai` | object | Model and reasoning settings for Ask AI, word breakdown, and sentence analysis. |
 | `server` | object | Core HTTP/WebSocket bind address (`127.0.0.1:8766`). |
-| `storage` | object | SQLite database path, local ASR model directory, history retention size, and download mirror preference. |
+| `storage` | object | SQLite database path, shared managed local model directory (Qwen, PLaMo, PP-OCRv6, and Ruby), history retention size, and download mirror preference. |
 | `conversation_titles` | object | Automatic conversation title/summary generation settings. |
 | `audio` | object | Sample rate, output/loopback capture, microphone capture, and experimental VRChat network player audio. |
 | `vrchat_chatbox` | object | Incoming VRChat Chatbox network capture toggle (gated by `audio.output.player_audio.enabled`). |
@@ -102,7 +102,7 @@ Schema version: `57` defines 31 top-level keys in `AppConfig`:
 #### `storage`
 - **Defaults**:
   - `database_path`: `"data/vrcs.db"` (SQLite subtitle, dictionary, and learning database)
-  - `model_directory`: `"models/asr"` (managed local ASR model storage; overridden by `VRCS_ASR_MODEL_DIR`)
+  - `model_directory`: `"models/asr"` (shared managed local model storage for Qwen, PLaMo, PP-OCRv6 under `ocr/ppocrv6-small`, and Ruby under `ruby/`; changing it stops Qwen and PLaMo runtimes and migrates all four managed directories with rollback on failure; overridden by `VRCS_ASR_MODEL_DIR`)
   - `subtitle_history_max_bytes`: `536870912` (512 MiB)
   - `model_download_source`: `"auto"` (`"auto"`, `"official"`, or `"mirror"`; legacy alias `"modelscope"` maps to `"mirror"`)
 
@@ -323,7 +323,7 @@ Standalone `vrcs-core` reads these 6 startup variables in `CoreOptions::from_env
 | `VRCS_PORT` | `server.port` (`8766`) | Overrides the Core HTTP/WebSocket listen port (parsed as `u16`). |
 | `VRCS_SESSION_TOKEN` | Ephemeral random token (loopback only) | Bearer token required by Core HTTP/WebSocket clients. **Required and must be non-empty** when listening on a non-loopback address. |
 | `VRCS_SILERO_MODEL` | `<config_dir>/models/silero_vad.onnx` (auto-downloaded) | Path to a user-managed Silero VAD v6.2.1 ONNX model. Disables automatic download; SHA-256 and size are still verified, falling back to energy VAD on failure. |
-| `VRCS_ASR_MODEL_DIR` | `storage.model_directory` (`models/asr`) | Overrides the directory used for managed local ASR model packages at startup. |
+| `VRCS_ASR_MODEL_DIR` | `storage.model_directory` (`models/asr`) | Overrides the shared directory used for managed local models and assets (Qwen, PLaMo, PP-OCRv6, and Ruby) at startup. |
 
 ### Headless Core Example
 
