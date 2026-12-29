@@ -1584,7 +1584,6 @@ impl OcrRuntime {
             let adapter_index = backend.surface_adapter_index()?;
             let mut combined_unplaced = Vec::new();
             let key = SurfaceKey {
-                generation: 1,
                 revision: self.result_version,
             };
             for (slot, presentation) in self.result_presentations.iter().enumerate() {

@@ -959,7 +959,6 @@ pub fn render_ocr_result(
         panels: Vec::new(),
         page_count: 1,
         unplaced,
-        capture_bounds: Some(scene_layout.capture_bounds),
     };
     (layout, draw)
 }

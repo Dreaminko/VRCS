@@ -132,7 +132,7 @@ impl Runtime {
         // This router has its own key domain and never routes events into the OCR reader.
         let key = Key {
             surface: Surface::Reader,
-            generation: (u64::from(epoch) << 32) | u64::from(layout.key.generation),
+            generation: u64::from(epoch),
             revision: (u64::from(request) << 32) | u64::from(layout.key.revision),
         };
         let inputs = backend.pointer_inputs();

@@ -43,8 +43,10 @@ fn personnel_entry_navigates_without_capture_and_stale_release_cannot_hide_a_tra
     p.input(input(&p, point, 1)).unwrap();
     assert!(p.input(input(&p, point, 0)).unwrap().is_empty());
     p.render().unwrap();
-    let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
-    assert_eq!(view["ui"]["page"], "players");
+    let Some(SurfaceView::MenuPanel { ui, .. }) = p.surface.as_ref().map(|s| &s.view) else {
+        panic!("expected menu panel view");
+    };
+    assert_eq!(ui.page, wrist_menu::Page::Players);
     assert!(p.pending.iter().all(Option::is_none));
     let track_point = menu_region_center(&p, |cmd| {
         matches!(
@@ -261,16 +263,14 @@ fn apply(p: &mut Preview, operation: Operation) {
 #[test]
 fn passive_panels_use_gpu_ui_without_pointer_actions_and_hide_expired_content() {
     let mut p = mock();
-    for (panel, kind, content) in [
-        (3, "headset", "messages"),
-        (8, "ocr_progress", "progress"),
-        (11, "ocr_progress", "progress"),
-    ] {
+    for panel in [3, 8, 11] {
         apply(&mut p, Operation::Select { panel });
         let surface = p.surface.as_ref().expect("passive panel uses GpuUi");
-        let view = serde_json::to_value(&surface.view).unwrap();
-        assert_eq!(view["kind"], kind);
-        assert!(!view[content].is_null());
+        match (panel, &surface.view) {
+            (3, SurfaceView::Headset { messages, .. }) => assert!(!messages.is_empty()),
+            (8 | 11, SurfaceView::OcrProgress { progress, .. }) => assert!(progress.is_some()),
+            _ => panic!("unexpected passive panel view for panel {panel}"),
+        }
         let pointer = input(&p, [0.5, 0.5], 1);
         assert!(p.input(pointer).unwrap().is_empty());
         p.render().unwrap();
@@ -281,8 +281,11 @@ fn passive_panels_use_gpu_ui_without_pointer_actions_and_hide_expired_content() 
                 scene: Scene::Expired,
             },
         );
-        let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
-        assert!(view[content].is_null() || view[content].as_array().is_some_and(Vec::is_empty));
+        match (panel, &p.surface.as_ref().unwrap().view) {
+            (3, SurfaceView::Headset { messages, .. }) => assert!(messages.is_empty()),
+            (8 | 11, SurfaceView::OcrProgress { progress, .. }) => assert!(progress.is_none()),
+            _ => panic!("unexpected expired passive panel view for panel {panel}"),
+        }
         apply(
             &mut p,
             Operation::Scene {
@@ -451,8 +454,10 @@ fn menu_hold_recenters_world_dialogue_once_without_toggling_it() {
     apply(&mut p, Operation::Pointer { input: down });
     std::thread::sleep(Duration::from_millis(350));
     apply(&mut p, Operation::Pointer { input: down });
-    let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
-    let progress = view["hold_progress"].as_f64().expect("hold progress");
+    let SurfaceView::Menu { hold_progress, .. } = &p.surface.as_ref().unwrap().view else {
+        panic!("expected menu view");
+    };
+    let progress = hold_progress.expect("hold progress");
     assert!((0. ..1.).contains(&progress));
     assert_eq!(p.info().pose, Some(original));
     assert_eq!(p.surface_key(), key);
@@ -471,9 +476,13 @@ fn menu_hold_recenters_world_dialogue_once_without_toggling_it() {
     apply(&mut p, Operation::Pointer { input: up });
     assert!(p.pending.iter().all(Option::is_none));
     assert!(p.controls.items[0].requested);
-    assert!(
-        serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap()["hold_progress"].is_null()
-    );
+    assert!(matches!(
+        &p.surface.as_ref().unwrap().view,
+        SurfaceView::Menu {
+            hold_progress: None,
+            ..
+        }
+    ));
     assert_eq!(p.bridge.lock().unwrap().placement().revision(), revision);
 }
 
@@ -570,7 +579,7 @@ fn live_placement_receipt_redraws_without_a_control_or_dashboard_change() {
     };
     p.refresh();
     p.render().unwrap();
-    let view = serde_json::to_value(&p.surface).unwrap();
+    let before = p.surface.clone();
     p.bridge
         .lock()
         .unwrap()
@@ -579,7 +588,7 @@ fn live_placement_receipt_redraws_without_a_control_or_dashboard_change() {
     p.refresh();
     p.render().unwrap();
     assert!(!p.info().busy);
-    assert_ne!(serde_json::to_value(&p.surface).unwrap(), view);
+    assert!(p.surface != before);
 }
 
 #[test]
@@ -640,8 +649,10 @@ fn dialogue_follow_button_saves_and_rolls_back_through_the_placement_flow() {
         assert!(!placement.busy());
         drop(bridge);
         assert_eq!(p.info().pose, pose);
-        let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
-        assert_eq!(view["follow_view"], expected);
+        assert!(matches!(
+            &p.surface.as_ref().unwrap().view,
+            SurfaceView::Dialogue { follow_view, .. } if *follow_view == expected
+        ));
     }
 }
 
@@ -689,8 +700,13 @@ fn live_dialogue_follow_button_dispatches_and_resolves_a_placement_request() {
             .is_some()
     );
     assert_eq!(p.info().pose, pose);
-    let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
-    assert_eq!(view["follow_view"], true);
+    assert!(matches!(
+        &p.surface.as_ref().unwrap().view,
+        SurfaceView::Dialogue {
+            follow_view: true,
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -714,8 +730,13 @@ fn live_preview_loads_saved_follow_preference_and_can_disable_it() {
             .is_some()
     );
     let pose = p.info().pose;
-    let surface = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
-    assert_eq!(surface["follow_view"], true);
+    assert!(matches!(
+        &p.surface.as_ref().unwrap().view,
+        SurfaceView::Dialogue {
+            follow_view: true,
+            ..
+        }
+    ));
 
     let point = region_center(&p, 3);
     for buttons in [0, 1] {
@@ -740,8 +761,13 @@ fn live_preview_loads_saved_follow_preference_and_can_disable_it() {
     assert!(!p.info().busy);
     assert_eq!(p.info().pose, pose);
     assert!(!p.bridge.lock().unwrap().placement().follow_view());
-    let surface = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
-    assert_eq!(surface["follow_view"], false);
+    assert!(matches!(
+        &p.surface.as_ref().unwrap().view,
+        SurfaceView::Dialogue {
+            follow_view: false,
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -795,9 +821,10 @@ fn vision_draft_panel_renders_placeholder_text_and_expired_states() {
     let mut p = mock();
     apply(&mut p, Operation::Select { panel: 12 });
     assert_eq!(p.surface_id(), Some(SurfaceId::Headset));
-    let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
-    assert_eq!(view["kind"], "vision_draft");
-    assert!(!view["text"].as_str().unwrap().is_empty());
+    let SurfaceView::VisionDraft { text, .. } = &p.surface.as_ref().unwrap().view else {
+        panic!("expected vision draft view");
+    };
+    assert!(!text.is_empty());
 
     apply(
         &mut p,
@@ -805,9 +832,14 @@ fn vision_draft_panel_renders_placeholder_text_and_expired_states() {
             scene: Scene::Empty,
         },
     );
-    let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
-    assert_eq!(view["text"], "");
-    assert!(!view["placeholder"].as_str().unwrap().is_empty());
+    let SurfaceView::VisionDraft {
+        text, placeholder, ..
+    } = &p.surface.as_ref().unwrap().view
+    else {
+        panic!("expected vision draft view");
+    };
+    assert!(text.is_empty());
+    assert!(!placeholder.is_empty());
 
     apply(
         &mut p,
@@ -815,9 +847,14 @@ fn vision_draft_panel_renders_placeholder_text_and_expired_states() {
             scene: Scene::Expired,
         },
     );
-    let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
-    assert_eq!(view["text"], "");
-    assert_eq!(view["placeholder"], "");
+    let SurfaceView::VisionDraft {
+        text, placeholder, ..
+    } = &p.surface.as_ref().unwrap().view
+    else {
+        panic!("expected vision draft view");
+    };
+    assert!(text.is_empty());
+    assert!(placeholder.is_empty());
 }
 
 #[test]
@@ -894,8 +931,19 @@ fn layout_edit_mode_and_toolbar_sync_with_dashboard_and_overlays() {
 
     for panel in [0, 2, 3] {
         apply(&mut p, Operation::Select { panel });
-        let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
-        assert!(!view["edit_mode"].is_null());
+        assert!(matches!(
+            &p.surface.as_ref().unwrap().view,
+            SurfaceView::Menu {
+                edit_mode: Some(_),
+                ..
+            } | SurfaceView::Dialogue {
+                edit_mode: Some(_),
+                ..
+            } | SurfaceView::Headset {
+                edit_mode: Some(_),
+                ..
+            }
+        ));
     }
 
     // Move headset in edit mode so draft becomes dirty, then test EditToolbar save & failure.

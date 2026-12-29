@@ -95,7 +95,7 @@ impl Entry {
         self.ruby_revision = ruby_revision;
         let prev_key = self.state.as_ref().map(|state| state.key);
         let (mut key, mut dirty) =
-            ui_driver::update_surface_state(&mut self.state, 1, view, hovered, pressed);
+            ui_driver::update_surface_state(&mut self.state, view, hovered, pressed);
         if ruby_changed {
             if let Some(state) = self.state.as_mut()
                 && prev_key == Some(state.key)
@@ -676,14 +676,8 @@ pub(crate) fn smoke(app: AppHandle, views: Vec<(SurfaceId, SurfaceView)>) {
     for (surface, view) in views {
         let (w, h) = surface.size();
         let state = SurfaceState {
-            key: SurfaceKey {
-                generation: 1,
-                revision: 1,
-            },
-            scroll_key: SurfaceKey {
-                generation: 1,
-                revision: 1,
-            },
+            key: SurfaceKey { revision: 1 },
+            scroll_key: SurfaceKey { revision: 1 },
             view,
             hovered: None,
             pressed: None,
@@ -845,7 +839,6 @@ mod tests {
         assert!(store.layout(surface).is_none());
 
         let key = store.publish(surface, sample_headset_view(true), None, None);
-        assert_eq!(key.generation, 1);
         assert_eq!(key.revision, 1);
         store.set_active(surface, true);
         assert!(store.needs_fast_tick());

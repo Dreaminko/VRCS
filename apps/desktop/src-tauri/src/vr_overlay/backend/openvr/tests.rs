@@ -365,13 +365,22 @@ fn wrist_ray_matches_texture_aspect_and_visible_menu() {
     api.ComputeOverlayIntersection = Some(intersection);
     let (mw, mh) = SurfaceId::Menu.size();
     let (mw_f, mh_f) = (mw as f32, mh as f32);
-    let layout: SurfaceLayout = serde_json::from_value(serde_json::json!({
-        "key": { "generation": 1, "revision": 1 },
-        "regions": [{ "id": 1, "bounds": [314./mw_f, 176./mh_f, 474./mw_f, 336./mh_f], "circle": true, "menu": {"control": {"set_headset_enabled": true}} }],
-        "menu_bounds": [16./mw_f, 136./mh_f, (mw_f - 16.)/mw_f, 376./mh_f],
-        "page_count": 1
-    }))
-    .unwrap();
+    let layout = SurfaceLayout {
+        key: crate::vr_overlay::surface_protocol::SurfaceKey { revision: 1 },
+        regions: vec![crate::vr_overlay::surface_protocol::Region {
+            id: 1,
+            bounds: [314. / mw_f, 176. / mh_f, 474. / mw_f, 336. / mh_f],
+            circle: true,
+            dashboard: None,
+            menu: Some(crate::vr_overlay::wrist_menu::Command::Control(
+                crate::vr_overlay::control_protocol::ControlAction::SetHeadsetEnabled(true),
+            )),
+        }],
+        menu_bounds: Some([16. / mw_f, 136. / mh_f, (mw_f - 16.) / mw_f, 376. / mh_f]),
+        panels: Vec::new(),
+        page_count: 1,
+        unplaced: Vec::new(),
+    };
     layout.validate(SurfaceId::Menu).unwrap();
     let quad_w = 0.225 * mw_f / 1280.0;
     let quad_h = 0.225 * mh_f / 1280.0;

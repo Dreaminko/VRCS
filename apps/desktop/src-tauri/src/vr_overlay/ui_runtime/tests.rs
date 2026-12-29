@@ -43,10 +43,7 @@ fn menu_pointer_covers_visible_capsule() {
         revision: 2,
     };
     let mut layout = SurfaceLayout {
-        key: surface_protocol::SurfaceKey {
-            generation: 1,
-            revision: 7,
-        },
+        key: surface_protocol::SurfaceKey { revision: 7 },
         regions: vec![surface_protocol::Region {
             id: 0,
             bounds: [
@@ -65,7 +62,6 @@ fn menu_pointer_covers_visible_capsule() {
         panels: Vec::new(),
         page_count: 1,
         unplaced: Vec::new(),
-        capture_bounds: None,
     };
     layout.validate(SurfaceId::Menu).unwrap();
 
@@ -89,13 +85,17 @@ fn menu_pointer_covers_visible_capsule() {
         distance: 2.,
         ..menu
     };
-    let reader_layout = serde_json::from_value(serde_json::json!({
-        "key": { "generation": 1, "revision": 1 },
-        "regions": [],
-        "panels": [{ "bounds": [0.1, 0.1, 0.9, 0.9], "radius": [0.03, 0.03] }],
-        "page_count": 1
-    }))
-    .unwrap();
+    let reader_layout = SurfaceLayout {
+        key: surface_protocol::SurfaceKey { revision: 1 },
+        regions: Vec::new(),
+        menu_bounds: None,
+        panels: vec![surface_protocol::Panel {
+            bounds: [0.1, 0.1, 0.9, 0.9],
+            radius: [0.03, 0.03],
+        }],
+        page_count: 1,
+        unplaced: Vec::new(),
+    };
     let mut layouts = [
         Some(Arc::new(layout.clone())),
         None,
@@ -138,16 +138,23 @@ fn menu_pointer_covers_visible_capsule() {
 
 #[test]
 fn dialogue_transparent_margins_and_gaps_do_not_cover_the_reader() {
-    let layout: SurfaceLayout = serde_json::from_value(serde_json::json!({
-        "key": { "generation": 1, "revision": 1 },
-        "regions": [],
-        "panels": [
-            { "bounds": [0.01, 0.01, 0.99, 0.125], "radius": [0.0575, 0.0575] },
-            { "bounds": [0.02, 0.145, 0.98, 0.98], "radius": [0.04, 0.04] }
+    let layout = SurfaceLayout {
+        key: surface_protocol::SurfaceKey { revision: 1 },
+        regions: Vec::new(),
+        menu_bounds: None,
+        panels: vec![
+            surface_protocol::Panel {
+                bounds: [0.01, 0.01, 0.99, 0.125],
+                radius: [0.0575, 0.0575],
+            },
+            surface_protocol::Panel {
+                bounds: [0.02, 0.145, 0.98, 0.98],
+                radius: [0.04, 0.04],
+            },
         ],
-        "page_count": 1
-    }))
-    .unwrap();
+        page_count: 1,
+        unplaced: Vec::new(),
+    };
     let dialogue = Pointer {
         device: 2,
         key: Key {
@@ -171,13 +178,17 @@ fn dialogue_transparent_margins_and_gaps_do_not_cover_the_reader() {
         distance: 2.,
         ..dialogue
     };
-    let reader_layout = serde_json::from_value(serde_json::json!({
-        "key": { "generation": 1, "revision": 1 },
-        "regions": [],
-        "panels": [{ "bounds": [0.1, 0.1, 0.9, 0.9], "radius": [0.03, 0.03] }],
-        "page_count": 1
-    }))
-    .unwrap();
+    let reader_layout = SurfaceLayout {
+        key: surface_protocol::SurfaceKey { revision: 1 },
+        regions: Vec::new(),
+        menu_bounds: None,
+        panels: vec![surface_protocol::Panel {
+            bounds: [0.1, 0.1, 0.9, 0.9],
+            radius: [0.03, 0.03],
+        }],
+        page_count: 1,
+        unplaced: Vec::new(),
+    };
     let layouts = [
         None,
         Some(Arc::new(layout)),

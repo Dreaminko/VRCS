@@ -188,6 +188,7 @@ struct Preview {
     frame_id: u64,
     frame_rgba: Option<(u64, Vec<u8>)>,
     surface: Option<SurfaceState>,
+    surface_generation: Option<u32>,
     layout: Option<SurfaceLayout>,
     controls: ControlSnapshot,
     players: player_display::View,
@@ -273,6 +274,7 @@ impl Preview {
             frame_id: 0,
             frame_rgba: None,
             surface: None,
+            surface_generation: None,
             layout: None,
             controls,
             players: Default::default(),
@@ -319,11 +321,7 @@ impl Preview {
     fn surface_dimensions(&self) -> (u32, u32) {
         self.draw_list
             .as_ref()
-            .filter(|_| {
-                self.surface
-                    .as_ref()
-                    .is_some_and(|s| s.key.generation == self.generation)
-            })
+            .filter(|_| self.surface.is_some() && self.surface_generation == Some(self.generation))
             .map(|draw| (draw.width, draw.height))
             .or_else(|| self.surface_id().map(SurfaceId::size))
             .unwrap_or((0, 0))
@@ -853,9 +851,15 @@ impl Preview {
 
     fn surface_key(&self) -> SurfaceKey {
         SurfaceKey {
-            generation: self.generation,
             revision: self.revision,
         }
+    }
+
+    fn current_layout(&self) -> Option<&SurfaceLayout> {
+        (self.surface_generation == Some(self.generation))
+            .then_some(self.layout.as_ref())
+            .flatten()
+            .filter(|layout| layout.key == self.surface_key())
     }
 
     fn input(&mut self, input: Input) -> Result<Vec<Effect>, String> {
@@ -896,10 +900,9 @@ impl Preview {
         let cursor = input.point.filter(|point| {
             !self.closed
                 && has_pointer
-                && self.layout.as_ref().is_some_and(|layout| {
-                    layout.key == self.surface_key()
-                        && (self.panel == 1 || layout.pointer_contains(*point))
-                })
+                && self
+                    .current_layout()
+                    .is_some_and(|layout| self.panel == 1 || layout.pointer_contains(*point))
         });
         self.dirty |= self.cursor != cursor;
         self.cursor = cursor;
@@ -911,24 +914,18 @@ impl Preview {
             .then_some(self.pressed)
             .flatten()
             .filter(|&region| {
-                self.layout
-                    .as_ref()
-                    .filter(|layout| layout.key == self.surface_key())
-                    .is_some_and(|layout| {
-                        matches!(
-                            layout.menu_command(region),
-                            Some(wrist_menu::Command::Slider(_))
-                        )
-                    })
+                self.current_layout().is_some_and(|layout| {
+                    matches!(
+                        layout.menu_command(region),
+                        Some(wrist_menu::Command::Slider(_))
+                    )
+                })
             });
         let hit = point.and_then(|point| {
             if self.closed && matches!(self.panel, 4 | 5 | 9 | 13 | 14) {
                 return None;
             }
-            let layout = self
-                .layout
-                .as_ref()
-                .filter(|layout| layout.key == self.surface_key())?;
+            let layout = self.current_layout()?;
             let region = ui_driver::resolve_hit_region(
                 key.surface,
                 layout,
@@ -953,9 +950,7 @@ impl Preview {
             && self.panel == 0
             && self.controls.items[0].requested
             && matches!(
-                self.layout
-                    .as_ref()
-                    .filter(|layout| layout.key == self.surface_key())
+                self.current_layout()
                     .and_then(|layout| layout.menu_command(0)),
                 Some(wrist_menu::Command::Control(
                     ControlAction::SetWristEnabled(_)
@@ -1134,12 +1129,8 @@ impl Preview {
         controller: Pose,
         effects: &mut Vec<Effect>,
     ) {
-        let current_layout = self
-            .layout
-            .as_ref()
-            .filter(|layout| layout.key == self.surface_key());
         match self.panel {
-            0 => match ui_driver::route_menu_event(event, current_layout) {
+            0 => match ui_driver::route_menu_event(event, self.current_layout()) {
                 MenuEventOutcome::Pressed(region) => self.pressed = Some(region),
                 MenuEventOutcome::LongPress => effects.extend(self.place(Mode::World)),
                 MenuEventOutcome::Command(command) => {
@@ -1179,7 +1170,8 @@ impl Preview {
                 Kind::Down => self.pressed = Some(event.hit.region),
                 Kind::Up => {
                     self.pressed = None;
-                    let command = current_layout
+                    let command = self
+                        .current_layout()
                         .and_then(|layout| {
                             layout
                                 .regions
@@ -1804,16 +1796,18 @@ impl Preview {
             .placement()
             .revision();
         let mut view = self.surface_view().ok_or("Unknown preview panel")?;
-        if self
-            .surface
-            .as_ref()
-            .is_some_and(|state| state.key == self.surface_key() && !state.view.same_layout(&view))
+        let same_generation = self.surface_generation == Some(self.generation);
+        if same_generation
+            && self.surface.as_ref().is_some_and(|state| {
+                state.key == self.surface_key() && !state.view.same_layout(&view)
+            })
         {
             self.layout_changed();
             view = self.surface_view().ok_or("Unknown preview panel")?;
         }
         let key = self.surface_key();
-        let scroll_key = ui_driver::resolve_scroll_key(self.surface.as_ref(), key, &view);
+        let prev_surface = same_generation.then_some(self.surface.as_ref()).flatten();
+        let scroll_key = ui_driver::resolve_scroll_key(prev_surface, key, &view);
         let state = SurfaceState {
             key,
             scroll_key,
@@ -1823,17 +1817,19 @@ impl Preview {
             pointer: self.cursor,
         };
         let surface_id = self.surface_id().ok_or("Unknown preview panel")?;
+        let prev_layout = same_generation.then_some(self.layout.as_ref()).flatten();
         let (layout, draw) = self.driver.render_surface(
             surface_id,
             &state,
             &mut self.runtime,
-            self.layout.as_ref(),
+            prev_layout,
             Instant::now(),
         )?;
         self.page_count = layout.page_count;
         self.layout = Some(layout);
         self.draw_list = Some(draw);
         self.surface = Some(state);
+        self.surface_generation = Some(self.generation);
         self.frame_id = self.frame_id.wrapping_add(1).max(1);
         self.frame_rgba = None;
         self.dirty = false;

@@ -1,4 +1,4 @@
-//! Platform-neutral surface identity, layout and bridge validation.
+//! Platform-neutral surface identity, layout, and in-process geometry validation.
 //! Only OCR-specific view payloads remain gated with their platform implementation.
 use super::dashboard::DashboardCommand;
 #[cfg(windows)]
@@ -14,12 +14,14 @@ use super::{
 use super::{
     ocr_plane::OcrScene, ocr_progress::ProgressView, ocr_wrist::View, wrist_labels::WristLabels,
 };
-use serde::{Deserialize, Serialize};
 #[cfg(any(windows, linux_vr, test))]
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    not(all(windows, debug_assertions, feature = "vr-preview")),
+    allow(dead_code)
+)]
 pub enum SurfaceId {
     Menu,
     Dialogue,
@@ -94,15 +96,13 @@ impl SurfaceId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SurfaceKey {
-    pub generation: u32,
     pub revision: u32,
 }
 
 #[cfg(any(windows, linux_vr, test))]
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EditSurfaceOverlay {
     pub title: String,
     pub scale_label: String,
@@ -113,7 +113,7 @@ pub struct EditSurfaceOverlay {
 }
 
 #[cfg(any(windows, linux_vr, test))]
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EditToolbarView {
     pub title: String,
     pub target_label: String,
@@ -138,8 +138,7 @@ pub struct EditToolbarView {
 }
 
 #[cfg(any(windows, linux_vr, test))]
-#[derive(Clone, PartialEq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, PartialEq)]
 pub enum SurfaceView {
     PlayerAudio {
         dark: bool,
@@ -319,7 +318,7 @@ impl SurfaceView {
 }
 
 #[cfg(any(windows, linux_vr, test))]
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq)]
 pub struct SurfaceState {
     pub key: SurfaceKey,
     pub scroll_key: SurfaceKey,
@@ -366,20 +365,15 @@ pub(crate) fn reader_identity(_view: &SurfaceView) -> Option<ReaderIdentity> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(test, derive(Deserialize, Serialize))]
 pub struct Region {
     pub id: u8,
     pub bounds: [f32; 4],
-    #[cfg_attr(test, serde(default))]
     pub circle: bool,
-    #[cfg_attr(test, serde(default, skip_serializing_if = "Option::is_none"))]
     pub dashboard: Option<DashboardCommand>,
-    #[cfg_attr(test, serde(default, skip_serializing_if = "Option::is_none"))]
     pub menu: Option<super::wrist_menu::Command>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(test, derive(Deserialize, Serialize))]
 pub struct Panel {
     pub bounds: [f32; 4],
     pub radius: [f32; 2],
@@ -404,13 +398,10 @@ impl Panel {
 }
 
 #[derive(Debug, Clone)]
-#[cfg_attr(test, derive(Deserialize, Serialize))]
 pub struct SurfaceLayout {
     pub key: SurfaceKey,
     pub regions: Vec<Region>,
-    #[cfg_attr(test, serde(default, skip_serializing_if = "Option::is_none"))]
     pub menu_bounds: Option<[f32; 4]>,
-    #[cfg_attr(test, serde(default, skip_serializing_if = "Vec::is_empty"))]
     pub panels: Vec<Panel>,
     #[cfg_attr(
         not(any(windows, debug_assertions, test, feature = "vr-preview")),
@@ -418,24 +409,14 @@ pub struct SurfaceLayout {
     )]
     pub page_count: usize,
     #[cfg_attr(not(any(windows, debug_assertions, test)), allow(dead_code))]
-    #[cfg_attr(test, serde(default, skip_serializing_if = "Vec::is_empty"))]
     pub unplaced: Vec<usize>,
-    #[cfg_attr(not(any(debug_assertions, test)), allow(dead_code))]
-    #[cfg_attr(test, serde(default, skip_serializing_if = "Option::is_none"))]
-    pub capture_bounds: Option<[u32; 4]>,
 }
 
 impl SurfaceLayout {
     #[cfg(any(debug_assertions, test))]
     pub fn validate(&self, surface: SurfaceId) -> Result<(), String> {
-        if let Some([l, t, r, b]) = self.capture_bounds {
-            let (width, height) = surface.size();
-            if surface != SurfaceId::OcrResult || l >= r || t >= b || r > width || b > height {
-                return Err("Invalid OCR capture bounds".into());
-            }
-        }
         if self.regions.len() > surface.region_count()
-            || !(1..=10000).contains(&self.page_count)
+            || self.page_count == 0
             || surface.region_count() == 0 && self.page_count != 1
         {
             return Err("Invalid surface layout size".into());
@@ -483,8 +464,7 @@ impl SurfaceLayout {
                 return Err("Invalid surface panel contour".into());
             }
         }
-        if self.unplaced.len() > 256
-            || surface != SurfaceId::OcrResult && !self.unplaced.is_empty()
+        if surface != SurfaceId::OcrResult && !self.unplaced.is_empty()
             || self
                 .unplaced
                 .iter()
@@ -657,35 +637,52 @@ mod tests {
             panels: vec![],
             page_count: 1,
             unplaced: vec![],
-            capture_bounds: None,
         }
     }
 
     #[test]
     fn expanded_menu_keeps_capsule_and_panel_hits_separate() {
+        use crate::vr_overlay::{player_display, wrist_menu};
         assert_eq!(SurfaceId::Menu.size(), (1920, 384));
         assert_eq!(SurfaceId::MenuPanel.size(), (1280, 1024));
-        let capsule: SurfaceLayout = serde_json::from_value(serde_json::json!({
-            "key": {"generation": 1, "revision": 1},
-            "regions": [
-                {"id": 4, "bounds": [0.6, 176. / 384., 0.6 + 160. / 1920., 336. / 384.], "circle": true, "menu": {"page": "players"}}
-            ],
-            "menu_bounds": [16. / 1920., 136. / 384., 1904. / 1920., 376. / 384.],
-            "page_count": 1
-        })).unwrap();
+        let capsule = SurfaceLayout {
+            key: SurfaceKey { revision: 1 },
+            regions: vec![Region {
+                id: 4,
+                bounds: [0.6, 176. / 384., 0.6 + 160. / 1920., 336. / 384.],
+                circle: true,
+                dashboard: None,
+                menu: Some(wrist_menu::Command::Page(wrist_menu::Page::Players)),
+            }],
+            menu_bounds: Some([16. / 1920., 136. / 384., 1904. / 1920., 376. / 384.]),
+            panels: vec![],
+            page_count: 1,
+            unplaced: vec![],
+        };
         capsule.validate(SurfaceId::Menu).unwrap();
         assert!(capsule.pointer_contains([0.5, 256. / 384.]));
         assert!(!capsule.pointer_contains([0.5, 100. / 384.]));
         assert!(capsule.validate(SurfaceId::Dialogue).is_err());
 
-        let panel: SurfaceLayout = serde_json::from_value(serde_json::json!({
-            "key": {"generation": 1, "revision": 1},
-            "regions": [
-                {"id": 17, "bounds": [0.1, 0.3, 0.4, 0.4], "menu": {"display": {"show_all_tracks": null}}}
-            ],
-            "panels": [{"bounds": [16. / 1280., 16. / 1024., 1264. / 1280., 1008. / 1024.], "radius": [32. / 1280., 32. / 1024.]}],
-            "page_count": 1
-        })).unwrap();
+        let panel = SurfaceLayout {
+            key: SurfaceKey { revision: 1 },
+            regions: vec![Region {
+                id: 17,
+                bounds: [0.1, 0.3, 0.4, 0.4],
+                circle: false,
+                dashboard: None,
+                menu: Some(wrist_menu::Command::Display(
+                    player_display::Action::ShowAllTracks(()),
+                )),
+            }],
+            menu_bounds: None,
+            panels: vec![Panel {
+                bounds: [16. / 1280., 16. / 1024., 1264. / 1280., 1008. / 1024.],
+                radius: [32. / 1280., 32. / 1024.],
+            }],
+            page_count: 1,
+            unplaced: vec![],
+        };
         panel.validate(SurfaceId::MenuPanel).unwrap();
         assert!(panel.pointer_contains([0.5, 0.5]));
         assert_eq!(panel.hit([0.2, 0.35]), Some(17));
@@ -695,10 +692,7 @@ mod tests {
     #[test]
     fn photo_gesture_region_keeps_the_personnel_navigation_region() {
         use crate::vr_overlay::{control_protocol::ControlAction, wrist_menu};
-        let mut layout = layout(SurfaceKey {
-            generation: 1,
-            revision: 1,
-        });
+        let mut layout = layout(SurfaceKey { revision: 1 });
         let gesture = wrist_menu::Command::Control(ControlAction::SetOcrGestureEnabled(false));
         layout.regions[0].id = 4;
         layout.regions[0].menu = Some(wrist_menu::Command::Page(wrist_menu::Page::Players));
@@ -726,10 +720,7 @@ mod tests {
             player_display::Action,
             wrist_menu::{Command, Slider, SliderAction},
         };
-        let mut layout = layout(SurfaceKey {
-            generation: 1,
-            revision: 1,
-        });
+        let mut layout = layout(SurfaceKey { revision: 1 });
         layout.regions[0] = Region {
             id: 32,
             bounds: [0.1, 0.4, 0.9, 0.5],
@@ -763,10 +754,7 @@ mod tests {
             control_protocol::ControlAction,
             wrist_menu::{Command, Slider, SliderAction},
         };
-        let mut menu_layout = layout(SurfaceKey {
-            generation: 1,
-            revision: 1,
-        });
+        let mut menu_layout = layout(SurfaceKey { revision: 1 });
         let network = ControlAction::SetNetworkCaptureRunning(true);
         menu_layout.regions[0] = Region {
             id: network.region_id(),
@@ -777,10 +765,7 @@ mod tests {
         };
         menu_layout.validate(SurfaceId::Menu).unwrap();
 
-        let mut panel_layout = layout(SurfaceKey {
-            generation: 1,
-            revision: 1,
-        });
+        let mut panel_layout = layout(SurfaceKey { revision: 1 });
         panel_layout.regions[0] = Region {
             id: 32,
             bounds: [0.1, 0.4, 0.9, 0.5],
@@ -799,10 +784,7 @@ mod tests {
 
     #[test]
     fn malformed_and_overlapping_regions_are_rejected() {
-        let key = SurfaceKey {
-            generation: 1,
-            revision: 1,
-        };
+        let key = SurfaceKey { revision: 1 };
         let mut value = layout(key);
         assert!(value.validate(SurfaceId::Menu).is_ok());
         value.regions.push(value.regions[0].clone());
@@ -814,10 +796,7 @@ mod tests {
 
     #[test]
     fn dialogue_toolbar_accepts_the_follow_button_with_the_existing_controls() {
-        let mut value = layout(SurfaceKey {
-            generation: 1,
-            revision: 1,
-        });
+        let mut value = layout(SurfaceKey { revision: 1 });
         value.regions = [
             (0, 0.05, 0.55),
             (1, 0.6, 0.7),
@@ -839,10 +818,7 @@ mod tests {
 
     #[test]
     fn menu_background_bounds_require_a_valid_capsule() {
-        let mut value = layout(SurfaceKey {
-            generation: 1,
-            revision: 1,
-        });
+        let mut value = layout(SurfaceKey { revision: 1 });
         value.regions.clear();
         value.menu_bounds = Some([0.015625, 0.03125, 0.984375, 0.96875]);
         assert!(value.validate(SurfaceId::Menu).is_ok());
@@ -861,17 +837,13 @@ mod tests {
 
     #[test]
     fn passive_surfaces_cannot_publish_input_regions_or_pages() {
-        let key = SurfaceKey {
-            generation: 1,
-            revision: 1,
-        };
-        for name in [
-            "ocr_progress",
-            "dashboard_thumbnail",
-            "ocr_selection",
-            "ocr_result",
+        let key = SurfaceKey { revision: 1 };
+        for surface in [
+            SurfaceId::OcrProgress,
+            SurfaceId::DashboardThumbnail,
+            SurfaceId::OcrSelection,
+            SurfaceId::OcrResult,
         ] {
-            let surface: SurfaceId = serde_json::from_value(serde_json::json!(name)).unwrap();
             let mut value = SurfaceLayout {
                 key,
                 regions: vec![],
@@ -879,7 +851,6 @@ mod tests {
                 panels: vec![],
                 page_count: 1,
                 unplaced: vec![],
-                capture_bounds: None,
             };
             assert!(value.validate(surface).is_ok());
             assert_eq!(value.hit([0.5, 0.5]), None);
@@ -893,10 +864,7 @@ mod tests {
 
     #[test]
     fn dashboard_regions_keep_their_dom_ids_and_require_dashboard_commands() {
-        let mut value = layout(SurfaceKey {
-            generation: 1,
-            revision: 1,
-        });
+        let mut value = layout(SurfaceKey { revision: 1 });
         value.regions[0].id = 42;
         value.regions[0].circle = false;
         value.regions[0].menu = None;
