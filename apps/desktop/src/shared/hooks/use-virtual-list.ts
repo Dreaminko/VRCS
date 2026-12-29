@@ -16,7 +16,62 @@ export const DEFAULT_OVERSCAN_ITEMS = 6;
 
 const DEFAULT_VIEWPORT_HEIGHT = 760;
 const OFFSET_EPSILON = 0.5;
+const MIN_CACHED_ITEM_SIZES = 512;
 const NOOP_MEASURE_ELEMENT = () => {};
+
+function resolveItemKey(index: number, getItemKey?: (index: number) => Key): Key {
+  return getItemKey ? getItemKey(index) : index;
+}
+
+function listContainsEitherKey(
+  count: number,
+  getItemKey: ((index: number) => Key) | undefined,
+  firstTarget: Key | null,
+  secondTarget: Key | null,
+): boolean {
+  // Scan inward from both ends so append + front-eviction matches prevLastKey in O(1).
+  for (let left = 0, right = count - 1; left <= right; left += 1, right -= 1) {
+    const leftKey = resolveItemKey(left, getItemKey);
+    if (leftKey === firstTarget || leftKey === secondTarget) return true;
+    if (right !== left) {
+      const rightKey = resolveItemKey(right, getItemKey);
+      if (rightKey === firstTarget || rightKey === secondTarget) return true;
+    }
+  }
+  return false;
+}
+
+function findIndexByKey(
+  count: number,
+  getItemKey: ((index: number) => Key) | undefined,
+  targetKey: Key,
+): number {
+  for (let index = 0; index < count; index += 1) {
+    if (resolveItemKey(index, getItemKey) === targetKey) return index;
+  }
+  return -1;
+}
+
+export function pruneStaleItemSizes(
+  itemSizeCache: Map<Key, number>,
+  count: number,
+  getItemKey?: (index: number) => Key,
+): void {
+  if (itemSizeCache.size === 0) return;
+  if (count <= 0) {
+    itemSizeCache.clear();
+    return;
+  }
+  const activeKeys = new Set<Key>();
+  for (let index = 0; index < count; index += 1) {
+    activeKeys.add(resolveItemKey(index, getItemKey));
+  }
+  for (const key of itemSizeCache.keys()) {
+    if (!activeKeys.has(key)) {
+      itemSizeCache.delete(key);
+    }
+  }
+}
 
 export type VirtualRenderSegment =
   | { type: "spacer"; key: string; height: number }
@@ -292,8 +347,8 @@ export function useVirtualList<TScrollElement extends HTMLElement = HTMLElement>
   }, [count, getScrollElement, listRef, shouldVirtualize, virtualizer]);
 
   // Synchronize bottom anchoring and reading-history anchor preservation across list updates.
-  const firstKey = count > 0 ? (getItemKey ? getItemKey(0) : 0) : null;
-  const lastKey = count > 0 ? (getItemKey ? getItemKey(count - 1) : count - 1) : null;
+  const firstKey = count > 0 ? resolveItemKey(0, getItemKey) : null;
+  const lastKey = count > 0 ? resolveItemKey(count - 1, getItemKey) : null;
 
   useLayoutEffect(() => {
     const scrollElement = getScrollElement();
@@ -301,16 +356,22 @@ export function useVirtualList<TScrollElement extends HTMLElement = HTMLElement>
     const prevFirstKey = prevFirstKeyRef.current;
     const prevLastKey = prevLastKeyRef.current;
     const listPopulated = prevCount === 0 && count > 0;
-    const measurements = shouldVirtualize ? virtualizer.measurementsCache : [];
     const listReset = prevCount > 0 && (count === 0 || (
       firstKey !== prevFirstKey
       && lastKey !== prevLastKey
-      && !measurements.some((m) => m.key === prevFirstKey || m.key === prevLastKey)
+      && (!shouldVirtualize || !listContainsEitherKey(count, getItemKey, prevFirstKey, prevLastKey))
     ));
 
     prevCountRef.current = count;
     prevFirstKeyRef.current = firstKey;
     prevLastKeyRef.current = lastKey;
+
+    if (
+      listReset
+      || virtualizer.itemSizeCache.size > Math.max(count * 2, MIN_CACHED_ITEM_SIZES)
+    ) {
+      pruneStaleItemSizes(virtualizer.itemSizeCache, shouldVirtualize ? count : 0, getItemKey);
+    }
 
     if (count === 0) {
       hasInitializedBottomRef.current = false;
@@ -351,7 +412,10 @@ export function useVirtualList<TScrollElement extends HTMLElement = HTMLElement>
 
       const pending = pendingPrependAnchorRef.current;
       if (pending) {
-        const nextMeasurement = measurements.find((m) => m.key === pending.key);
+        const anchorIndex = findIndexByKey(count, getItemKey, pending.key);
+        const nextMeasurement = anchorIndex >= 0
+          ? virtualizer.measurementsCache[anchorIndex]
+          : undefined;
         if (!nextMeasurement || pending.remainingPasses <= 0) {
           pendingPrependAnchorRef.current = null;
         } else {

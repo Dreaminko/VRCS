@@ -6,6 +6,7 @@ import {
   buildVirtualSegments,
   DEFAULT_OVERSCAN_ITEMS,
   measureElementHeight,
+  pruneStaleItemSizes,
   VIRTUALIZE_MIN_ITEMS,
   type VirtualRenderSegment,
 } from "../src/shared/hooks/use-virtual-list.ts";
@@ -171,4 +172,22 @@ test("buildVirtualSegments computes exact zero-gap spacers for learning lists", 
   assert.equal(bottomBuilt.bottomSpacerHeight, 0);
   assert.equal(bottomBuilt.segments.at(-1)?.type, "item");
   assert.equal(totalSegmentHeight(bottomBuilt.segments, heights, 0), expectedTotal);
+});
+
+test("pruneStaleItemSizes evicts front-evicted and reset keys while keeping active measurements", () => {
+  const cache = new Map<string | number, number>([
+    ["id:1", 84],
+    ["id:2", 96],
+    ["id:3", 72],
+    ["id:4", 110],
+  ]);
+  const active = ["id:3", "id:4", "id:5"];
+  pruneStaleItemSizes(cache, active.length, (i) => active[i]);
+  assert.deepEqual([...cache.entries()], [
+    ["id:3", 72],
+    ["id:4", 110],
+  ]);
+
+  pruneStaleItemSizes(cache, 0, (i) => active[i]);
+  assert.equal(cache.size, 0);
 });
