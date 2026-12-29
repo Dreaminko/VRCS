@@ -5,25 +5,22 @@ use crate::config::AppConfig;
 use crate::runtime::AppState;
 
 mod capture;
-mod external_api;
 pub(crate) mod lan_display;
-mod lan_server;
-mod mcp;
+mod listeners;
 mod model_directory;
 mod model_switch;
-mod osc_inbound;
 mod persisted_config;
 mod post_commit;
 mod qwen_runtime;
 mod validation;
 
 use capture::CaptureChange;
-use external_api::ExternalApiChange;
 use lan_display::LanDisplayChange;
-use lan_server::LanServerChange;
-use mcp::McpChange;
+use listeners::ListenerChanges;
+pub(crate) use listeners::{
+    reload_external_api_runtime, reload_lan_server_runtime, reload_mcp_runtime,
+};
 use model_directory::ModelDirectoryChange;
-use osc_inbound::OscInboundChange;
 use persisted_config::PersistedConfigChange;
 use post_commit::PostCommitUpdates;
 use qwen_runtime::QwenRuntimeChange;
@@ -42,11 +39,8 @@ pub(crate) struct SettingsChangePlan {
     model_directory: ModelDirectoryChange,
     asr_runtime: QwenRuntimeChange,
     persisted_config: PersistedConfigChange,
-    external_api: ExternalApiChange,
-    mcp: McpChange,
-    lan_server: LanServerChange,
+    listeners: ListenerChanges,
     lan_display: LanDisplayChange,
-    osc_inbound: OscInboundChange,
     post_commit: PostCommitUpdates,
     previous_language_session: Option<crate::language_session::ActiveLanguageSession>,
     language_session_applied: bool,
@@ -178,11 +172,8 @@ impl SettingsChangePlan {
             model_directory.changed,
             capture.reload && capture.resume,
         );
-        let external_api = ExternalApiChange::between(&effective_current, &effective_candidate);
-        let mcp = McpChange::between(&effective_current, &effective_candidate);
-        let lan_server = LanServerChange::between(&effective_current, &effective_candidate);
+        let listeners = ListenerChanges::between(&effective_current, &effective_candidate);
         let lan_display = LanDisplayChange::between(&effective_current, &effective_candidate);
-        let osc_inbound = OscInboundChange::between(&effective_current, &effective_candidate);
         let post_commit = PostCommitUpdates::between(&effective_current, &effective_candidate);
 
         Ok(Box::new(Self {
@@ -194,11 +185,8 @@ impl SettingsChangePlan {
             model_directory,
             asr_runtime,
             persisted_config: PersistedConfigChange::default(),
-            external_api,
-            mcp,
-            lan_server,
+            listeners,
             lan_display,
-            osc_inbound,
             post_commit,
             previous_language_session,
             language_session_applied: false,
@@ -262,36 +250,12 @@ impl SettingsChangePlan {
             return Err(self.rollback_or(state, error).await);
         }
 
-        if let Err(error) = self
-            .external_api
-            .apply(state, &self.effective_candidate)
-            .await
-        {
-            return Err(self.rollback_or(state, error).await);
-        }
-
-        if let Err(error) = self.mcp.apply(state, &self.effective_candidate).await {
-            return Err(self.rollback_or(state, error).await);
-        }
-
-        if let Err(error) = self
-            .lan_server
-            .apply(state, &self.effective_candidate)
-            .await
-        {
+        if let Err(error) = self.listeners.apply(state, &self.effective_candidate).await {
             return Err(self.rollback_or(state, error).await);
         }
 
         if let Err(error) = self
             .lan_display
-            .apply(state, &self.effective_candidate)
-            .await
-        {
-            return Err(self.rollback_or(state, error).await);
-        }
-
-        if let Err(error) = self
-            .osc_inbound
             .apply(state, &self.effective_candidate)
             .await
         {
@@ -329,13 +293,6 @@ impl SettingsChangePlan {
         let mut errors = Vec::new();
         self.capture.stop_for_rollback(state).await;
         if let Err(error) = self
-            .osc_inbound
-            .rollback(state, &self.effective_current)
-            .await
-        {
-            errors.push(error);
-        }
-        if let Err(error) = self
             .lan_display
             .rollback(state, &self.effective_current)
             .await
@@ -343,17 +300,7 @@ impl SettingsChangePlan {
             errors.push(error);
         }
         if let Err(error) = self
-            .lan_server
-            .rollback(state, &self.effective_current)
-            .await
-        {
-            errors.push(error);
-        }
-        if let Err(error) = self.mcp.rollback(state, &self.effective_current).await {
-            errors.push(error);
-        }
-        if let Err(error) = self
-            .external_api
+            .listeners
             .rollback(state, &self.effective_current)
             .await
         {
@@ -396,30 +343,6 @@ impl SettingsChangePlan {
             Err(errors.join("; "))
         }
     }
-}
-
-pub(crate) async fn reload_external_api_runtime(
-    state: &Arc<AppState>,
-    config: &crate::config::ExternalApiConfig,
-    token: Option<String>,
-) -> Result<(), String> {
-    external_api::reload_external_api_runtime(state, config, token).await
-}
-
-pub(crate) async fn reload_mcp_runtime(
-    state: &Arc<AppState>,
-    config: &crate::config::McpConfig,
-    token: Option<String>,
-) -> Result<(), String> {
-    mcp::reload_mcp_runtime(state, config, token).await
-}
-
-pub(crate) async fn reload_lan_server_runtime(
-    state: &Arc<AppState>,
-    config: &crate::config::LanServerConfig,
-    token: Option<String>,
-) -> Result<(), String> {
-    lan_server::reload_lan_server_runtime(state, config, token).await
 }
 
 async fn restore_credential(

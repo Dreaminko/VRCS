@@ -79,22 +79,6 @@ pub(super) async fn commit_profile_candidate(
         .map_err(map_app_op_error)
 }
 
-pub(super) async fn reload_external_api_runtime(
-    state: &Arc<AppState>,
-    config: &crate::config::ExternalApiConfig,
-    token: Option<String>,
-) -> Result<(), String> {
-    settings_ops::reload_external_api_runtime(state, config, token).await
-}
-
-pub(super) async fn reload_mcp_runtime(
-    state: &Arc<AppState>,
-    config: &crate::config::McpConfig,
-    token: Option<String>,
-) -> Result<(), String> {
-    settings_ops::reload_mcp_runtime(state, config, token).await
-}
-
 fn revision_token(state: &Arc<AppState>, revision: u64) -> String {
     super::revision_token_for(&state.config, revision)
 }

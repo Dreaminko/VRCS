@@ -33,8 +33,12 @@ fn reload_external_api_if_active<'a>(
 ) -> ReloadFuture<'a> {
     Box::pin(async move {
         if config.external_api.enabled && config.external_api.require_token {
-            super::settings::reload_external_api_runtime(state, &config.external_api, Some(token))
-                .await?;
+            crate::app_ops::settings::reload_external_api_runtime(
+                state,
+                &config.external_api,
+                Some(token),
+            )
+            .await?;
         }
         Ok(())
     })
