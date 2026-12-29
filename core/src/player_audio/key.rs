@@ -245,6 +245,143 @@ fn scan_abort(error: ScanAbort) -> String {
     }
 }
 
+fn strip_prefix_ci<'a>(value: &'a str, prefix: &str) -> Option<&'a str> {
+    (value.len() >= prefix.len()
+        && value.is_char_boundary(prefix.len())
+        && value[..prefix.len()].eq_ignore_ascii_case(prefix))
+    .then(|| &value[prefix.len()..])
+}
+
+fn strip_volume_prefix<'a>(value: &'a str, prefix: &str) -> Option<&'a str> {
+    let prefix = prefix.trim_end_matches('\\');
+    if prefix.is_empty() {
+        return None;
+    }
+    strip_prefix_ci(value, prefix)?.strip_prefix('\\')
+}
+
+fn relative_pagefile_path(
+    raw_path: &str,
+    drive: &str,
+    dos_device: Option<&str>,
+    volume_guid: Option<&str>,
+) -> Option<Vec<String>> {
+    let stripped = strip_prefix_ci(raw_path, r"\??\")
+        .or_else(|| strip_prefix_ci(raw_path, r"\\?\"))
+        .unwrap_or(raw_path);
+    let rest = strip_volume_prefix(stripped, drive)
+        .or_else(|| dos_device.and_then(|dev| strip_volume_prefix(raw_path, dev)))
+        .or_else(|| {
+            let guid = volume_guid?;
+            let bare_guid = strip_prefix_ci(guid, r"\??\")
+                .or_else(|| strip_prefix_ci(guid, r"\\?\"))
+                .unwrap_or(guid);
+            strip_volume_prefix(stripped, bare_guid)
+        })?;
+    let parts: Vec<String> = rest.split('\\').map(str::to_string).collect();
+    if parts.is_empty()
+        || parts
+            .iter()
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return None;
+    }
+    Some(parts)
+}
+
+#[cfg(windows)]
+fn active_pagefile_paths() -> Vec<String> {
+    use windows::Win32::System::ProcessStatus::{ENUM_PAGE_FILE_INFORMATION, EnumPageFilesW};
+    use windows::core::{BOOL, PCWSTR};
+
+    unsafe extern "system" fn collect(
+        context: *mut std::ffi::c_void,
+        _info: *mut ENUM_PAGE_FILE_INFORMATION,
+        filename: PCWSTR,
+    ) -> BOOL {
+        if !context.is_null()
+            && !filename.is_null()
+            && let Ok(path) = unsafe { filename.to_string() }
+        {
+            let paths = unsafe { &mut *context.cast::<Vec<String>>() };
+            paths.push(path);
+        }
+        BOOL(1)
+    }
+
+    let mut paths = Vec::new();
+    let _ = unsafe { EnumPageFilesW(Some(collect), (&raw mut paths).cast()) };
+    paths
+}
+
+#[cfg(windows)]
+fn drive_dos_device(drive: &str) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::QueryDosDeviceW;
+    use windows::core::PCWSTR;
+
+    let wide: Vec<u16> = drive.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut buf = vec![0u16; 512];
+    let len = unsafe { QueryDosDeviceW(PCWSTR(wide.as_ptr()), Some(&mut buf)) } as usize;
+    if len == 0 {
+        return None;
+    }
+    let end = buf[..len.min(buf.len())]
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(len.min(buf.len()));
+    (end > 0).then(|| String::from_utf16_lossy(&buf[..end]))
+}
+
+#[cfg(windows)]
+fn drive_volume_guid(drive: &str) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::GetVolumeNameForVolumeMountPointW;
+    use windows::core::PCWSTR;
+
+    let root: Vec<u16> = format!("{drive}\\")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut buf = vec![0u16; 128];
+    unsafe { GetVolumeNameForVolumeMountPointW(PCWSTR(root.as_ptr()), &mut buf) }.ok()?;
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    (end > 0).then(|| String::from_utf16_lossy(&buf[..end]))
+}
+
+#[cfg(windows)]
+fn discover_drive_pagefiles(drive: &str) -> Vec<Vec<String>> {
+    let dos_device = drive_dos_device(drive);
+    let volume_guid = drive_volume_guid(drive);
+    let mut matched = Vec::new();
+    for raw in active_pagefile_paths() {
+        if let Some(parts) =
+            relative_pagefile_path(&raw, drive, dos_device.as_deref(), volume_guid.as_deref())
+            && !matched.iter().any(|existing: &Vec<String>| {
+                existing.len() == parts.len()
+                    && existing
+                        .iter()
+                        .zip(&parts)
+                        .all(|(a, b)| a.to_lowercase() == b.to_lowercase())
+            })
+        {
+            matched.push(parts);
+        }
+    }
+    if matched.is_empty() {
+        return vec![vec!["pagefile.sys".into()]];
+    }
+    if matched
+        .iter()
+        .any(|parts| parts.len() != 1 || !parts[0].eq_ignore_ascii_case("pagefile.sys"))
+    {
+        tracing::info!(
+            drive,
+            count = matched.len(),
+            "discovered active pagefile path(s) on selected drive"
+        );
+    }
+    matched
+}
+
 #[cfg(windows)]
 pub(super) fn acquire(
     pid: u32,
@@ -321,7 +458,8 @@ pub(super) fn acquire(
     let pager = Pager::new();
     let baseline = pager.modified_pages();
     let deadline = started + SCAN_TIMEOUT;
-    let mut previous_file_size = 0u64;
+    let pagefile_paths = discover_drive_pagefiles(drive);
+    let mut previous_file_sizes = vec![0u64; pagefile_paths.len()];
     // Try scanning after a single working-set trim first; only perform a second
     // trim + scan if the first pass misses and budget remains.
     for pass in 1..=2 {
@@ -355,72 +493,83 @@ pub(super) fn acquire(
         if stop.load(Ordering::Relaxed) {
             return Err("Player audio stopped".into());
         }
-        // Refresh extents after paging; a system-managed pagefile may grow.
-        let mut primary = match ntfs.take() {
-            Some(reader) => reader,
-            None => Ntfs::new(open()?)?,
-        };
-        let (file_size, extents) = primary.pagefile()?;
-        let priority_offset = if pass > 1 && file_size > previous_file_size {
-            previous_file_size
-        } else {
-            0
-        };
-        previous_file_size = file_size;
-        let worker_count = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .clamp(1, 8)
-            .min(file_size.div_ceil(SCAN_CHUNK) as usize)
-            .max(1);
-        let mut readers = Vec::with_capacity(worker_count);
-        for _ in 1..worker_count {
-            readers.push(primary.with_reader(open()?));
-        }
-        readers.push(primary);
-        let mut last_logged = Instant::now() - Duration::from_secs(5);
-        let mut last_status = Instant::now() - Duration::from_secs(1);
-        match scan_pagefile_until(
-            readers,
-            file_size,
-            &extents,
-            packets,
-            stop,
-            started,
-            deadline,
-            priority_offset,
-            |progress| {
-                if progress.stage == "verified" || last_logged.elapsed() >= Duration::from_secs(1) {
-                    tracing::info!(
-                        stage = progress.stage,
-                        scanned_mib = progress.scanned_bytes / MIB,
-                        total_mib = progress.total_bytes / MIB,
-                        elapsed_ms = progress.elapsed_ms,
-                        scan_elapsed_ms = progress.scan_elapsed_ms,
-                        workers = progress.workers,
-                        candidates = progress.candidates_tested,
-                        "player audio key acquisition progress"
-                    );
-                    last_logged = Instant::now();
+        let mut last_error = None;
+        for (index, path) in pagefile_paths.iter().enumerate() {
+            // Refresh extents after paging; a system-managed pagefile may grow.
+            let mut primary = match ntfs.take() {
+                Some(reader) => reader,
+                None => Ntfs::new(open()?)?,
+            };
+            let path_refs: Vec<&str> = path.iter().map(String::as_str).collect();
+            let (file_size, extents) = primary.file_extents(&path_refs)?;
+            let previous_file_size = previous_file_sizes[index];
+            let priority_offset = if pass > 1 && file_size > previous_file_size {
+                previous_file_size
+            } else {
+                0
+            };
+            previous_file_sizes[index] = file_size;
+            let worker_count = std::thread::available_parallelism()
+                .map_or(1, usize::from)
+                .clamp(1, 8)
+                .min(file_size.div_ceil(SCAN_CHUNK) as usize)
+                .max(1);
+            let mut readers = Vec::with_capacity(worker_count);
+            for _ in 1..worker_count {
+                readers.push(primary.with_reader(open()?));
+            }
+            readers.push(primary);
+            let mut last_logged = Instant::now() - Duration::from_secs(5);
+            let mut last_status = Instant::now() - Duration::from_secs(1);
+            match scan_pagefile_until(
+                readers,
+                file_size,
+                &extents,
+                packets,
+                stop,
+                started,
+                deadline,
+                priority_offset,
+                |progress| {
+                    if progress.stage == "verified"
+                        || last_logged.elapsed() >= Duration::from_secs(1)
+                    {
+                        tracing::info!(
+                            stage = progress.stage,
+                            scanned_mib = progress.scanned_bytes / MIB,
+                            total_mib = progress.total_bytes / MIB,
+                            elapsed_ms = progress.elapsed_ms,
+                            scan_elapsed_ms = progress.scan_elapsed_ms,
+                            workers = progress.workers,
+                            candidates = progress.candidates_tested,
+                            "player audio key acquisition progress"
+                        );
+                        last_logged = Instant::now();
+                    }
+                    if progress.stage == "verified"
+                        || last_status.elapsed() >= Duration::from_millis(100)
+                    {
+                        status.lock().expect("player status").key_scan = Some(progress);
+                        last_status = Instant::now();
+                    }
+                },
+            ) {
+                Ok(key) => return Ok(key),
+                Err(error) => {
+                    if stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
+                        return Err(error);
+                    }
+                    last_error = Some(error);
                 }
-                if progress.stage == "verified"
-                    || last_status.elapsed() >= Duration::from_millis(100)
-                {
-                    status.lock().expect("player status").key_scan = Some(progress);
-                    last_status = Instant::now();
-                }
-            },
-        ) {
-            Ok(key) => return Ok(key),
-            Err(error) => {
-                if pass == 2 || stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
-                    return Err(error);
-                }
-                tracing::info!(
-                    pass,
-                    "first-pass pagefile scan missed session key; retrying once"
-                );
             }
         }
+        if pass == 2 {
+            return Err(last_error.unwrap_or_else(|| "Pagefile scan failed".into()));
+        }
+        tracing::info!(
+            pass,
+            "first-pass pagefile scan missed session key; retrying once"
+        );
     }
     unreachable!("key scan loop always returns")
 }
@@ -838,6 +987,50 @@ mod tests {
         );
         assert!(
             chunk_offset_for_logical_index(total_chunks, total_chunks, priority_chunk).is_none()
+        );
+    }
+
+    #[test]
+    fn resolves_relative_pagefile_paths_for_drive_device_and_volume_guid() {
+        let dev = Some(r"\Device\HarddiskVolume3");
+        let guid = Some(r"\\?\Volume{11111111-2222-3333-4444-555555555555}\");
+        assert_eq!(
+            relative_pagefile_path(r"\??\C:\pagefile.sys", "C:", dev, guid),
+            Some(vec!["pagefile.sys".into()])
+        );
+        assert_eq!(
+            relative_pagefile_path(r"\??\c:\Pagefile\Sub\pagefile.sys", "C:", dev, guid),
+            Some(vec!["Pagefile".into(), "Sub".into(), "pagefile.sys".into()])
+        );
+        assert_eq!(
+            relative_pagefile_path(
+                r"\Device\HarddiskVolume3\分页文件\pagefile.sys",
+                "C:",
+                dev,
+                guid
+            ),
+            Some(vec!["分页文件".into(), "pagefile.sys".into()])
+        );
+        assert_eq!(
+            relative_pagefile_path(
+                r"\??\Volume{11111111-2222-3333-4444-555555555555}\Swap\pagefile.sys",
+                "C:",
+                dev,
+                guid
+            ),
+            Some(vec!["Swap".into(), "pagefile.sys".into()])
+        );
+        assert_eq!(
+            relative_pagefile_path(r"\Device\HarddiskVolume30\pagefile.sys", "C:", dev, guid),
+            None
+        );
+        assert_eq!(
+            relative_pagefile_path(r"\??\D:\Pagefile\pagefile.sys", "C:", dev, guid),
+            None
+        );
+        assert_eq!(
+            relative_pagefile_path(r"\??\C:\..\pagefile.sys", "C:", dev, guid),
+            None
         );
     }
 }

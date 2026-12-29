@@ -677,6 +677,7 @@ impl<R: Read + Seek> Ntfs<R> {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn pagefile(&mut self) -> Result<(u64, Vec<Run>), String> {
         self.file_extents(&["pagefile.sys"])
     }
