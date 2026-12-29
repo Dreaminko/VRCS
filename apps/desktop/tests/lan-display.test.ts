@@ -100,6 +100,13 @@ test("embedded LAN secondary display web assets provide inline Chatbox composer,
   assert.ok(js.includes("renderCustomDropdown"));
   assert.ok(css.includes(".dropdown-menu"));
 
+  // Landscape Fullscreen Compact Subtitles mode (Desktop CompactView parity)
+  assert.ok(js.includes("setLandscapeMode"));
+  assert.ok(js.includes("fitRecentCompactGroups"));
+  assert.ok(css.includes(".is-landscape-mode"));
+  assert.ok(css.includes(".compact-subtitle-stack"));
+  assert.ok(css.includes(".compact-font-stepper"));
+
   // Keyed incremental DOM & grouped translation deduplication & language-gated Ruby
   assert.ok(js.includes("renderedBubbles"));
   assert.ok(js.includes("source_group"));

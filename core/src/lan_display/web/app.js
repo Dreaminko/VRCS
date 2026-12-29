@@ -36,6 +36,11 @@
       copySuccess: "已复制到剪贴板",
       copyFailed: "复制失败",
       filterToggleLabel: "音源与语言筛选",
+      enterLandscapeBtn: "横向全屏模式",
+      exitLandscapeBtn: "退出横向全屏",
+      compactModeFit: "自动适配屏高",
+      compactModeScroll: "连续滚动字幕",
+      compactFontSize: "紧凑字幕字号",
       composerPlaceholder: "输入消息直接发送至 VRChat Chatbox…",
       expandComposer: "展开发送选项",
       collapseComposer: "收起发送选项",
@@ -151,6 +156,11 @@
       copySuccess: "已複製到剪貼簿",
       copyFailed: "複製失敗",
       filterToggleLabel: "音源與語言篩選",
+      enterLandscapeBtn: "橫向全螢幕模式",
+      exitLandscapeBtn: "退出橫向全螢幕",
+      compactModeFit: "自動適配螢幕",
+      compactModeScroll: "連續捲動字幕",
+      compactFontSize: "緊湊字幕字級",
       composerPlaceholder: "輸入訊息直接傳送至 VRChat Chatbox…",
       expandComposer: "展開傳送選項",
       collapseComposer: "收合傳送選項",
@@ -266,6 +276,11 @@
       copySuccess: "コピーしました",
       copyFailed: "コピーに失敗しました",
       filterToggleLabel: "ソース・言語フィルター",
+      enterLandscapeBtn: "横画面フルスクリーン",
+      exitLandscapeBtn: "フルスクリーン終了",
+      compactModeFit: "画面フィット表示",
+      compactModeScroll: "スクロール表示",
+      compactFontSize: "字幕フォントサイズ",
       composerPlaceholder: "VRChat Chatbox に直接入力して送信…",
       expandComposer: "送信オプションを開く",
       collapseComposer: "送信オプションを閉じる",
@@ -381,6 +396,11 @@
       copySuccess: "Copied to clipboard",
       copyFailed: "Copy failed",
       filterToggleLabel: "Filter sources & languages",
+      enterLandscapeBtn: "Landscape Fullscreen",
+      exitLandscapeBtn: "Exit Fullscreen",
+      compactModeFit: "Auto-fit Screen",
+      compactModeScroll: "Scrollable Stream",
+      compactFontSize: "Caption Font Size",
       composerPlaceholder: "Type a message for VRChat Chatbox…",
       expandComposer: "Expand send options",
       collapseComposer: "Collapse send options",
@@ -511,6 +531,10 @@
     copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+    maximize: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>',
+    minimize: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/></svg>',
+    fitRows: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 10h10"/><path d="M9 14h6"/></svg>',
+    scrollText: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
   };
 
@@ -520,6 +544,16 @@
     if (nav.includes("hant") || nav.includes("tw") || nav.includes("hk") || nav.includes("mo")) return "zh-Hant";
     if (nav.startsWith("zh")) return "zh-CN";
     return "en-US";
+  }
+
+  const COMPACT_FONT_MIN = 14;
+  const COMPACT_FONT_MAX = 64;
+  const COMPACT_FONT_DEFAULT = 26;
+
+  function normalizeCompactFontSize(size) {
+    const n = Number(size);
+    if (!Number.isFinite(n)) return COMPACT_FONT_DEFAULT;
+    return Math.max(COMPACT_FONT_MIN, Math.min(COMPACT_FONT_MAX, Math.round(n)));
   }
 
   function loadPrefs() {
@@ -541,6 +575,8 @@
         showSpeaker: parsed.showSpeaker !== false,
         showMic: parsed.showMic !== false,
         showChatbox: parsed.showChatbox !== false,
+        compactFontSize: normalizeCompactFontSize(parsed.compactFontSize),
+        compactScrollMode: parsed.compactScrollMode === "scroll" ? "scroll" : "fit",
       };
     } catch {
       return {
@@ -555,6 +591,8 @@
         showSpeaker: true,
         showMic: true,
         showChatbox: true,
+        compactFontSize: COMPACT_FONT_DEFAULT,
+        compactScrollMode: "fit",
       };
     }
   }
@@ -640,6 +678,12 @@
     filterMenuOpen: false,
     composerDetailsOpen: false,
     openDropdown: null, // { id: string, query: string } | null
+    landscapeMode: false,
+    compactChatboxOpen: false,
+    compactFontOpen: false,
+    compactHeaderIdle: false,
+    compactPinnedBottom: true,
+    compactSelectionFrozen: false,
     pinnedBottom: true,
     unreadCount: 0,
     keepAwake: false,
@@ -1003,6 +1047,13 @@
     root.setAttribute("data-scale", prefs.scale);
     root.setAttribute("lang", prefs.locale);
     root.style.setProperty("--vrcs-ruby-scale", String(state.ruby.font_scale || 0.55));
+    const cSize = normalizeCompactFontSize(prefs.compactFontSize);
+    root.style.setProperty("--compact-primary-size", `${cSize}px`);
+    root.style.setProperty("--compact-secondary-size", `${Math.round(cSize * 0.86)}px`);
+    const appRoot = document.getElementById("app");
+    if (appRoot) {
+      appRoot.classList.toggle("is-landscape-mode", Boolean(state.landscapeMode));
+    }
     const metaTheme = document.getElementById("meta-theme-color");
     if (metaTheme) {
       metaTheme.setAttribute(
@@ -1560,13 +1611,17 @@
       state.unreadCount += 1;
     }
     if (partialOnly) {
-      syncStagePartials();
-      syncStageEmpty();
+      if (state.landscapeMode) {
+        syncCompactStage();
+      } else {
+        syncStagePartials();
+        syncStageEmpty();
+      }
     } else {
       syncStage();
     }
     syncScrollLatestBtn();
-    if (state.pinnedBottom) {
+    if (!state.landscapeMode && state.pinnedBottom) {
       scrollToBottom(false);
     }
   }
@@ -1623,6 +1678,12 @@
             <div class="stage-partials" id="stage-partials"></div>
           </div>
         </main>
+        <section class="compact-stage" id="compact-stage" hidden>
+          <div class="compact-content" id="compact-content">
+            <div class="compact-subtitle-stack" id="compact-stack"></div>
+            <div class="compact-measurements" id="compact-measurements" aria-hidden="true"></div>
+          </div>
+        </section>
         <div class="scroll-btn-host" id="scroll-btn-host"></div>
         <footer class="composer-dock" id="composer-dock" hidden>
           <div class="composer-shell" id="composer-shell">
@@ -1650,6 +1711,7 @@
       <div id="toast-host"></div>
     `;
     bindStageScroll();
+    bindCompactStageObservers();
     bindPersistentComposerInput();
     bindComposerClearanceObserver();
   }
@@ -1657,6 +1719,10 @@
   function syncMainFragments() {
     applyThemeAndScale();
     if (shellMode !== "main") return;
+    const stageEl = document.getElementById("stage");
+    const compactEl = document.getElementById("compact-stage");
+    if (stageEl) stageEl.hidden = Boolean(state.landscapeMode);
+    if (compactEl) compactEl.hidden = !state.landscapeMode;
     syncTopbar();
     syncStage();
     syncScrollLatestBtn();
@@ -1695,12 +1761,15 @@
     const dock = document.getElementById("composer-dock");
     const shell = document.getElementById("composer-shell");
     if (!dock || dock.hidden || !shell) {
-      root.style.setProperty("--composer-clearance", "22px");
+      root.style.setProperty("--composer-clearance", state.landscapeMode ? "12px" : "22px");
+      if (state.landscapeMode) scheduleCompactReflow();
       return;
     }
-    const h = Math.max(54, Math.round(shell.getBoundingClientRect().height));
-    root.style.setProperty("--composer-clearance", `${h + 26}px`);
-    if (state.pinnedBottom) {
+    const h = Math.max(54, Math.round(shell.offsetHeight || 54));
+    root.style.setProperty("--composer-clearance", `${h + (state.landscapeMode ? 18 : 26)}px`);
+    if (state.landscapeMode) {
+      scheduleCompactReflow();
+    } else if (state.pinnedBottom) {
       const stage = document.getElementById("stage");
       if (stage) stage.scrollTop = stage.scrollHeight;
     }
@@ -1804,17 +1873,135 @@
     return { cls: "standby", text: t("statusStandby") };
   }
 
+  // Landscape Fullscreen Mode & Idle Chrome Management
+  let enteredNativeFullscreen = false;
+  let compactIdleTimer = null;
+
+  function wakeCompactHeader() {
+    if (!state.landscapeMode) return;
+    if (state.compactHeaderIdle) {
+      state.compactHeaderIdle = false;
+      const topbar = document.getElementById("topbar");
+      if (topbar) topbar.classList.remove("is-idle");
+    }
+    if (compactIdleTimer !== null) window.clearTimeout(compactIdleTimer);
+    if (state.compactFontOpen || state.compactChatboxOpen || state.composerDetailsOpen || state.activePanel) {
+      return;
+    }
+    compactIdleTimer = window.setTimeout(() => {
+      compactIdleTimer = null;
+      if (!state.landscapeMode || state.compactFontOpen || state.compactChatboxOpen || state.composerDetailsOpen) return;
+      state.compactHeaderIdle = true;
+      const topbar = document.getElementById("topbar");
+      if (topbar) topbar.classList.add("is-idle");
+    }, 3500);
+  }
+
+  async function setLandscapeMode(enable) {
+    if (enable) {
+      state.landscapeMode = true;
+      state.compactChatboxOpen = false;
+      state.compactFontOpen = false;
+      state.compactHeaderIdle = false;
+      state.compactPinnedBottom = true;
+      state.activePanel = null;
+      state.filterMenuOpen = false;
+      state.composerDetailsOpen = false;
+      closeDropdown(false);
+      syncMainFragments();
+      wakeCompactHeader();
+
+      const docEl = document.documentElement;
+      const reqFs = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+      if (typeof reqFs === "function" && !document.fullscreenElement && !document.webkitFullscreenElement) {
+        try {
+          await reqFs.call(docEl, { navigationUI: "hide" });
+          enteredNativeFullscreen = true;
+        } catch {
+          enteredNativeFullscreen = false;
+        }
+      }
+      if (screen.orientation && typeof screen.orientation.lock === "function") {
+        try { await screen.orientation.lock("landscape"); } catch { /* CSS portrait fallback handles rotation */ }
+      }
+      scheduleCompactReflow();
+      return;
+    }
+
+    state.landscapeMode = false;
+    state.compactChatboxOpen = false;
+    state.compactFontOpen = false;
+    state.compactHeaderIdle = false;
+    if (compactIdleTimer !== null) {
+      window.clearTimeout(compactIdleTimer);
+      compactIdleTimer = null;
+    }
+    closeDropdown(false);
+
+    if (screen.orientation && typeof screen.orientation.unlock === "function") {
+      try { screen.orientation.unlock(); } catch { /* ignore */ }
+    }
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      enteredNativeFullscreen = false;
+      const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+      if (typeof exitFs === "function") {
+        try { await exitFs.call(document); } catch { /* ignore */ }
+      }
+    }
+    syncMainFragments();
+    if (state.pinnedBottom) scrollToBottom(true);
+  }
+
   function syncTopbar() {
     const el = document.getElementById("topbar");
     if (!el) return;
     const perms = (state.hostConfig && state.hostConfig.effective_permissions) || {};
+    const canChat = Boolean(perms.allow_chatbox_send);
     const canTrans = Boolean(perms.allow_translation_control);
+    const status = resolveTopStatusPill();
+
+    if (state.landscapeMode) {
+      el.className = `topbar is-compact-topbar${state.compactHeaderIdle ? " is-idle" : ""}`;
+      const isFit = prefs.compactScrollMode !== "scroll";
+      const modeTitle = t(isFit ? "compactModeScroll" : "compactModeFit");
+      const cSize = normalizeCompactFontSize(prefs.compactFontSize);
+      const fontMenuHtml = state.compactFontOpen
+        ? `<div class="compact-font-menu" role="dialog" aria-label="${escapeHtml(t("compactFontSize"))}">
+            <div class="compact-font-stepper">
+              <button type="button" class="compact-font-step-btn" data-action="step-compact-font" data-delta="-2" ${cSize <= COMPACT_FONT_MIN ? "disabled" : ""}>−</button>
+              <span class="compact-font-value">${cSize}<small>px</small></span>
+              <button type="button" class="compact-font-step-btn" data-action="step-compact-font" data-delta="2" ${cSize >= COMPACT_FONT_MAX ? "disabled" : ""}>+</button>
+            </div>
+          </div>`
+        : "";
+
+      el.innerHTML = `<div class="compact-header">
+        <div class="compact-header-leading">
+          <div class="compact-status ${status.cls}">
+            <i aria-hidden="true"></i>
+            <span>${escapeHtml(status.text)}</span>
+          </div>
+        </div>
+        <div class="compact-window-actions">
+          ${canChat ? `<button type="button" class="compact-action-btn ${state.compactChatboxOpen ? "active" : ""}" aria-expanded="${state.compactChatboxOpen}" data-action="toggle-compact-chatbox" title="${escapeHtml(t("composerPlaceholder"))}" aria-label="${escapeHtml(t("composerPlaceholder"))}">${ICONS.chatbox}</button>` : ""}
+          <button type="button" class="compact-action-btn ${!isFit ? "active" : ""}" data-action="toggle-compact-scroll" title="${escapeHtml(modeTitle)}" aria-label="${escapeHtml(modeTitle)}">${isFit ? ICONS.fitRows : ICONS.scrollText}</button>
+          <div class="compact-font-control" id="compact-font-control">
+            <button type="button" class="compact-action-btn" aria-expanded="${state.compactFontOpen}" data-action="toggle-compact-font" title="${escapeHtml(t("compactFontSize"))}" aria-label="${escapeHtml(t("compactFontSize"))}">Aa</button>
+            ${fontMenuHtml}
+          </div>
+          <button type="button" class="compact-action-btn ${state.keepAwake ? "active" : ""}" data-action="toggle-awake" title="${escapeHtml(t("keepAwake"))}" aria-label="${escapeHtml(t("keepAwake"))}">${ICONS.awake}</button>
+          <button type="button" class="compact-action-btn compact-exit-btn" data-action="exit-landscape" title="${escapeHtml(t("exitLandscapeBtn"))}" aria-label="${escapeHtml(t("exitLandscapeBtn"))}">${ICONS.minimize}</button>
+        </div>
+      </div>`;
+      return;
+    }
+
+    el.className = "topbar";
     const langs = collectActiveTargetLanguages();
     if (prefs.targetFilter !== "all" && langs.length && !langs.includes(prefs.targetFilter)) {
       prefs.targetFilter = "all";
     }
     const filterCustomized = hasActiveFilterCustomization(langs);
-    const status = resolveTopStatusPill();
 
     const sourceChips = [];
     if (state.hostConfig.include_speaker) {
@@ -1872,6 +2059,7 @@
             </button>
             ${filterPopoverHtml}
           </div>
+          <button type="button" class="icon-btn" data-action="enter-landscape" title="${escapeHtml(t("enterLandscapeBtn"))}" aria-label="${escapeHtml(t("enterLandscapeBtn"))}">${ICONS.maximize}</button>
           <button type="button" class="icon-btn ${state.activePanel === "view" ? "active" : ""}" data-action="open-panel" data-panel="view" aria-label="${escapeHtml(t("viewDrawerTitle"))}">${ICONS.sliders}</button>
         </div>
       </div>
@@ -2227,12 +2415,244 @@
 
     syncStagePartials();
     syncStageEmpty();
+    if (state.landscapeMode) {
+      syncCompactStage();
+    }
+  }
+
+  // Landscape Fullscreen Compact Subtitles Stage (Desktop CompactView Parity)
+  let compactResizeObserver = null;
+  let compactReflowRaf = null;
+  let lastCompactSignature = "";
+
+  function scheduleCompactReflow() {
+    if (!state.landscapeMode) return;
+    if (compactReflowRaf !== null) cancelAnimationFrame(compactReflowRaf);
+    compactReflowRaf = requestAnimationFrame(() => {
+      compactReflowRaf = null;
+      lastCompactSignature = "";
+      syncCompactStage();
+    });
+  }
+
+  function bindCompactStageObservers() {
+    if (compactResizeObserver) {
+      compactResizeObserver.disconnect();
+      compactResizeObserver = null;
+    }
+    const contentEl = document.getElementById("compact-content");
+    if (contentEl && typeof ResizeObserver === "function") {
+      compactResizeObserver = new ResizeObserver(() => scheduleCompactReflow());
+      compactResizeObserver.observe(contentEl);
+    }
+    const stackEl = document.getElementById("compact-stack");
+    if (stackEl) {
+      stackEl.addEventListener("scroll", () => {
+        if (prefs.compactScrollMode !== "scroll") return;
+        const dist = stackEl.scrollHeight - stackEl.scrollTop - stackEl.clientHeight;
+        state.compactPinnedBottom = dist <= 24;
+      }, { passive: true });
+    }
+  }
+
+  function buildCompactGroups() {
+    const isScroll = prefs.compactScrollMode === "scroll";
+    const limit = isScroll ? 35 : 10;
+    const candidates = state.subtitles
+      .filter((s) => s.source !== "world" && isSourceLocallyVisible(s.source || "speaker"))
+      .slice(-limit);
+    const groups = [];
+
+    for (const sub of candidates) {
+      const src = sub.source || "speaker";
+      const info = speakerDisplayInfo(sub);
+      const speakerLabel = info.extra ? `${info.name} · ${info.extra}` : info.name;
+      const origLang = sub.language || sub.detected_language || null;
+      const origHint = computeSubtitleRubyHint(src, sub.translations);
+      const translations = collectSubtitleTranslations(sub, true);
+      const isTranslating = sub.id != null && state.translatingIds.has(sub.id);
+      const hasFailed = sub.id != null && state.failedTranslations.has(sub.id) && state.failedTranslations.get(sub.id).size > 0;
+      const origText = String(sub.text || "").trimEnd();
+      if (!origText && !translations.length) continue;
+      groups.push({
+        key: sub.id != null ? `sub:${sub.id}` : `local:${sub.created_at}`,
+        source: src,
+        speakerLabel,
+        origText,
+        origLang,
+        origHint,
+        origStreaming: false,
+        translations,
+        isTranslating,
+        hasFailed,
+      });
+    }
+
+    const visiblePartials = getVisiblePartials();
+    const filterLang = prefs.targetFilter;
+    for (const p of visiblePartials) {
+      const src = p.source || "speaker";
+      const info = speakerDisplayInfo(p);
+      const speakerLabel = info.extra ? `${info.name} · ${info.extra}` : info.name;
+      const origText = String(p.text || "").trimEnd();
+      const transText = String(p.translation || "").trimEnd();
+      const translations = transText && (filterLang === "all" || !p.target_language || p.target_language === filterLang)
+        ? [{ target_language: p.target_language || "", text: transText, streaming: true, groupCount: 0 }]
+        : [];
+      if (!origText && !translations.length) continue;
+      groups.push({
+        key: `partial:${src}:${p.utterance_id}`,
+        source: src,
+        speakerLabel,
+        origText,
+        origLang: p.language,
+        origHint: computeSubtitleRubyHint(src, null),
+        origStreaming: true,
+        translations,
+        isTranslating: false,
+        hasFailed: false,
+      });
+    }
+
+    return groups;
+  }
+
+  function renderCompactGroupRowHtml(group, isCurrent) {
+    const origRendered = group.origText
+      ? renderTextWithOptionalRuby(group.origText, group.origLang, group.origHint, group.key)
+      : { html: "", cls: "", sigToken: "empty" };
+    const origLangTag = contentLanguageTag(group.origLang || group.origHint);
+    const origLangAttr = origLangTag ? ` lang="${escapeHtml(origLangTag)}"` : "";
+    const origEllipsis = group.origStreaming ? '<span class="streaming-ellipsis" aria-hidden="true">…</span>' : "";
+
+    const showLangTag = group.translations.length > 1;
+    const transItems = group.translations.map((tr) => {
+      const streamKey = tr.streaming ? `tr:${group.key}:${tr.target_language}` : null;
+      const r = renderTextWithOptionalRuby(tr.text, tr.target_language, null, streamKey);
+      const tLang = contentLanguageTag(tr.target_language);
+      const tAttr = tLang ? ` lang="${escapeHtml(tLang)}"` : "";
+      const tag = showLangTag ? `<span class="trans-lang-tag">${escapeHtml(langLabel(tr.target_language))}</span>` : "";
+      const ellipsis = tr.streaming ? '<span class="streaming-ellipsis" aria-hidden="true">…</span>' : "";
+      return {
+        html: `${tag}${r.html}${ellipsis}`,
+        cls: r.cls,
+        attr: tAttr,
+        sig: `${tr.target_language}:${tr.streaming ? 1 : 0}:${r.sigToken}:${tr.text}`,
+      };
+    });
+
+    const pendingLine = !transItems.length && group.isTranslating
+      ? `<p class="compact-secondary">${escapeHtml(t("translating"))}<span class="streaming-ellipsis" aria-hidden="true">…</span></p>`
+      : !transItems.length && group.hasFailed
+        ? `<p class="compact-secondary caption-error">${escapeHtml(t("transFailed"))}</p>`
+        : "";
+
+    let linesHtml = "";
+    if (prefs.displayMode === "translation_only") {
+      if (transItems.length) {
+        linesHtml = transItems.map((item) => `<p class="compact-primary ${item.cls}"${item.attr}>${item.html}</p>`).join("");
+      } else {
+        linesHtml = (group.origText ? `<p class="compact-secondary ${origRendered.cls}"${origLangAttr}>${origRendered.html}${origEllipsis}</p>` : "") + pendingLine;
+      }
+    } else if (prefs.displayMode === "original_first") {
+      linesHtml = (group.origText ? `<p class="compact-primary ${origRendered.cls}"${origLangAttr}>${origRendered.html}${origEllipsis}</p>` : "")
+        + transItems.map((item) => `<p class="compact-secondary ${item.cls}"${item.attr}>${item.html}</p>`).join("")
+        + pendingLine;
+    } else {
+      if (transItems.length) {
+        linesHtml = transItems.map((item) => `<p class="compact-primary ${item.cls}"${item.attr}>${item.html}</p>`).join("")
+          + (group.origText ? `<p class="compact-secondary ${origRendered.cls}"${origLangAttr}>${origRendered.html}${origEllipsis}</p>` : "");
+      } else {
+        linesHtml = (group.origText ? `<p class="compact-primary ${origRendered.cls}"${origLangAttr}>${origRendered.html}${origEllipsis}</p>` : "") + pendingLine;
+      }
+    }
+
+    const rowCls = `compact-subtitle-row ${isCurrent ? "compact-subtitle-current" : "compact-subtitle-history"}`;
+    const html = `<div class="${rowCls}">
+      <div class="compact-speaker">${sourceIcon(group.source)}<span>${escapeHtml(group.speakerLabel)}</span></div>
+      ${linesHtml}
+    </div>`;
+    const sig = `${group.key}|${isCurrent ? 1 : 0}|${group.speakerLabel}|${origRendered.sigToken}|${group.origText}|${group.isTranslating ? 1 : 0}|${group.hasFailed ? 1 : 0}|${transItems.map((i) => i.sig).join(";")}`;
+    return { html, sig };
+  }
+
+  function fitRecentCompactGroups(heights, availableHeight, gap) {
+    let count = 0;
+    let used = 0;
+    for (let i = heights.length - 1; i >= 0 && availableHeight > 0; i -= 1) {
+      const next = used + (count > 0 ? gap : 0) + heights[i];
+      if (next > availableHeight) break;
+      used = next;
+      count += 1;
+    }
+    return Math.max(1, count);
+  }
+
+  function syncCompactStage() {
+    if (!state.landscapeMode || state.compactSelectionFrozen) return;
+    const contentEl = document.getElementById("compact-content");
+    const stackEl = document.getElementById("compact-stack");
+    const measureEl = document.getElementById("compact-measurements");
+    if (!contentEl || !stackEl || !measureEl) return;
+
+    const isScroll = prefs.compactScrollMode === "scroll";
+    stackEl.classList.toggle("compact-scrollable", isScroll);
+
+    const groups = buildCompactGroups();
+    if (!groups.length) {
+      measureEl.innerHTML = "";
+      const hintKey = state.captureState && state.captureState.capture_running
+        ? "emptyTitle"
+        : "statusStandby";
+      const emptySig = `empty|${prefs.locale}|${hintKey}`;
+      if (lastCompactSignature !== emptySig) {
+        lastCompactSignature = emptySig;
+        stackEl.innerHTML = `<div class="compact-subtitle-row compact-subtitle-current">
+          <p class="compact-primary compact-placeholder">${escapeHtml(t(hintKey))}</p>
+        </div>`;
+      }
+      return;
+    }
+
+    if (isScroll) {
+      measureEl.innerHTML = "";
+      const rendered = groups.map((g, idx) => renderCompactGroupRowHtml(g, idx === groups.length - 1));
+      const sig = `scroll|${prefs.compactFontSize}|${prefs.displayMode}|${rendered.map((r) => r.sig).join("||")}`;
+      if (lastCompactSignature !== sig) {
+        lastCompactSignature = sig;
+        stackEl.innerHTML = rendered.map((r) => r.html).join("");
+      }
+      if (state.compactPinnedBottom) {
+        stackEl.scrollTop = stackEl.scrollHeight;
+      }
+      return;
+    }
+
+    // Auto-fit mode: measure natural unclipped group heights and fit trailing groups cleanly
+    const availH = contentEl.clientHeight;
+    const measureRows = groups.map((g, idx) => renderCompactGroupRowHtml(g, idx === groups.length - 1));
+    const fullSig = `fit|${availH}|${contentEl.clientWidth}|${prefs.compactFontSize}|${prefs.displayMode}|${measureRows.map((r) => r.sig).join("||")}`;
+    if (lastCompactSignature === fullSig) return;
+    lastCompactSignature = fullSig;
+
+    measureEl.innerHTML = measureRows.map((r) => r.html).join("");
+    const heights = Array.from(measureEl.children).map((child) => child.offsetHeight);
+    const fitCount = availH > 0 ? fitRecentCompactGroups(heights, availH, 14) : 1;
+    const visibleSlice = groups.slice(-fitCount);
+    const finalRows = visibleSlice.map((g, idx) => renderCompactGroupRowHtml(g, idx === visibleSlice.length - 1));
+    stackEl.innerHTML = finalRows.map((r) => r.html).join("");
+    measureEl.innerHTML = "";
+
+    // If a single long paragraph exceeds viewport height, keep tail visible
+    if (stackEl.scrollHeight > stackEl.clientHeight) {
+      stackEl.scrollTop = stackEl.scrollHeight;
+    }
   }
 
   function syncScrollLatestBtn() {
     const el = document.getElementById("scroll-btn-host");
     if (!el) return;
-    if (state.pinnedBottom) {
+    if (state.pinnedBottom || state.landscapeMode) {
       if (el.innerHTML !== "") el.innerHTML = "";
       return;
     }
@@ -2304,20 +2724,53 @@
     }).join("");
   }
 
+  function isPortraitRotatedRoot(rootEl) {
+    return Boolean(
+      state.landscapeMode
+      && rootEl
+      && window.matchMedia("(orientation: portrait)").matches
+      && getComputedStyle(rootEl).transform !== "none",
+    );
+  }
+
   function positionDropdownMenu(menuEl, trigger) {
     const rect = trigger.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) {
       closeDropdown(false);
       return;
     }
-    const vw = window.innerWidth;
-    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-    const spaceBelow = vh - rect.bottom - 12;
-    const spaceAbove = rect.top - 12;
+    const rootEl = document.getElementById("app");
+    const rotated = isPortraitRotatedRoot(rootEl);
+    let localLeft;
+    let localTop;
+    let localBottom;
+    let localWidth;
+    let vw;
+    let vh;
+
+    if (rotated && rootEl) {
+      const rootRect = rootEl.getBoundingClientRect();
+      vw = rootEl.clientWidth;
+      vh = rootEl.clientHeight;
+      localWidth = trigger.offsetWidth;
+      localLeft = rect.top - rootRect.top;
+      localTop = rootRect.right - rect.right;
+      localBottom = localTop + trigger.offsetHeight;
+    } else {
+      vw = window.innerWidth;
+      vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      localWidth = rect.width;
+      localLeft = rect.left;
+      localTop = rect.top;
+      localBottom = rect.bottom;
+    }
+
+    const spaceBelow = vh - localBottom - 12;
+    const spaceAbove = localTop - 12;
     const placeAbove = spaceBelow < 190 && spaceAbove > spaceBelow;
-    const maxH = Math.min(280, Math.max(120, Math.floor(placeAbove ? spaceAbove : spaceBelow)));
-    const width = Math.min(vw - 20, Math.max(Math.round(rect.width), 200));
-    const left = Math.max(10, Math.min(Math.round(rect.left), vw - width - 10));
+    const maxH = Math.min(280, Math.max(110, Math.floor(placeAbove ? spaceAbove : spaceBelow)));
+    const width = Math.min(vw - 20, Math.max(Math.round(localWidth), 200));
+    const left = Math.max(10, Math.min(Math.round(localLeft), vw - width - 10));
 
     menuEl.setAttribute("data-side", placeAbove ? "above" : "below");
     menuEl.style.left = `${left}px`;
@@ -2325,10 +2778,10 @@
     menuEl.style.maxHeight = `${maxH}px`;
     if (placeAbove) {
       menuEl.style.top = "auto";
-      menuEl.style.bottom = `${Math.round(window.innerHeight - rect.top + 6)}px`;
+      menuEl.style.bottom = `${Math.round((rotated ? vh : window.innerHeight) - localTop + 6)}px`;
     } else {
       menuEl.style.bottom = "auto";
-      menuEl.style.top = `${Math.round(rect.bottom + 6)}px`;
+      menuEl.style.top = `${Math.round(localBottom + 6)}px`;
     }
   }
 
@@ -2437,7 +2890,9 @@
     const dock = document.getElementById("composer-dock");
     if (!dock) return;
     const perms = (state.hostConfig && state.hostConfig.effective_permissions) || {};
-    if (!perms.allow_chatbox_send) {
+    const visibleInCurrentMode = Boolean(perms.allow_chatbox_send)
+      && (!state.landscapeMode || state.compactChatboxOpen);
+    if (!visibleInCurrentMode) {
       dock.hidden = true;
       syncComposerClearance();
       return;
@@ -3178,6 +3633,16 @@
       closeDropdown(false);
     }
 
+    // Close compact font popover when clicking outside compact-font-control
+    if (state.compactFontOpen) {
+      const fontCtrl = document.getElementById("compact-font-control");
+      if (fontCtrl && !fontCtrl.contains(event.target)) {
+        state.compactFontOpen = false;
+        syncTopbar();
+        wakeCompactHeader();
+      }
+    }
+
     // Close filter popover when clicking outside filter-anchor
     if (state.filterMenuOpen) {
       const filterAnchor = document.getElementById("filter-anchor");
@@ -3255,6 +3720,57 @@
       syncComposerDetails(false);
       syncPanel();
       syncTopbar();
+      return;
+    }
+    if (action === "enter-landscape") {
+      await setLandscapeMode(true);
+      return;
+    }
+    if (action === "exit-landscape") {
+      await setLandscapeMode(false);
+      return;
+    }
+    if (action === "toggle-compact-chatbox") {
+      state.compactChatboxOpen = !state.compactChatboxOpen;
+      state.compactFontOpen = false;
+      if (!state.compactChatboxOpen) {
+        state.composerDetailsOpen = false;
+        closeDropdown(false);
+      }
+      syncTopbar();
+      syncComposerQuickBar();
+      syncComposerDetails(false);
+      wakeCompactHeader();
+      if (state.compactChatboxOpen) {
+        requestAnimationFrame(() => document.getElementById("composer-input")?.focus());
+      }
+      return;
+    }
+    if (action === "toggle-compact-scroll") {
+      prefs.compactScrollMode = prefs.compactScrollMode === "scroll" ? "fit" : "scroll";
+      state.compactPinnedBottom = true;
+      savePrefs();
+      syncTopbar();
+      lastCompactSignature = "";
+      syncCompactStage();
+      wakeCompactHeader();
+      return;
+    }
+    if (action === "toggle-compact-font") {
+      state.compactFontOpen = !state.compactFontOpen;
+      syncTopbar();
+      wakeCompactHeader();
+      return;
+    }
+    if (action === "step-compact-font") {
+      const delta = Number(target.getAttribute("data-delta") || "0");
+      prefs.compactFontSize = normalizeCompactFontSize(prefs.compactFontSize + delta);
+      savePrefs();
+      applyThemeAndScale();
+      syncTopbar();
+      lastCompactSignature = "";
+      syncCompactStage();
+      wakeCompactHeader();
       return;
     }
     if (action === "toggle-filter-menu") {
@@ -3606,6 +4122,11 @@
       if (state.openDropdown) {
         event.preventDefault();
         closeDropdown(true);
+      } else if (state.compactFontOpen) {
+        event.preventDefault();
+        state.compactFontOpen = false;
+        syncTopbar();
+        wakeCompactHeader();
       } else if (state.activePanel) {
         event.preventDefault();
         state.activePanel = null;
@@ -3621,7 +4142,51 @@
         syncComposerQuickBar();
         syncComposerDetails(false);
         document.getElementById("composer-input")?.focus();
+      } else if (state.landscapeMode && state.compactChatboxOpen) {
+        event.preventDefault();
+        state.compactChatboxOpen = false;
+        syncTopbar();
+        syncComposerQuickBar();
+        wakeCompactHeader();
+      } else if (state.landscapeMode) {
+        event.preventDefault();
+        void setLandscapeMode(false);
       }
+    }
+  });
+
+  // Sync native browser Fullscreen exit & wake idle compact header on user interaction
+  const onNativeFullscreenChange = () => {
+    const inFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!inFs && enteredNativeFullscreen && state.landscapeMode) {
+      enteredNativeFullscreen = false;
+      void setLandscapeMode(false);
+    } else if (state.landscapeMode) {
+      scheduleCompactReflow();
+    }
+  };
+  document.addEventListener("fullscreenchange", onNativeFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", onNativeFullscreenChange);
+
+  ["pointerdown", "pointermove", "touchstart", "wheel", "keydown"].forEach((evName) => {
+    document.addEventListener(evName, () => {
+      if (state.landscapeMode) wakeCompactHeader();
+    }, { passive: true });
+  });
+
+  document.addEventListener("selectionchange", () => {
+    if (!state.landscapeMode) return;
+    const compactEl = document.getElementById("compact-stage");
+    const sel = window.getSelection();
+    const hasSel = Boolean(
+      compactEl
+      && sel
+      && !sel.isCollapsed
+      && (compactEl.contains(sel.anchorNode) || compactEl.contains(sel.focusNode)),
+    );
+    if (hasSel !== state.compactSelectionFrozen) {
+      state.compactSelectionFrozen = hasSel;
+      if (!hasSel) scheduleCompactReflow();
     }
   });
 
@@ -3649,7 +4214,9 @@
       if (vv.offsetTop > 0) {
         window.scrollTo(0, 0);
       }
-      if (state.pinnedBottom) {
+      if (state.landscapeMode) {
+        scheduleCompactReflow();
+      } else if (state.pinnedBottom) {
         const stage = document.getElementById("stage");
         if (stage) stage.scrollTop = stage.scrollHeight;
       }
