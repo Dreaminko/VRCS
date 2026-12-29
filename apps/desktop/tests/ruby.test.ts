@@ -703,3 +703,178 @@ test("all four desktop locales define settings.ruby.confirmDelete with dictionar
     );
   }
 });
+
+test("RubyText short-circuits before calling useRubyAnnotation for disabled surfaces, overrides, and non-eligible text", async (t) => {
+  const key = `rubyGateTest${Math.random().toString(36).slice(2)}`;
+  let annotationCalls = 0;
+  let config = {
+    ...DEFAULT_RUBY_SETTINGS,
+    enabled: false,
+  };
+  let annotationResult: RubyAnnotation | null = {
+    language: "ja",
+    script: "hiragana",
+    has_ruby: true,
+    runs: [{ k: "ruby", b: "今日", r: "きょう" }, { k: "plain", t: "は" }],
+  };
+
+  Object.assign(globalThis, {
+    [key]: {
+      getConfig: () => config,
+      mayContainJapaneseRuby,
+      shouldReserveRubyLine,
+      onUseRubyAnnotation: () => {
+        annotationCalls += 1;
+        return annotationResult;
+      },
+    },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, key);
+  });
+
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("../src/ruby/RubyText.tsx", import.meta.url))],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    jsx: "automatic",
+    plugins: [{
+      name: "ruby-text-gate-mocks",
+      setup(builder) {
+        builder.onResolve(
+          { filter: /^(react|react\/jsx-runtime)$|\/ruby-store$/ },
+          (args) => ({ path: args.path, namespace: "mock" }),
+        );
+        builder.onLoad({ filter: /.*/, namespace: "mock" }, (args) => {
+          if (args.path === "react") {
+            return { contents: "export const memo = (fn) => fn;" };
+          }
+          if (args.path === "react/jsx-runtime") {
+            return {
+              contents: "export const Fragment = ({ children }) => children; export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx;",
+            };
+          }
+          return {
+            contents: `
+              export const mayContainJapaneseRuby = (...args) => globalThis.${key}.mayContainJapaneseRuby(...args);
+              export const shouldReserveRubyLine = (...args) => globalThis.${key}.shouldReserveRubyLine(...args);
+              export const useRubyConfig = () => globalThis.${key}.getConfig();
+              export const useRubyAnnotation = () => globalThis.${key}.onUseRubyAnnotation();
+            `,
+          };
+        });
+      },
+    }],
+  });
+
+  const { RubyText } = await import(
+    `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
+  ) as typeof import("../src/ruby/RubyText.tsx");
+
+  // 1. Disabled surface returns raw string without mounting RubyAnnotatedText / useRubyAnnotation
+  assert.equal(expandTree(RubyText({ text: "今日は", language: "ja" })), "今日は");
+  assert.equal(annotationCalls, 0);
+
+  // 2. Enabled surface: non-Japanese text and pure kana in hiragana mode skip useRubyAnnotation
+  config = { ...DEFAULT_RUBY_SETTINGS, enabled: true };
+  assert.equal(expandTree(RubyText({ text: "Hello world", language: "en" })), "Hello world");
+  assert.equal(expandTree(RubyText({ text: "今天吃什么", language: "zh-CN" })), "今天吃什么");
+  const reservedKana = expandTree(RubyText({ text: "えっと、こんにちは", language: "ja" })) as VNode;
+  assert.ok(hasClass(reservedKana, "vrcs-ruby-reserved"));
+  assert.equal(annotationCalls, 0);
+
+  // 3. overrideReading renders inline <ruby> directly without calling useRubyAnnotation
+  const overrideTree = expandTree(
+    RubyText({ text: "今日", language: "ja", overrideReading: "きょう" }),
+  );
+  assert.equal(findNodes(overrideTree, (n) => n.type === "rt").length, 1);
+  assert.equal(annotationCalls, 0);
+
+  // 4. Eligible Kanji Japanese text mounts RubyAnnotatedText and invokes useRubyAnnotation
+  const annotatedTree = expandTree(RubyText({ text: "今日は", language: "ja" }));
+  assert.equal(annotationCalls, 1);
+  assert.equal(findNodes(annotatedTree, (n) => n.type === "ruby").length, 1);
+});
+
+test("ruby-store prunes LRU cache to background watermark and clears cache when Ruby is disabled", async (t) => {
+  const key = `rubyStoreCacheTest${Math.random().toString(36).slice(2)}`;
+  Object.assign(globalThis, {
+    [key]: {
+      annotateRubyBatch: async (items: Array<{ text: string }>) => ({
+        revision: 1,
+        dictionary_ready: true,
+        results: items.map((item) => ({
+          language: "ja",
+          script: "hiragana" as const,
+          has_ruby: true,
+          runs: [{ k: "ruby" as const, b: item.text, r: "かな" }],
+        })),
+      }),
+    },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, key);
+  });
+
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("../src/ruby/ruby-store.ts", import.meta.url))],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    plugins: [{
+      name: "ruby-store-cache-mocks",
+      setup(builder) {
+        builder.onResolve(
+          { filter: /^react$|\/transport\.ts$|\/startup-api\.ts$|\/ruby-api\.ts$/ },
+          (args) => ({ path: args.path, namespace: "mock" }),
+        );
+        builder.onLoad({ filter: /.*/, namespace: "mock" }, (args) => {
+          if (args.path === "react") {
+            return {
+              contents: `
+                export const useCallback = (fn) => fn;
+                export const useEffect = () => {};
+                export const useRef = (v) => ({ current: v });
+                export const useState = (v) => [v, () => {}];
+                export const useSyncExternalStore = (_sub, getSnapshot) => getSnapshot();
+              `,
+            };
+          }
+          if (args.path.endsWith("/transport.ts")) {
+            return { contents: "export const request = async () => ({});" };
+          }
+          if (args.path.endsWith("/startup-api.ts")) {
+            return { contents: "export const registerCoreResetCallback = () => {};" };
+          }
+          return {
+            contents: `export const annotateRubyBatch = (...args) => globalThis.${key}.annotateRubyBatch(...args);`,
+          };
+        });
+      },
+    }],
+  });
+
+  const store = await import(
+    `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
+  ) as typeof import("../src/ruby/ruby-store.ts");
+
+  store.syncRubyConfig({ enabled: true, languages: { ja: { enabled: true, script: "hiragana" } } });
+  await Promise.all(
+    Array.from({ length: 10 }, (_, idx) =>
+      store.requestRubyAnnotation(`hiragana\0ja\0\0単語${idx}`, { text: `単語${idx}`, language: "ja" }, false),
+    ),
+  );
+  assert.equal(store.getRubyAnnotationCacheSize(), 10);
+
+  // Touch 単語0 so it moves to MRU position before pruning to 3 entries
+  await store.requestRubyAnnotation("hiragana\0ja\0\0単語0", { text: "単語0", language: "ja" }, false);
+  store.pruneRubyAnnotationCache(3);
+  assert.equal(store.getRubyAnnotationCacheSize(), 3);
+
+  // Turning Ruby off releases the remaining cached annotations immediately
+  store.syncRubyConfig({ enabled: false });
+  assert.equal(store.getRubyAnnotationCacheSize(), 0);
+});

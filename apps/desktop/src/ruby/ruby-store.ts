@@ -20,7 +20,8 @@ import { annotateRubyBatch } from "./ruby-api.ts";
 
 export { mayContainJapaneseRuby, shouldReserveRubyLine, stitchPrefixRubyAnnotation };
 
-const MAX_CACHE_ENTRIES = 2_048;
+export const MAX_RUBY_CACHE_ENTRIES = 1_024;
+export const HIDDEN_RUBY_CACHE_ENTRIES = 256;
 const MAX_BATCH_SIZE = 64;
 const BATCH_WINDOW_MS = 8;
 const STREAMING_THROTTLE_MS = 80;
@@ -81,9 +82,12 @@ export function syncRubyConfig(
   microphoneChannelSingleJa = nextMicJa;
   applyRootScaleVariable(next.font_scale);
 
-  if (scriptChanged) {
+  const rubyDisabled = !next.enabled || !next.languages.ja.enabled;
+  if (scriptChanged || (rubyDisabled && annotationCache.size > 0)) {
     annotationCache.clear();
-    notifyCacheListeners();
+    if (scriptChanged) {
+      notifyCacheListeners();
+    }
   }
   if (!same) {
     configStore.publish(next);
@@ -103,6 +107,19 @@ export function ensureStandaloneRubyConfigLoaded() {
     .catch(() => {
       standaloneFetchStarted = false;
     });
+}
+
+export function pruneRubyAnnotationCache(maxEntries = HIDDEN_RUBY_CACHE_ENTRIES) {
+  const limit = Math.max(0, maxEntries);
+  while (annotationCache.size > limit) {
+    const oldest = annotationCache.keys().next().value;
+    if (oldest === undefined) break;
+    annotationCache.delete(oldest);
+  }
+}
+
+export function getRubyAnnotationCacheSize(): number {
+  return annotationCache.size;
 }
 
 export function invalidateRubyAnnotationCache() {
@@ -166,7 +183,7 @@ function getCachedAnnotation(key: string): RubyAnnotation | undefined {
 function setCachedAnnotation(key: string, value: RubyAnnotation) {
   if (annotationCache.has(key)) {
     annotationCache.delete(key);
-  } else if (annotationCache.size >= MAX_CACHE_ENTRIES) {
+  } else if (annotationCache.size >= MAX_RUBY_CACHE_ENTRIES) {
     const oldest = annotationCache.keys().next().value;
     if (oldest !== undefined) annotationCache.delete(oldest);
   }
