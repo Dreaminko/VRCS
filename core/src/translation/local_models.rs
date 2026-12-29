@@ -7,6 +7,7 @@ use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, watch};
 use crate::asr::{
     ModelAssetSpec, download_model_file_from_sources, paths_equivalent, verify_model_file,
 };
+use crate::downloads::{DownloadJob, DropGuard};
 
 use super::plamo::{
     MODEL_BYTES, MODEL_FILENAME, MODEL_ID, MODEL_REPOSITORY, MODEL_REVISION, MODEL_SHA256,
@@ -25,21 +26,6 @@ const LICENSE: ModelAssetSpec = ModelAssetSpec {
     bytes: LICENSE_BYTES,
     sha256: LICENSE_SHA256,
 };
-
-#[derive(Clone)]
-struct DownloadJob {
-    status: &'static str,
-    downloaded_bytes: u64,
-    error: Option<String>,
-    cancel: watch::Sender<bool>,
-    done: watch::Sender<bool>,
-}
-
-impl DownloadJob {
-    fn active(&self) -> bool {
-        matches!(self.status, "downloading" | "verifying")
-    }
-}
 
 #[derive(Clone)]
 struct CachedVerification {
@@ -190,7 +176,7 @@ impl LocalTranslationModels {
         let package_exists = package.exists();
         let job = self.job.lock().expect("translation model job lock").clone();
         let (status, downloaded_bytes, error) = match job {
-            Some(job) if job.active() || job.error.is_some() => {
+            Some(job) if job.is_active() || job.error.is_some() => {
                 (job.status, job.downloaded_bytes, job.error)
             }
             _ if installed => ("installed", MODEL_BYTES, None),
@@ -232,64 +218,40 @@ impl LocalTranslationModels {
         }
         record_license_acceptance(&self.root(), accepted_revision)?;
         self.clear_verified_cache();
-        let (cancel, receiver) = watch::channel(false);
-        let (done, _) = watch::channel(false);
+        let (new_job, control) = DownloadJob::start(MODEL_BYTES);
         let installed = self.status().status == "installed";
         {
             let mut job = self.job.lock().expect("translation model job lock");
             if installed {
                 return Ok(());
             }
-            if job.as_ref().is_some_and(DownloadJob::active) {
+            if job.as_ref().is_some_and(DownloadJob::is_active) {
                 return Ok(());
             }
-            *job = Some(DownloadJob {
-                status: "downloading",
-                downloaded_bytes: 0,
-                error: None,
-                cancel,
-                done: done.clone(),
-            });
+            *job = Some(new_job);
         }
         let manager = Arc::clone(self);
         tokio::spawn(async move {
-            struct PanicGuard<'a> {
-                manager: &'a LocalTranslationModels,
-                done: &'a watch::Sender<bool>,
-                disarmed: bool,
-            }
-            impl Drop for PanicGuard<'_> {
-                fn drop(&mut self) {
-                    if self.disarmed {
-                        return;
-                    }
-                    let mut job = self
-                        .manager
-                        .job
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
-                    if let Some(job) = job.as_mut()
-                        && job.active()
-                    {
-                        job.status = "error";
-                        job.error = Some("Download task terminated unexpectedly".into());
-                    }
-                    complete_download(self.done);
-                }
-            }
-
             let _lifecycle = lifecycle;
-            let mut guard = PanicGuard {
-                manager: &manager,
-                done: &done,
-                disarmed: false,
-            };
-            let result = manager.download(receiver.clone()).await;
+            let guard = DropGuard::new(|| {
+                let mut job = manager
+                    .job
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                if let Some(job) = job.as_mut()
+                    && job.is_active()
+                {
+                    job.status = "error";
+                    job.error = Some("Download task terminated unexpectedly".into());
+                }
+                control.finish();
+            });
+            let result = manager.download(control.cancel_receiver()).await;
             let mut job = manager
                 .job
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            if *receiver.borrow() || result.is_ok() {
+            if control.is_cancelled() || result.is_ok() {
                 *job = None;
             } else if let Some(job) = job.as_mut() {
                 job.status = "error";
@@ -297,8 +259,8 @@ impl LocalTranslationModels {
             }
             // Store a permit if cancellation begins after the worker finishes.
             manager.clear_verified_cache();
-            complete_download(&done);
-            guard.disarmed = true;
+            control.finish();
+            guard.disarm();
         });
         Ok(())
     }
@@ -309,10 +271,10 @@ impl LocalTranslationModels {
             .lock()
             .expect("translation model job lock")
             .as_ref()
-            .filter(|job| job.active())
+            .filter(|job| job.is_active())
             .cloned();
         if let Some(job) = job {
-            cancel_job(job).await;
+            job.cancel_and_wait().await;
         }
     }
 
@@ -325,7 +287,7 @@ impl LocalTranslationModels {
             .lock()
             .expect("translation model job lock")
             .as_ref()
-            .is_some_and(DownloadJob::active)
+            .is_some_and(DownloadJob::is_active)
         {
             return Err("Cancel the PLaMo model download before deleting it".into());
         }
@@ -347,7 +309,7 @@ impl LocalTranslationModels {
             .lock()
             .expect("translation model job lock")
             .as_ref()
-            .is_some_and(DownloadJob::active)
+            .is_some_and(DownloadJob::is_active)
         {
             return Err(
                 "The model storage path cannot change during a translation model download".into(),
@@ -415,18 +377,6 @@ pub(crate) fn official_asset_urls() -> [String; 2] {
         ),
         format!("https://huggingface.co/{MODEL_REPOSITORY}/resolve/{MODEL_REVISION}/LICENSE/en"),
     ]
-}
-
-fn complete_download(done: &watch::Sender<bool>) {
-    done.send_replace(true);
-}
-
-async fn cancel_job(job: DownloadJob) {
-    let _ = job.cancel.send(true);
-    let mut done = job.done.subscribe();
-    if !*done.borrow() {
-        let _ = done.changed().await;
-    }
 }
 
 async fn remove_managed_assets_blocking(
@@ -829,20 +779,15 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_cancel_waiters_all_finish_after_completion() {
-        let (cancel, _) = watch::channel(false);
-        let (done, _) = watch::channel(false);
-        let job = DownloadJob {
-            status: "downloading",
-            downloaded_bytes: 0,
-            error: None,
-            cancel,
-            done: done.clone(),
-        };
-        let first = tokio::spawn(cancel_job(job.clone()));
-        let second = tokio::spawn(cancel_job(job));
+        let (job, control) = DownloadJob::start(MODEL_BYTES);
+        let first = tokio::spawn({
+            let job = job.clone();
+            async move { job.cancel_and_wait().await }
+        });
+        let second = tokio::spawn(async move { job.cancel_and_wait().await });
         tokio::task::yield_now().await;
 
-        done.send(true).unwrap();
+        control.finish();
         tokio::time::timeout(Duration::from_secs(1), async {
             first.await.unwrap();
             second.await.unwrap();
@@ -853,18 +798,10 @@ mod tests {
 
     #[tokio::test]
     async fn completion_without_a_subscriber_releases_a_later_cancel_waiter() {
-        let (cancel, _) = watch::channel(false);
-        let (done, _) = watch::channel(false);
-        complete_download(&done);
-        let job = DownloadJob {
-            status: "downloading",
-            downloaded_bytes: 0,
-            error: None,
-            cancel,
-            done,
-        };
+        let (job, control) = DownloadJob::start(MODEL_BYTES);
+        control.finish();
 
-        tokio::time::timeout(Duration::from_secs(1), cancel_job(job))
+        tokio::time::timeout(Duration::from_secs(1), job.cancel_and_wait())
             .await
             .unwrap();
     }

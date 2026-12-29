@@ -4,9 +4,10 @@ use std::sync::Arc;
 use serde::Serialize;
 use tokio::sync::watch;
 
-use super::manager::{DownloadJob, ModelManager};
+use super::manager::ModelManager;
 use super::qwen_models::download_file_from_sources;
 use super::qwen_runtime::QwenRuntime;
+use crate::downloads::{DownloadJob, DropGuard};
 
 #[path = "qwen_runtime_assets.rs"]
 pub(super) mod assets;
@@ -101,8 +102,7 @@ impl ModelManager {
         runtime: Arc<QwenRuntime>,
     ) -> Result<(), String> {
         let asset = assets::current()?;
-        let (cancel, receiver) = watch::channel(false);
-        let (done_tx, done_rx) = watch::channel(false);
+        let (job, control) = DownloadJob::start(asset.archive.bytes);
         {
             let mut jobs = self.jobs.lock().expect("model jobs lock");
             if installed(&runtime.directory) || jobs.get(JOB_ID).is_some_and(DownloadJob::is_active)
@@ -112,65 +112,38 @@ impl ModelManager {
             if jobs.values().any(DownloadJob::is_active) {
                 return Err("Another model or runtime download is already in progress".into());
             }
-            jobs.insert(
-                JOB_ID.into(),
-                DownloadJob {
-                    status: "downloading",
-                    downloaded_bytes: 0,
-                    total_bytes: asset.archive.bytes,
-                    error: None,
-                    cancel,
-                    done: done_rx,
-                },
-            );
+            jobs.insert(JOB_ID.into(), job);
         }
         let manager = Arc::clone(self);
         tokio::spawn(async move {
-            struct PanicGuard<'a> {
-                manager: &'a ModelManager,
-                done: &'a watch::Sender<bool>,
-                disarmed: bool,
-            }
-            impl Drop for PanicGuard<'_> {
-                fn drop(&mut self) {
-                    if self.disarmed {
-                        return;
-                    }
-                    let mut jobs = self
-                        .manager
-                        .jobs
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
-                    if let Some(job) = jobs.get_mut(JOB_ID)
-                        && job.is_active()
-                    {
-                        job.status = "error";
-                        job.error = Some("Download task terminated unexpectedly".into());
-                    }
-                    self.done.send_replace(true);
+            let guard = DropGuard::new(|| {
+                let mut jobs = manager
+                    .jobs
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                if let Some(job) = jobs.get_mut(JOB_ID)
+                    && job.is_active()
+                {
+                    job.status = "error";
+                    job.error = Some("Download task terminated unexpectedly".into());
                 }
-            }
-
-            let mut guard = PanicGuard {
-                manager: &manager,
-                done: &done_tx,
-                disarmed: false,
-            };
+                control.finish();
+            });
             let result = manager
-                .download_qwen_runtime(&runtime.directory, receiver.clone())
+                .download_qwen_runtime(&runtime.directory, control.cancel_receiver())
                 .await;
             let mut jobs = manager
                 .jobs
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            if *receiver.borrow() || result.is_ok() {
+            if control.is_cancelled() || result.is_ok() {
                 jobs.remove(JOB_ID);
             } else if let Some(job) = jobs.get_mut(JOB_ID) {
                 job.status = "error";
                 job.error = result.err();
             }
-            done_tx.send_replace(true);
-            guard.disarmed = true;
+            control.finish();
+            guard.disarm();
         });
         Ok(())
     }
@@ -184,8 +157,7 @@ impl ModelManager {
             .filter(|job| job.is_active())
             .cloned();
         if let Some(job) = job {
-            let _ = job.cancel.send(true);
-            job.wait_done().await;
+            job.cancel_and_wait().await;
         }
     }
 

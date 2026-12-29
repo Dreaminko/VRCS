@@ -75,19 +75,12 @@ fn qwen_download_respects_an_existing_model_download() {
 
     let root = tempfile::tempdir().unwrap();
     let manager = Arc::new(super::ModelManager::new(root.path().to_path_buf()).unwrap());
-    let (cancel, _) = tokio::sync::watch::channel(false);
-    let (_done, done) = tokio::sync::watch::channel(false);
-    manager.jobs.lock().unwrap().insert(
-        "existing-package".into(),
-        super::DownloadJob {
-            status: "downloading",
-            downloaded_bytes: 0,
-            total_bytes: 100,
-            error: None,
-            cancel,
-            done,
-        },
-    );
+    let (job, _control) = crate::downloads::DownloadJob::start(100);
+    manager
+        .jobs
+        .lock()
+        .unwrap()
+        .insert("existing-package".into(), job);
     assert!(manager.start_qwen_download("qwen3-asr-0.6b-q8_0").is_err());
 }
 

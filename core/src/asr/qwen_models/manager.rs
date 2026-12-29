@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use serde::Serialize;
-use tokio::sync::watch;
 
 use super::download::download_into_staging;
 use super::manifest::{PACKAGES, package_spec};
 use super::package::{
     check_owned_directory, is_installed, managed_parent, package_dir, staging_dir,
 };
-use crate::asr::manager::{DownloadJob, ModelManager};
+use crate::asr::manager::ModelManager;
+use crate::downloads::{DownloadJob, DropGuard};
 
 #[derive(Serialize)]
 pub struct QwenModelRecord {
@@ -66,8 +66,8 @@ impl ModelManager {
 
     pub fn start_qwen_download(self: &Arc<Self>, id: &str) -> Result<(), String> {
         let spec = package_spec(id)?;
-        let (cancel_tx, cancel_rx) = watch::channel(false);
-        let (done_tx, done_rx) = watch::channel(false);
+        let total_bytes = spec.files.iter().map(|file| file.bytes).sum();
+        let (job, control) = DownloadJob::start(total_bytes);
         let root = {
             let mut jobs = self.jobs.lock().expect("model jobs lock");
             let root = self.model_dir();
@@ -85,53 +85,24 @@ impl ModelManager {
             if jobs.values().any(DownloadJob::is_active) {
                 return Err("Another model download is already in progress".into());
             }
-            jobs.insert(
-                id.into(),
-                DownloadJob {
-                    status: "downloading",
-                    downloaded_bytes: 0,
-                    total_bytes: spec.files.iter().map(|file| file.bytes).sum(),
-                    error: None,
-                    cancel: cancel_tx,
-                    done: done_rx,
-                },
-            );
+            jobs.insert(id.into(), job);
             root
         };
         let manager = Arc::clone(self);
         tokio::spawn(async move {
-            struct PanicGuard<'a> {
-                manager: &'a ModelManager,
-                id: &'static str,
-                done: &'a tokio::sync::watch::Sender<bool>,
-                disarmed: bool,
-            }
-            impl Drop for PanicGuard<'_> {
-                fn drop(&mut self) {
-                    if self.disarmed {
-                        return;
-                    }
-                    let mut jobs = self
-                        .manager
-                        .jobs
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner());
-                    if let Some(job) = jobs.get_mut(self.id)
-                        && job.is_active()
-                    {
-                        job.status = "error";
-                        job.error = Some("Download task terminated unexpectedly".into());
-                    }
-                    let _ = self.done.send(true);
+            let guard = DropGuard::new(|| {
+                let mut jobs = manager
+                    .jobs
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                if let Some(job) = jobs.get_mut(spec.id)
+                    && job.is_active()
+                {
+                    job.status = "error";
+                    job.error = Some("Download task terminated unexpectedly".into());
                 }
-            }
-
-            let mut guard = PanicGuard {
-                manager: &manager,
-                id: spec.id,
-                done: &done_tx,
-                disarmed: false,
-            };
+                control.finish();
+            });
             let base_url = format!(
                 "https://huggingface.co/{}/resolve/{}",
                 spec.repository, spec.revision
@@ -142,7 +113,7 @@ impl ModelManager {
                 &base_url,
                 &manager.client,
                 &manager.download_sources,
-                cancel_rx.clone(),
+                control.cancel_receiver(),
                 |bytes, total| {
                     if let Some(job) = manager
                         .jobs
@@ -165,14 +136,14 @@ impl ModelManager {
                 .jobs
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            if *cancel_rx.borrow() || result.is_ok() {
+            if control.is_cancelled() || result.is_ok() {
                 jobs.remove(spec.id);
             } else if let Some(job) = jobs.get_mut(spec.id) {
                 job.status = "error";
                 job.error = result.err();
             }
-            let _ = done_tx.send(true);
-            guard.disarmed = true;
+            control.finish();
+            guard.disarm();
         });
         Ok(())
     }
@@ -187,8 +158,7 @@ impl ModelManager {
             .filter(|job| job.is_active())
             .cloned();
         if let Some(job) = job {
-            let _ = job.cancel.send(true);
-            job.wait_done().await;
+            job.cancel_and_wait().await;
         }
         Ok(())
     }

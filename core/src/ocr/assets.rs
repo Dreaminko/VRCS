@@ -9,6 +9,7 @@ use std::time::SystemTime;
 use tokio::io::AsyncWriteExt;
 
 use crate::asr::paths_equivalent;
+use crate::downloads::{AbortTaskSlot, DropGuard};
 
 struct Asset {
     name: &'static str,
@@ -62,7 +63,7 @@ pub(super) struct ModelAssets {
     directory: Arc<RwLock<PathBuf>>,
     status: Arc<RwLock<ModelStatus>>,
     prepare_lock: Arc<tokio::sync::Mutex<()>>,
-    download_task: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
+    download_task: Arc<AbortTaskSlot>,
     sources: Arc<crate::downloads::DownloadSources>,
     verified_cache: Arc<Mutex<HashMap<&'static str, VerifiedAssetKey>>>,
 }
@@ -161,32 +162,17 @@ impl ModelAssets {
         }
         let assets = self.clone();
         let task = tokio::spawn(async move {
-            struct PanicGuard<'a> {
-                assets: &'a ModelAssets,
-                disarmed: bool,
-            }
-            impl Drop for PanicGuard<'_> {
-                fn drop(&mut self) {
-                    if self.disarmed {
-                        return;
-                    }
-                    let mut status = self
-                        .assets
-                        .status
-                        .write()
-                        .unwrap_or_else(|error| error.into_inner());
-                    if status.state == ModelState::Downloading {
-                        status.state = ModelState::Error;
-                        status.error = Some("OCR download task terminated unexpectedly".into());
-                    }
-                }
-            }
-
             let _guard = guard;
-            let mut panic_guard = PanicGuard {
-                assets: &assets,
-                disarmed: false,
-            };
+            let panic_guard = DropGuard::new(|| {
+                let mut status = assets
+                    .status
+                    .write()
+                    .unwrap_or_else(|error| error.into_inner());
+                if status.state == ModelState::Downloading {
+                    status.state = ModelState::Error;
+                    status.error = Some("OCR download task terminated unexpectedly".into());
+                }
+            });
             let result = assets.download().await;
             let mut status = assets
                 .status
@@ -202,17 +188,14 @@ impl ModelAssets {
                     status.error = Some(error);
                 }
             }
-            panic_guard.disarmed = true;
+            panic_guard.disarm();
         });
-        *self.download_task.lock().expect("OCR download lock") = Some(task);
+        self.download_task.store(task);
         Ok(self.snapshot())
     }
 
     pub async fn cancel_download(&self) {
-        let task = self.download_task.lock().expect("OCR download lock").take();
-        if let Some(task) = task.filter(|task| !task.is_finished()) {
-            task.abort();
-            let _ = task.await;
+        if self.download_task.abort_and_wait().await {
             let mut status = self.status.write().expect("OCR status lock");
             status.state = ModelState::Missing;
             status.error = None;
@@ -652,7 +635,7 @@ mod tests {
             let _guard = guard;
             std::future::pending::<()>().await;
         });
-        *assets.download_task.lock().unwrap() = Some(task);
+        assets.download_task.store(task);
         assets.status.write().unwrap().state = ModelState::Downloading;
         assets.cancel_download().await;
         assert_eq!(assets.snapshot().state, ModelState::Missing);

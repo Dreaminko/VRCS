@@ -2,32 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
-use tokio::sync::watch;
-
-#[derive(Debug, Clone)]
-pub(super) struct DownloadJob {
-    pub(super) status: &'static str,
-    pub(super) downloaded_bytes: u64,
-    pub(super) total_bytes: u64,
-    pub(super) error: Option<String>,
-    pub(super) cancel: watch::Sender<bool>,
-    pub(super) done: watch::Receiver<bool>,
-}
-
-impl DownloadJob {
-    pub(super) fn is_active(&self) -> bool {
-        matches!(self.status, "downloading" | "verifying")
-    }
-
-    pub(super) async fn wait_done(&self) {
-        let mut done = self.done.clone();
-        while !*done.borrow() {
-            if done.changed().await.is_err() {
-                break;
-            }
-        }
-    }
-}
+use crate::downloads::DownloadJob;
 
 pub struct ModelManager {
     model_dir: RwLock<PathBuf>,
@@ -81,7 +56,7 @@ impl ModelManager {
     pub fn cancel_all(&self) {
         for job in self.jobs.lock().expect("model jobs lock").values() {
             if job.is_active() {
-                let _ = job.cancel.send(true);
+                job.request_cancel();
             }
         }
     }
@@ -96,7 +71,7 @@ impl ModelManager {
             .cloned()
             .collect::<Vec<_>>();
         for job in &jobs {
-            let _ = job.cancel.send(true);
+            job.request_cancel();
         }
         for job in jobs {
             job.wait_done().await;
