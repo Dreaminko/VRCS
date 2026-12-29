@@ -25,7 +25,8 @@ export type SelectionTarget = {
   context: string;
   origin?: LookupOrigin;
   anchor: LookupAnchor;
-  range: Range;
+  inScrollRegion?: boolean;
+  range?: Range;
 };
 
 export type Lookup = SelectionTarget & {

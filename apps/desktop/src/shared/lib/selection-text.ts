@@ -29,3 +29,17 @@ export function extractSelectionPlainText(
   }
   return (fragment.textContent ?? "").trim();
 }
+
+/**
+ * Collapses a cloned DOM Range onto `document.documentElement` so detached
+ * virtualized subtitle rows are never kept alive by stale selection snapshots.
+ */
+export function releaseSelectionRange(range: Range | null | undefined): void {
+  if (!range || typeof document === "undefined" || !document.documentElement) return;
+  try {
+    range.setStart(document.documentElement, 0);
+    range.collapse(true);
+  } catch {
+    // Ignore teardown failures in non-browser harnesses.
+  }
+}

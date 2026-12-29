@@ -27,9 +27,18 @@ type UseAnchoredPopoverOptions = {
 function resolveAnchorRect(anchorSource: PopoverAnchorSource): LookupRect | null {
   if (!anchorSource) return null;
   if ("getBoundingClientRect" in anchorSource) {
+    if ("commonAncestorContainer" in anchorSource) {
+      const node = anchorSource.commonAncestorContainer;
+      if (!node.isConnected || (typeof document !== "undefined" && node === document.documentElement)) {
+        return null;
+      }
+    } else if ("isConnected" in anchorSource && !anchorSource.isConnected) {
+      return null;
+    }
     return anchorSource.getBoundingClientRect();
   }
-  return anchorSource.current?.getBoundingClientRect() ?? null;
+  const current = anchorSource.current;
+  return current && current.isConnected ? current.getBoundingClientRect() : null;
 }
 
 function resolveInitialAnchor(
@@ -43,17 +52,16 @@ function resolveInitialAnchor(
   return { top: 80, bottom: 80, centerX: vw / 2 };
 }
 
-export function detectStickyViewportInsets(anchorNode?: Node | null): {
+export function detectStickyViewportInsets(anchorNode?: Node | boolean | null): {
   viewportTop: number;
   viewportBottomInset: number;
 } {
   if (typeof document === "undefined") {
     return { viewportTop: 40, viewportBottomInset: 0 };
   }
-  const anchorEl = anchorNode instanceof Element
+  const inScrollRegion = typeof anchorNode === "boolean"
     ? anchorNode
-    : anchorNode?.parentElement ?? null;
-  const inScrollRegion = Boolean(anchorEl?.closest(".app-scroll-region"));
+    : Boolean((anchorNode instanceof Element ? anchorNode : anchorNode?.parentElement ?? null)?.closest(".app-scroll-region"));
   const topChrome = document.querySelector<HTMLElement>(".window-chrome.window-chrome-has-center");
   const bottomDock = inScrollRegion
     ? document.querySelector<HTMLElement>(".app-shell:not([hidden]) .bottom-dock")

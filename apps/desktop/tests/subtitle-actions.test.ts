@@ -15,6 +15,7 @@ import {
   subtitleSelectionCopyText,
   type SubtitleQuickAnalysis,
 } from "../src/subtitles/subtitle-actions.ts";
+import { releaseSelectionRange } from "../src/shared/lib/selection-text.ts";
 import type { Subtitle } from "../src/subtitles/types.ts";
 
 test("builds concise subtitle clipboard payloads", () => {
@@ -274,4 +275,29 @@ test("mergeInlineBreakdownFields replaces inline segments for inline sentence an
   );
   assert.equal(inlineSentenceMerged.inlineBreakdownReady, false);
   assert.deepEqual(inlineSentenceMerged.inlineSegments, sentenceSegments);
+});
+
+test("releaseSelectionRange collapses cloned range onto documentElement to release detached nodes", () => {
+  const prevDocument = globalThis.document;
+  const docEl = { nodeType: 1 };
+  let startTarget: unknown = null;
+  let startOffset = -1;
+  let collapsedToStart = false;
+  (globalThis as unknown as { document: unknown }).document = { documentElement: docEl };
+  try {
+    releaseSelectionRange({
+      setStart(node: Node, offset: number) {
+        startTarget = node;
+        startOffset = offset;
+      },
+      collapse(toStart?: boolean) {
+        collapsedToStart = Boolean(toStart);
+      },
+    } as unknown as Range);
+    assert.equal(startTarget, docEl);
+    assert.equal(startOffset, 0);
+    assert.equal(collapsedToStart, true);
+  } finally {
+    (globalThis as unknown as { document: unknown }).document = prevDocument;
+  }
 });

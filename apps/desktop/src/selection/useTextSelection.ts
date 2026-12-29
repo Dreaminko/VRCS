@@ -1,7 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { extractSelectionPlainText } from "../shared/lib/selection-text";
+import { extractSelectionPlainText, releaseSelectionRange } from "../shared/lib/selection-text";
 import type { LookupOrigin, SelectionTarget } from "../shared/protocol/lookup";
+
+export { releaseSelectionRange };
 
 const SELECTION_BOUNDARY_PUNCTUATION = (
   /^[\s.,!?;:，。！？；：“”'"「」『』（）()]+|[\s.,!?;:，。！？；：“”'"「」『』（）()]+$/g
@@ -9,6 +11,14 @@ const SELECTION_BOUNDARY_PUNCTUATION = (
 
 export function useTextSelection() {
   const [target, setTarget] = useState<SelectionTarget | null>(null);
+  const activeRangeRef = useRef<Range | null>(null);
+
+  const releaseActiveRange = useCallback(() => {
+    releaseSelectionRange(activeRangeRef.current);
+    activeRangeRef.current = null;
+  }, []);
+
+  useEffect(() => releaseActiveRange, [releaseActiveRange]);
 
   const captureSelection = useCallback((
     context: string,
@@ -23,10 +33,18 @@ export function useTextSelection() {
     const rect = range.getBoundingClientRect();
     if (!rect.width && !rect.height) return null;
 
+    releaseActiveRange();
+    activeRangeRef.current = range;
+
+    const container = range.commonAncestorContainer;
+    const anchorEl = container instanceof Element ? container : container.parentElement;
+    const inScrollRegion = Boolean(anchorEl?.closest(".app-scroll-region"));
+
     const next = {
       selectedText,
       context,
       origin,
+      inScrollRegion,
       range,
       anchor: {
         top: rect.top,
@@ -37,12 +55,13 @@ export function useTextSelection() {
     setTarget(next);
 
     return next;
-  }, []);
+  }, [releaseActiveRange]);
 
   const clearSelection = useCallback(() => {
+    releaseActiveRange();
     setTarget(null);
     window.getSelection()?.removeAllRanges();
-  }, []);
+  }, [releaseActiveRange]);
 
   return { target, captureSelection, clearSelection };
 }

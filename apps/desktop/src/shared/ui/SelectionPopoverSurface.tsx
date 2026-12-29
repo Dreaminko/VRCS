@@ -29,11 +29,13 @@ export function SelectionPopoverSurface({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const anchorNode = target.range ? target.range.commonAncestorContainer : null;
-  const stickyInsets = compact ? { viewportTop: 40, viewportBottomInset: 0 } : detectStickyViewportInsets(anchorNode);
+  const anchorRegion = target.inScrollRegion !== undefined
+    ? target.inScrollRegion
+    : (target.range ? target.range.commonAncestorContainer : null);
+  const stickyInsets = compact ? { viewportTop: 40, viewportBottomInset: 0 } : detectStickyViewportInsets(anchorRegion);
   const { anchor, viewport } = useAnchoredPopover({
     enabled: !compact && !closing,
-    anchorSource: target.range,
+    anchorSource: target.range ?? null,
     initialAnchor: target.anchor,
     popoverRef: ref,
     viewportTop: stickyInsets.viewportTop,

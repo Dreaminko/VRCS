@@ -74,6 +74,17 @@ export function useAppWorkspace({
     dictionaryCacheKey,
     reportError: runtime.reportError,
   });
+  const previousOpenedConversationIdRef = useRef<string | null>(subtitles.openedConversationId);
+  useEffect(() => {
+    const previous = previousOpenedConversationIdRef.current;
+    const next = subtitles.openedConversationId;
+    if (next !== null) {
+      previousOpenedConversationIdRef.current = next;
+    }
+    if (previous !== null && next !== null && previous !== next) {
+      selection.clear();
+    }
+  }, [selection.clear, subtitles.openedConversationId]);
   const learningWorkspace = useLearningWorkspace(page === "learning" && runtime.ready && learningAvailable, runtime.ready && learningAvailable, settings.value);
   const openLearningPage = useCallback(() => setPage("learning"), [setPage]);
   const learningActions = useSubtitleLearningActions({
