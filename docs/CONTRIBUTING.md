@@ -22,7 +22,7 @@ By contributing, you agree that your contributions are licensed under the
 
 | Path | Responsibility |
 | --- | --- |
-| `core/` | Rust backend (`vrcs-core`): audio capture, VAD, local/cloud ASR, translation, OCR/VQA, Automation engine, Global Search AI, SQLite history, dictionaries, AnkiConnect, OSC, MCP, LAN inference server, and HTTP/WebSocket API. |
+| `core/` | Rust backend (`vrcs-core`): audio capture, VAD, local/cloud ASR, translation, OCR/VQA, Automation engine, Global Search AI, SQLite history, dictionaries, Ruby annotations, AnkiConnect, OSC, MCP, LAN inference server, and HTTP/WebSocket API. |
 | `apps/desktop/` | React + TypeScript + Vite desktop frontend, localization files (`src/i18n/locales/`), and unit/browser tests (`tests/`). |
 | `apps/desktop/src-tauri/` | Tauri shell (`vrcs-desktop`), native desktop/VR integration, embedded Core lifecycle, and Linux/macOS `--network-helper` entry point. |
 | `crates/player-audio-scan/` | Rust crate for experimental VRChat network-capture key scanning and packet authentication. |
@@ -239,6 +239,7 @@ Run the checks relevant to your change from the repository root before opening a
 ### Frontend and localization
 
 ```powershell
+npm audit --audit-level=moderate
 npm run check:i18n
 npm run check:boundaries
 node --test scripts/check-frontend-boundaries.test.mjs
@@ -375,7 +376,7 @@ At runtime, `/health` exposes `player_audio` counters (`authenticated packets`, 
 
 - **`changes`**: Classifies changed paths via `scripts/ci-changes.mjs` (including `packaging/linux/`, `packaging/macos/`, and release scripts) to select required jobs.
 - **`ci-scripts`**: Always runs CI/release script tests and verifies manifest version consistency.
-- **`frontend`**: Runs `npm run check:i18n`, `npm run check:boundaries`, `node --test scripts/check-frontend-boundaries.test.mjs`, `npm run check:styles`, `node --test scripts/test-check-styles.mjs`, desktop tests, `scripts/dev-vr.test.mjs`, and `npm run build:frontend`.
+- **`frontend`**: Runs `npm audit --audit-level=moderate`, `npm run check:i18n`, `npm run check:boundaries`, `node --test scripts/check-frontend-boundaries.test.mjs`, `npm run check:styles`, `node --test scripts/test-check-styles.mjs`, desktop tests, `scripts/dev-vr.test.mjs`, and `npm run build:frontend`.
 - **`rustfmt`**: Checks Rust formatting on Linux.
 - **`cargo-deny`**: Runs `EmbarkStudios/cargo-deny-action@v2` (`check advisories`) against `deny.toml` to enforce dependency advisory policies.
 - **`rust`**: Runs `test-check-rust.ps1`, Clippy, and tests on Windows for both CPU and Vulkan builds.
@@ -404,3 +405,15 @@ Trigger the **Preview** workflow manually from GitHub Actions on any branch and 
 - Builds and signs the Windows `x64` installer using the release signing secrets, publishes a `nightly-YYYYMMDD` pre-release, and commits its updater manifest to `nightly-updates`.
 - **Ref creation permissions**: Creating a ref for an older commit may require Workflows write permission on GitHub ([docs](https://docs.github.com/en/rest/git/refs#create-a-reference)). Configure the `NIGHTLY_REF_TOKEN` Actions secret as a repository-scoped fine-grained token with **Contents** and **Workflows** write permissions (used only when creating refs).
 - **Manual recovery**: Run **Nightly** via `workflow_dispatch` from `main` with a completed Beijing date (`YYYY-MM-DD`) to recover a missed or failed build or finish publishing a manifest for an existing release.
+
+### Security audits (`.github/workflows/security-audit.yml`)
+
+- Runs weekly every **Monday at 09:00 UTC** (`0 9 * * 1`) and on manual `workflow_dispatch`.
+- Executes two jobs in parallel:
+  - **`cargo-deny`**: Runs `EmbarkStudios/cargo-deny-action` (`check advisories`) against `deny.toml`.
+  - **`npm-audit`**: Runs `npm ci` followed by `npm audit --audit-level=moderate`.
+
+### Dependency updates (`.github/dependabot.yml`)
+
+- Runs weekly every **Monday at 09:00 UTC** with `open-pull-requests-limit: 5` per ecosystem, grouping minor and patch updates for `cargo`, `npm`, and `github-actions`.
+- Ignores `windows-core` major and minor updates so Cargo stays on `0.62.x` for compatibility with `webview2-com` (`=0.39.1`, via Tauri/Wry) and `wasapi` (`0.28`).
