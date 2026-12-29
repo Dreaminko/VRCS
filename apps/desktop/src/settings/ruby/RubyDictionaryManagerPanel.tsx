@@ -106,7 +106,7 @@ export function RubyDictionaryRow({
         open={confirmDelete}
         anchorRef={deleteButtonRef}
         title={t("common.delete")}
-        message={t("settings.recognition.confirmDelete", { name: DICTIONARY_DISPLAY_NAME })}
+        message={t("settings.ruby.confirmDelete", { name: DICTIONARY_DISPLAY_NAME })}
         confirmLabel={t("common.delete")}
         busy={removing}
         icon={<Trash2 size={15} />}

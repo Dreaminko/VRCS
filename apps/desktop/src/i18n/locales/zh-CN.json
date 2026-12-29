@@ -2804,6 +2804,7 @@
         "dictionaryName": "SudachiDict-core（日语）",
         "assetFailed": "无法准备注音词典。",
         "assetDeleteFailed": "无法删除注音词典。",
+        "confirmDelete": "删除本地 {{name}} 注音词典？",
         "jaScript": "日语注音风格",
         "scripts": {
           "hiragana": "平假名（ふりがな）",

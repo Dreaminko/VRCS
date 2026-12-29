@@ -2804,6 +2804,7 @@
         "dictionaryName": "SudachiDict-core（日本語）",
         "assetFailed": "ルビ辞書を準備できませんでした。",
         "assetDeleteFailed": "ルビ辞書を削除できませんでした。",
+        "confirmDelete": "ローカルの {{name}} ルビ辞書を削除しますか？",
         "jaScript": "日本語の表記スタイル",
         "scripts": {
           "hiragana": "ひらがな（ふりがな）",

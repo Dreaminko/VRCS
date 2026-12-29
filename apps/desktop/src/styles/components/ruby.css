@@ -69,7 +69,14 @@
   min-height: 68px;
 }
 
-.model-list.ruby-inline-dictionary {
+.ruby-inline-dictionary > .model-list {
+  background: var(--surface-elevated);
+}
+
+.ruby-inline-dictionary .model-list-pending,
+.ruby-inline-dictionary .model-list-error {
+  min-height: 0;
+  padding: 10px 14px;
   background: var(--surface-elevated);
 }
 

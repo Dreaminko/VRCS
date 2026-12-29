@@ -13,6 +13,7 @@ import {
 } from "../../shared/protocol/ruby";
 import type { FeatureSettings } from "../types";
 import { PreferenceToggle, RangeField, Select } from "../SettingsControls";
+import { LocalPanelStatusGate } from "../shared/LocalPanelStatusGate";
 import { RubyDictionaryRow } from "./RubyDictionaryManagerPanel";
 
 const PREVIEW_TEXT = "今日は食べ物を申し込む / 株式会社";
@@ -108,11 +109,22 @@ export function RubySettingsCard({
           />
         </div>
 
-        {rubyAssets.asset && (
-          <div className="model-list ruby-inline-dictionary">
-            <RubyDictionaryRow locale={locale} disabled={disabled} rubyAssets={rubyAssets} />
-          </div>
-        )}
+        <div className="ruby-inline-dictionary">
+          <LocalPanelStatusGate
+            ready={Boolean(rubyAssets.asset)}
+            loading={rubyAssets.loading}
+            error={rubyAssets.error}
+            checkingLabel={t("common.loading")}
+            disabled={disabled}
+            onRetry={rubyAssets.retry}
+          >
+            {rubyAssets.asset ? (
+              <div className="model-list">
+                <RubyDictionaryRow locale={locale} disabled={disabled} rubyAssets={rubyAssets} />
+              </div>
+            ) : null}
+          </LocalPanelStatusGate>
+        </div>
 
         <div className="ruby-style-card">
           <div className={`ruby-setting-row${disabled ? " disabled" : ""}`}>
