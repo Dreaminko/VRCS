@@ -31,7 +31,7 @@ fn reload_mcp_if_active<'a>(
 ) -> ReloadFuture<'a> {
     Box::pin(async move {
         if config.mcp.enabled && config.mcp.require_token {
-            super::settings::reload_mcp_runtime(state, &config.mcp, Some(token)).await?;
+            crate::app_ops::settings::reload_mcp_runtime(state, &config.mcp, Some(token)).await?;
         }
         Ok(())
     })
