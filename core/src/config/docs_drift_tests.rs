@@ -783,3 +783,98 @@ fn configuration_doc_covers_ruby_config_keys() {
         );
     }
 }
+
+#[test]
+fn contributing_doc_covers_ci_security_and_ruby_layout() {
+    let doc = read_contributing_doc();
+
+    let core_layout_row = doc
+        .lines()
+        .find(|line| line.starts_with("| `core/` |"))
+        .expect(
+            "docs/CONTRIBUTING.md must contain a `| `core/` |` row in the Project layout table",
+        );
+    assert!(
+        core_layout_row.contains("Ruby annotations"),
+        "docs/CONTRIBUTING.md `core/` Project layout row must document Ruby annotations"
+    );
+
+    let frontend_checks_start = doc
+        .find("### Frontend and localization")
+        .expect("docs/CONTRIBUTING.md must contain `### Frontend and localization`");
+    let frontend_checks_rest = &doc[frontend_checks_start..];
+    let frontend_checks_end = frontend_checks_rest[1..]
+        .find("\n### ")
+        .map(|offset| offset + 1)
+        .unwrap_or(frontend_checks_rest.len());
+    let frontend_checks_section = &frontend_checks_rest[..frontend_checks_end];
+    assert!(
+        frontend_checks_section.contains("npm audit --audit-level=moderate"),
+        "docs/CONTRIBUTING.md `### Frontend and localization` must include `npm audit --audit-level=moderate`"
+    );
+
+    let ci_section_start = doc
+        .find("## CI, preview builds, and releases")
+        .expect("docs/CONTRIBUTING.md must contain `## CI, preview builds, and releases`");
+    let ci_section = &doc[ci_section_start..];
+
+    let frontend_ci_bullet = ci_section
+        .lines()
+        .find(|line| line.starts_with("- **`frontend`**:"))
+        .expect("docs/CONTRIBUTING.md CI section must contain a `- **`frontend`**:` bullet");
+    assert!(
+        frontend_ci_bullet.contains("npm audit --audit-level=moderate"),
+        "docs/CONTRIBUTING.md `frontend` CI bullet must include `npm audit --audit-level=moderate`"
+    );
+
+    for token in [
+        "security-audit.yml",
+        "09:00 UTC",
+        "workflow_dispatch",
+        "cargo-deny",
+        "npm-audit",
+        "dependabot.yml",
+        "`cargo`",
+        "`npm`",
+        "`github-actions`",
+        "`windows-core`",
+        "`0.62.x`",
+    ] {
+        assert!(
+            ci_section.contains(token),
+            "docs/CONTRIBUTING.md `## CI, preview builds, and releases` is missing security/dependency automation token `{token}`"
+        );
+    }
+}
+
+#[test]
+fn configuration_doc_covers_runtime_env_vars_count_and_preview_ruby_dic() {
+    let doc = read_configuration_doc();
+    let heading = "## Runtime & Developer Environment Variables";
+    let start = doc
+        .find(heading)
+        .unwrap_or_else(|| panic!("docs/CONFIGURATION.md must contain `{heading}`"));
+    let rest = &doc[start..];
+    let end = rest.find("\n---").unwrap_or(rest.len());
+    let section = &rest[..end];
+
+    let env_rows: Vec<&str> = section
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+        .collect();
+    let expected_count_phrase = format!("These {} variables", env_rows.len());
+    assert!(
+        section.contains(&expected_count_phrase),
+        "docs/CONFIGURATION.md `{heading}` lead-in count is out of sync with the table row count: expected `{expected_count_phrase}`"
+    );
+
+    let preview_ruby_row = env_rows
+        .iter()
+        .copied()
+        .find(|line| line.starts_with("| `VRCS_PREVIEW_RUBY_DIC` |"))
+        .expect("docs/CONFIGURATION.md must document `VRCS_PREVIEW_RUBY_DIC` in the Runtime & Developer Environment Variables table");
+    assert!(
+        preview_ruby_row.contains("vr-preview") && preview_ruby_row.contains("system.dic"),
+        "docs/CONFIGURATION.md `VRCS_PREVIEW_RUBY_DIC` row must describe `vr-preview` scope and `system.dic` handling"
+    );
+}

@@ -455,7 +455,7 @@ VRCS supports outbound HTTP, HTTPS, and SOCKS proxies configured via standard en
 
 ## Runtime & Developer Environment Variables
 
-These 17 variables control logging, local runtimes, MCP bridging, Linux privilege guards, VR/OpenVR/OpenXR paths, and developer/debug diagnostics across Core and Desktop:
+These 18 variables control logging, local runtimes, MCP bridging, Linux privilege guards, VR/OpenVR/OpenXR paths, and developer/debug diagnostics across Core and Desktop:
 
 | Variable | Scope | Platform | Description |
 |---|---|---|---|
@@ -466,6 +466,7 @@ These 17 variables control logging, local runtimes, MCP bridging, Linux privileg
 | `ORT_DYLIB_PATH` | Core | All | Overrides the ONNX Runtime shared library path (`onnxruntime.dll` / `libonnxruntime.so` / `libonnxruntime.dylib`) used for Silero VAD and local OCR. |
 | `PKEXEC_UID` | Core & Desktop | Linux | Set by `pkexec` during polkit elevation. Both `vrcs-core` and `vrcs-desktop` refuse normal startup when `PKEXEC_UID` is present and only permit `--network-helper`. |
 | `VRCS_VR_PREVIEW` | Desktop (`vr-preview` feature) | Windows / Linux | Enables the developer VR overlay preview harness. Accepts `mock` (offline mock state) or `live` (connected to live state). |
+| `VRCS_PREVIEW_RUBY_DIC` | Desktop (`vr-preview` feature) | Windows / Linux | Enables `RubyService` on `VrUiDriver` in VR preview builds. Accepts either a Sudachi `system.dic` file path (resolving two parent directories up to the Ruby root) or a Ruby root directory. |
 | `VRCS_VR_SURFACE_SMOKE` | Desktop (`vr-preview` feature) | Windows (debug) | When set, runs the GPU UI surface smoke test across VR preview panels during preview setup. |
 | `VRCS_OCR_DEBUG_DIR` | Desktop | All | Directory where stereo VR OCR debug captures and eye metadata JSON files are dumped when set to a non-empty path. |
 | `VRCS_GPU_UI_DUMP_DIR` | Desktop (tests) | Windows | Output directory for rendered GPU UI surface RGBA dumps during D3D11 surface rendering tests. |
