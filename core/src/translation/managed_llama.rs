@@ -225,15 +225,8 @@ async fn translate_managed_llama_with(
         }
         LocalTranslationProtocol::IndexTranslate => {
             let glossary = executor.glossary_rules(source, target);
-            let input = local_adapters::build_index_translate_prompt(
-                request.text,
-                source,
-                target,
-                request.context,
-                &glossary,
-                request.room_context,
-                request.prompt.max_chars as usize,
-            );
+            let input =
+                local_adapters::build_index_translate_prompt(request.text, source, target, &glossary);
             let translated = executor
                 .generate_with_sampling(
                     LlmRequest {

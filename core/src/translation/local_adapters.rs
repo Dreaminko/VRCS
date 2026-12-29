@@ -280,59 +280,57 @@ pub(crate) async fn translate_gemma(
     .await
 }
 
+fn sanitize_index_glossary_term(term: &str) -> String {
+    term.chars()
+        .map(|ch| if matches!(ch, '\r' | '\n') { ' ' } else { ch })
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
 /// Builds the official single-user prompt for Index-Translate (plain or `instTrans`).
 /// Caller must send `instructions = ""` so no separate `system` message is emitted.
 pub(crate) fn build_index_translate_prompt(
     text: &str,
     source: Option<&str>,
     target: &str,
-    context: &[TranslationContextEntry],
     glossary: &[ResolvedGlossaryRule],
-    room_context: Option<&RoomTranslationContext>,
-    max_context_chars: usize,
 ) -> String {
     let text = text.trim();
+    let source_zh = resolve_source_language(source, text)
+        .map(chinese_language_name)
+        .unwrap_or_default();
     let target_zh = chinese_language_name(target);
     let matched_glossary = filter_glossary(glossary, text);
-    let context_lines = format_context_lines(context, room_context, max_context_chars);
     let is_hant = language_detect::is_traditional_chinese_locale(target);
 
-    if matched_glossary.is_empty() && context_lines.is_empty() && !is_hant {
-        return match resolve_source_language(source, text) {
-            Some(src) => {
-                let source_zh = chinese_language_name(src);
-                format!(
-                    "请将以下{source_zh}文本翻译为{target_zh}，直接输出翻译结果，不要进行任何解释。\n{text}"
-                )
-            }
-            None => format!(
-                "请将以下文本翻译为{target_zh}，直接输出翻译结果，不要进行任何解释。\n{text}"
-            ),
-        };
+    if matched_glossary.is_empty() && !is_hant {
+        return format!(
+            "请将以下{source_zh}文本翻译成{target_zh}，直接输出翻译结果，不要进行任何解释。\n\n{text}"
+        );
     }
 
     let mut constraints = Vec::new();
     if !matched_glossary.is_empty() {
         let pairs = matched_glossary
             .into_iter()
-            .map(|(src, tgt)| format!("{src}:{tgt}"))
+            .map(|(src, tgt)| {
+                format!(
+                    "{}→{}",
+                    sanitize_index_glossary_term(src),
+                    sanitize_index_glossary_term(tgt)
+                )
+            })
             .collect::<Vec<_>>()
-            .join(", ");
-        constraints.push(format!("【硬性要求】严格执行以下术语翻译：{pairs}"));
-    }
-    if !context_lines.is_empty() {
-        constraints.push(format!(
-            "【参考上下文，仅用于消除歧义，不要翻译】{}",
-            context_lines.join(" | ")
-        ));
+            .join("、");
+        constraints.push(format!("【硬性要求】专名/术语对照: {pairs}"));
     }
     if is_hant {
         constraints.push(
-            "【硬性要求】严格使用自然的标准繁体中文（偏好台湾用词），不要使用粤语词汇或语法。"
+            "【硬性要求】严格使用自然的标准繁体中文（偏好台湾用词），不要使用简体字或粤语词汇语法"
                 .to_owned(),
         );
     }
-    constraints.push("【硬性要求】直接输出翻译结果，不要进行任何解释。".to_owned());
 
     let numbered = constraints
         .into_iter()
@@ -342,11 +340,12 @@ pub(crate) fn build_index_translate_prompt(
         .join("\n");
 
     format!(
-        "请将以下文本翻译成{target_zh}，并且严格遵循所有约束要求。\n\
+        "请将以下{source_zh}文本翻译成{target_zh}，并且严格遵循所有约束要求。\n\
 【源文】\n\
 {text}\n\
 【约束要求】\n\
-{numbered}"
+{numbered}\n\
+只输出译文，不要有任何额外说明。"
     )
 }
 
@@ -464,47 +463,40 @@ mod tests {
 
     #[test]
     fn index_translate_formats_plain_and_insttrans_prompts() {
-        let plain_auto = build_index_translate_prompt("Hello", None, "ko", &[], &[], None, 500);
+        let plain_auto = build_index_translate_prompt("Hello", None, "ko", &[]);
         assert_eq!(
             plain_auto,
-            "请将以下文本翻译为韩语，直接输出翻译结果，不要进行任何解释。\nHello"
+            "请将以下文本翻译成韩语，直接输出翻译结果，不要进行任何解释。\n\nHello"
         );
 
-        let plain_src =
-            build_index_translate_prompt("Hello", Some("en"), "ja", &[], &[], None, 500);
+        let plain_src = build_index_translate_prompt("Hello", Some("en"), "ja", &[]);
         assert_eq!(
             plain_src,
-            "请将以下英语文本翻译为日语，直接输出翻译结果，不要进行任何解释。\nHello"
+            "请将以下英语文本翻译成日语，直接输出翻译结果，不要进行任何解释。\n\nHello"
         );
 
-        let room = RoomTranslationContext {
-            world_name: Some("Cafe".into()),
-            current_speaker: Some(RoomSpeakerRef {
-                label: "p1".into(),
-                display_name: "Alice".into(),
-            }),
-            participants: Vec::new(),
-            speaker_labels: Default::default(),
-        };
         let constrained = build_index_translate_prompt(
-            "Meet in VRChat.",
+            "Meet SEAL Team in VRChat.",
             Some("en"),
             "zh-Hant",
-            &[ctx("See you soon")],
             &[
                 glossary_rule("VRChat", None),
+                glossary_rule("SEAL Team", Some("海豹部隊\n特遣")),
                 glossary_rule("Unused", Some("不用")),
             ],
-            Some(&room),
-            500,
         );
-        assert!(constrained.contains("请将以下文本翻译成繁体中文"));
-        assert!(constrained.contains("【源文】\nMeet in VRChat."));
-        assert!(constrained.contains("VRChat:VRChat"));
+        assert_eq!(
+            constrained,
+            "请将以下英语文本翻译成繁体中文，并且严格遵循所有约束要求。\n\
+【源文】\n\
+Meet SEAL Team in VRChat.\n\
+【约束要求】\n\
+1. 【硬性要求】专名/术语对照: VRChat→VRChat、SEAL Team→海豹部隊 特遣\n\
+2. 【硬性要求】严格使用自然的标准繁体中文（偏好台湾用词），不要使用简体字或粤语词汇语法\n\
+只输出译文，不要有任何额外说明。"
+        );
         assert!(!constrained.contains("Unused"));
-        assert!(constrained.contains("World: Cafe"));
-        assert!(constrained.contains("See you soon"));
-        assert!(constrained.contains("繁体中文"));
+        assert!(!constrained.contains("参考上下文"));
     }
 
     #[test]
@@ -516,16 +508,26 @@ mod tests {
             "将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释：\nHello world"
         );
 
+        let room = RoomTranslationContext {
+            world_name: Some("Cafe".into()),
+            current_speaker: Some(RoomSpeakerRef {
+                label: "p1".into(),
+                display_name: "Alice".into(),
+            }),
+            participants: Vec::new(),
+            speaker_labels: Default::default(),
+        };
         let zh_full = build_hunyuan_mt_prompt(
             "Open the VRChat menu",
             Some("en"),
             "zh-Hant",
             &[ctx("We are in a world.")],
             &[glossary_rule("VRChat", Some("VRChat"))],
-            None,
+            Some(&room),
             500,
         );
         assert!(zh_full.contains("参考下面的翻译：\nVRChat 翻译成VRChat"));
+        assert!(zh_full.contains("World: Cafe"));
         assert!(zh_full.contains("We are in a world."));
         assert!(zh_full.contains("参考上面的信息，把下面的文本翻译成繁体中文"));
         assert!(zh_full.contains("不要使用粤语"));

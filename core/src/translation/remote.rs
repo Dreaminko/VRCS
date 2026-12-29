@@ -170,10 +170,7 @@ impl TranslationService {
             request.text,
             request.source_language,
             target,
-            request.context,
             &glossary,
-            request.room_context,
-            request.prompt.max_chars as usize,
         );
         let translated = self
             .llm
@@ -401,13 +398,19 @@ mod tests {
             ..ApiProfile::default()
         };
         let prompt = TranslationPromptConfig::default();
+        let context = [super::super::TranslationContextEntry {
+            source: "speaker".into(),
+            text: "Previous subtitle that must not leak into prompt".into(),
+            created_at: String::new(),
+            speaker: None,
+        }];
         let request = TranslationRequest {
             target_config: &target,
             prompt: &prompt,
             profiles: &[],
             text: "Hello",
             source_language: Some("en"),
-            context: &[],
+            context: &context,
             room_context: None,
             on_progress: None,
             skip_same_language_check: false,
@@ -424,7 +427,7 @@ mod tests {
         assert_eq!(messages[0]["role"], "user");
         assert_eq!(
             messages[0]["content"],
-            "请将以下英语文本翻译为韩语，直接输出翻译结果，不要进行任何解释。\nHello"
+            "请将以下英语文本翻译成韩语，直接输出翻译结果，不要进行任何解释。\n\nHello"
         );
     }
 }
