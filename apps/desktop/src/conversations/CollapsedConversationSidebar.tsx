@@ -4,6 +4,7 @@ import { PanelLeftOpen, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useScrollEdges } from "../shared/hooks/use-scroll-edges";
+import { useVirtualList } from "../shared/hooks/use-virtual-list";
 import type { ConversationSummary } from "./conversations";
 import { RailConversationButton, SidebarScrollFades } from "./ConversationSidebarItems";
 
@@ -21,6 +22,9 @@ type SidebarTooltip = {
 const TOOLTIP_HOVER_DELAY_MS = 180;
 const TOOLTIP_SWITCH_DELAY_MS = 70;
 const TOOLTIP_EXIT_MS = 110;
+const RAIL_VIRTUALIZE_MIN_ITEMS = 50;
+const RAIL_BUTTON_HEIGHT_PX = 40;
+const RAIL_BUTTON_GAP_PX = 4;
 
 export function CollapsedConversationSidebar({
   conversations,
@@ -53,6 +57,21 @@ export function CollapsedConversationSidebar({
   const tooltipFrameRef = useRef<number | null>(null);
   const railFadesRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
+  const getRailScrollElement = useCallback(() => railRef.current, []);
+  const estimateRailItemHeight = useCallback(() => RAIL_BUTTON_HEIGHT_PX, []);
+  const getRailItemKey = useCallback(
+    (index: number) => conversations[index]?.id ?? index,
+    [conversations],
+  );
+  const virtualRail = useVirtualList({
+    count: conversations.length,
+    getScrollElement: getRailScrollElement,
+    estimateSize: estimateRailItemHeight,
+    getItemKey: getRailItemKey,
+    gap: RAIL_BUTTON_GAP_PX,
+    minItems: RAIL_VIRTUALIZE_MIN_ITEMS,
+    initialViewportHeight: 600,
+  });
   const railScrollEdges = useScrollEdges(
     railRef,
     `${conversations.length}:${activeId ?? ""}`,
@@ -181,6 +200,7 @@ export function CollapsedConversationSidebar({
           <div
             ref={railRef}
             className="sidebar-conversation-rail"
+            data-virtualized={virtualRail.virtualized ? "true" : undefined}
             aria-label={t("conversations.recent")}
             onScroll={() => {
               hideTooltip();
@@ -188,20 +208,36 @@ export function CollapsedConversationSidebar({
               railScrollEdges.update();
             }}
           >
-            {conversations.map((conversation) => (
-              <RailConversationButton
-                key={conversation.id}
-                conversation={conversation}
-                active={conversation.id === activeId}
-                selected={conversation.id === selectedId}
-                locale={locale}
-                onSelect={handleRowSelect}
-                onShowTooltip={showTooltip}
-                onHideTooltip={hideTooltip}
-                onHoverStart={onHoverStart}
-                onHoverEnd={onHoverEnd}
-              />
-            ))}
+            {virtualRail.segments.map((segment) => {
+              if (segment.type === "spacer") {
+                return (
+                  <div
+                    key={segment.key}
+                    data-virtual-spacer="true"
+                    aria-hidden="true"
+                    style={{ width: "100%", height: segment.height, pointerEvents: "none" }}
+                  />
+                );
+              }
+              const conversation = conversations[segment.index];
+              if (!conversation) return null;
+              return (
+                <RailConversationButton
+                  key={conversation.id}
+                  rowRef={virtualRail.measureElement}
+                  dataIndex={segment.index}
+                  conversation={conversation}
+                  active={conversation.id === activeId}
+                  selected={conversation.id === selectedId}
+                  locale={locale}
+                  onSelect={handleRowSelect}
+                  onShowTooltip={showTooltip}
+                  onHideTooltip={hideTooltip}
+                  onHoverStart={onHoverStart}
+                  onHoverEnd={onHoverEnd}
+                />
+              );
+            })}
           </div>
           <SidebarScrollFades containerRef={railFadesRef} top={railScrollEdges.top} bottom={railScrollEdges.bottom} />
         </div>

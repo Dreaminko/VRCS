@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { MessageSquare, PanelLeftClose, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
 import { useScrollEdges } from "../shared/hooks/use-scroll-edges";
+import { useVirtualList } from "../shared/hooks/use-virtual-list";
 import { Popconfirm } from "../shared/ui/Popconfirm";
 import {
   sortConversationsByUpdatedAt,
@@ -37,6 +38,10 @@ const HOVER_FAST_VELOCITY_PX_PER_MS = 0.65;
 const HOVER_SWITCH_DELAY_MS = 65;
 const HOVER_CLOSE_DELAY_MS = 220;
 const HOVER_EXIT_MS = 130;
+const SIDEBAR_VIRTUALIZE_MIN_ITEMS = 50;
+const SIDEBAR_ROW_ESTIMATE_PX = 58;
+const SIDEBAR_ROW_GAP_PX = 3;
+const EMPTY_PINNED_INDICES: readonly number[] = [];
 
 type SidebarProps = {
   open: boolean;
@@ -111,6 +116,40 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const listFadesRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const pinnedIndices = useMemo(() => {
+    if (!open) return EMPTY_PINNED_INDICES;
+    const pinnedIds = new Set<string>();
+    if (editingId) pinnedIds.add(editingId);
+    if (actionsId) pinnedIds.add(actionsId);
+    if (pendingDelete) pinnedIds.add(pendingDelete.id);
+    if (pendingReset) pinnedIds.add(pendingReset.id);
+    if (pinnedIds.size === 0) return EMPTY_PINNED_INDICES;
+    const indices: number[] = [];
+    for (let index = 0; index < sortedConversations.length; index += 1) {
+      const item = sortedConversations[index];
+      if (item && pinnedIds.has(item.id)) {
+        indices.push(index);
+      }
+    }
+    return indices.length > 0 ? indices : EMPTY_PINNED_INDICES;
+  }, [actionsId, editingId, open, pendingDelete, pendingReset, sortedConversations]);
+  const getListScrollElement = useCallback(() => listRef.current, []);
+  const estimateConversationRowHeight = useCallback(() => SIDEBAR_ROW_ESTIMATE_PX, []);
+  const getConversationKey = useCallback(
+    (index: number) => sortedConversations[index]?.id ?? index,
+    [sortedConversations],
+  );
+  const virtualList = useVirtualList({
+    count: sortedConversations.length,
+    getScrollElement: getListScrollElement,
+    estimateSize: estimateConversationRowHeight,
+    getItemKey: getConversationKey,
+    gap: SIDEBAR_ROW_GAP_PX,
+    minItems: SIDEBAR_VIRTUALIZE_MIN_ITEMS,
+    pinnedIndices,
+    disabled: !open,
+    initialViewportHeight: 600,
+  });
   const listScrollEdges = useScrollEdges(
     listRef,
     `${open ? 1 : 0}:${sortedConversations.length}:${editingId ?? ""}`,
@@ -383,6 +422,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
         <div
           ref={listRef}
           className="conversation-sidebar-list"
+          data-virtualized={virtualList.virtualized ? "true" : undefined}
           onScroll={() => {
             if (hoverMountedRef.current || hoverOpenTimerRef.current !== null) dismissHoverImmediate();
             if (actionsId !== null) closeActions();
@@ -401,11 +441,25 @@ export const ConversationSidebar = memo(function ConversationSidebar({
             listScrollEdges.update();
           }}
         >
-          {sortedConversations.length ? sortedConversations.map((conversation) => {
+          {sortedConversations.length ? virtualList.segments.map((segment) => {
+            if (segment.type === "spacer") {
+              return (
+                <div
+                  key={segment.key}
+                  data-virtual-spacer="true"
+                  aria-hidden="true"
+                  style={{ height: segment.height, flexShrink: 0, pointerEvents: "none" }}
+                />
+              );
+            }
+            const conversation = sortedConversations[segment.index];
+            if (!conversation) return null;
             const isEditing = editingId === conversation.id;
             return (
               <ConversationRow
                 key={conversation.id}
+                rowRef={virtualList.measureElement}
+                dataIndex={segment.index}
                 conversation={conversation}
                 active={conversation.id === activeId}
                 selected={selectedId === conversation.id}

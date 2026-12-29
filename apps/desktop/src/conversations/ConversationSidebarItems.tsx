@@ -47,6 +47,8 @@ const ICONS: Record<ConversationIcon, LucideIcon> = {
 };
 
 export const ConversationRow = memo(function ConversationRow({
+  rowRef,
+  dataIndex,
   conversation,
   active = false,
   selected,
@@ -61,6 +63,8 @@ export const ConversationRow = memo(function ConversationRow({
   onHoverStart,
   onHoverEnd,
 }: {
+  rowRef?: (node: HTMLElement | null) => void;
+  dataIndex?: number;
   conversation: ConversationSummary;
   active?: boolean;
   selected: boolean;
@@ -93,7 +97,11 @@ export const ConversationRow = memo(function ConversationRow({
   }, [editing]);
 
   return (
-    <div className={`conversation-item ${selected ? "selected" : ""} ${editing ? "editing" : ""}`}>
+    <div
+      ref={rowRef}
+      data-index={dataIndex}
+      className={`conversation-item ${selected ? "selected" : ""} ${editing ? "editing" : ""}`}
+    >
       {editing ? (
         <div className="conversation-rename-row">
           <ConversationIconView icon={conversation.icon} size={16} />
@@ -174,6 +182,8 @@ export const ConversationRow = memo(function ConversationRow({
 });
 
 export const RailConversationButton = memo(function RailConversationButton({
+  rowRef,
+  dataIndex,
   conversation,
   active,
   selected,
@@ -184,6 +194,8 @@ export const RailConversationButton = memo(function RailConversationButton({
   onHoverStart,
   onHoverEnd,
 }: {
+  rowRef?: (node: HTMLElement | null) => void;
+  dataIndex?: number;
   conversation: ConversationSummary;
   active: boolean;
   selected: boolean;
@@ -213,6 +225,8 @@ export const RailConversationButton = memo(function RailConversationButton({
   const detail = generating ? `${time} · ${t("conversations.titleGenerating")}` : time;
   return (
     <button
+      ref={rowRef}
+      data-index={dataIndex}
       className={`sidebar-icon-button sidebar-rail-conversation ${selected ? "active" : ""}`}
       type="button"
       aria-label={t("conversations.viewNamed", { title: conversation.title, time: detail })}

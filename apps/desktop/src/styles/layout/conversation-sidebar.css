@@ -227,8 +227,11 @@
   border-bottom-left-radius: calc(var(--radius-lg) - 1px);
 }
 .conversation-sidebar-list {
+  display: flex;
   min-height: 0;
   flex: 1;
+  flex-direction: column;
+  gap: 3px;
   margin-right: 8px;
   padding: 10px 2px 16px 10px;
   overflow-y: auto;
@@ -282,14 +285,16 @@
   position: relative;
   display: flex;
   width: 100%;
+  flex-shrink: 0;
   align-items: stretch;
   border-radius: var(--radius-md-sm);
   color: var(--text-secondary);
-  content-visibility: auto;
-  contain-intrinsic-size: auto 58px;
   transition: color 140ms var(--motion-ease-standard), background-color 140ms var(--motion-ease-standard), box-shadow 140ms var(--motion-ease-standard);
 }
-.conversation-item + .conversation-item { margin-top: 3px; }
+.conversation-sidebar-list:not([data-virtualized="true"]) > .conversation-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
+}
 .conversation-item:not(.selected):has(> .conversation-button[aria-expanded="true"]) {
   color: var(--text);
   background: var(--surface-hover);

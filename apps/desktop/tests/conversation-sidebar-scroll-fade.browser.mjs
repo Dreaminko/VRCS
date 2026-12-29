@@ -47,18 +47,16 @@ test("conversation sidebar shows transitional progressive blur fades on scrollab
               : new Date(Date.UTC(2026, 9, 31, 0, 50 - idx, 0)).toISOString();
           return {
             id: 'conv-' + idx,
-            title: 'Session ' + (idx + 1),
             icon: 'message',
-            customized: false,
-            hasCustomTitle: false,
-            summaryTitle: null,
-            automaticTitle: 'Session ' + (idx + 1),
-            titleStatus: 'idle',
-            titleError: null,
-            startedAt: '2026-10-31T00:00:00Z',
-            endedAt: idx === 0 ? null : updatedAt,
-            updatedAt,
-            subtitleCount: idx + 1,
+            custom_title: null,
+            summary_title: null,
+            automatic_title: 'Session ' + (idx + 1),
+            title_status: 'idle',
+            title_error: null,
+            started_at: '2026-10-31T00:00:00Z',
+            ended_at: idx === 0 ? null : updatedAt,
+            updated_at: updatedAt,
+            subtitle_count: idx + 1,
             active: idx === 0,
           };
         });
@@ -71,7 +69,7 @@ test("conversation sidebar shows transitional progressive blur fades on scrollab
         const selected = [];
         const publishItems = (count) => {
           publishConversationCatalog({
-            activeConversationId: 'conv-0',
+            active_conversation_id: 'conv-0',
             conversations: makeConversations(count),
           });
         };
@@ -279,9 +277,29 @@ test("conversation sidebar shows transitional progressive blur fades on scrollab
           await waitMs(320);
           assert(getComputedStyle(topFadeEl).opacity === '1', 'Settled full fade opacity must be 1');
 
+          // 6. Verify large conversation catalog (> 50 items) virtualizes both expanded list and collapsed rail
+          window.__setConversationCount(80);
+          await nextFrames();
+          assert(animatedList.dataset.virtualized === 'true', 'Expanded sidebar list should virtualize past 50 conversations');
+          const virtualRowCount = animatedList.querySelectorAll('.conversation-item').length;
+          assert(virtualRowCount > 0 && virtualRowCount < 40, 'Expanded virtualized sidebar should mount only a subset of rows, got: ' + virtualRowCount);
+
+          window.__setSidebarOpen(false);
+          await nextFrames();
+          const virtualRail = document.querySelector('.sidebar-conversation-rail');
+          assert(virtualRail && virtualRail.dataset.virtualized === 'true', 'Collapsed sidebar rail should virtualize past 50 conversations');
+          const virtualRailCount = virtualRail.querySelectorAll('.sidebar-rail-conversation').length;
+          assert(virtualRailCount > 0 && virtualRailCount < 40, 'Collapsed virtualized rail should mount only a subset of buttons, got: ' + virtualRailCount);
+
+          // Restore 24-item expanded list for optional visual capture
+          window.__setConversationCount(24);
+          window.__setSidebarOpen(true);
+          await nextFrames();
+          const restoredList = document.querySelector('.conversation-sidebar-list');
+
           // Leave list scrolled slightly so both top/bottom fades are active for optional visual capture
-          animatedList.scrollTop = 96;
-          animatedList.dispatchEvent(new Event('scroll'));
+          restoredList.scrollTop = 96;
+          restoredList.dispatchEvent(new Event('scroll'));
           await waitMs(320);
           await nextFrames();
 
@@ -324,7 +342,7 @@ test("conversation sidebar shows transitional progressive blur fades on scrollab
     const { port } = server.address();
     const testUrl = `http://127.0.0.1:${port}/`;
     browserProcess = spawn(browser, [
-      "--headless=new", "--disable-gpu", "--disable-crash-reporter", "--no-first-run", "--disable-background-networking", "--disable-extensions",
+      "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-crash-reporter", "--no-first-run", "--disable-background-networking", "--disable-extensions",
       "--window-size=1180,760", "--remote-debugging-port=0",
       "--user-data-dir=" + join(directory, "profile"), "about:blank",
     ], { timeout: 30000, windowsHide: true });
