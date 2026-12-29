@@ -23,10 +23,7 @@ pub(super) mod test_support {
         pressed: Option<u8>,
         pointer: Option<[f32; 2]>,
     ) -> SurfaceState {
-        let key = SurfaceKey {
-            generation: 1,
-            revision: 1,
-        };
+        let key = SurfaceKey { revision: 1 };
         SurfaceState {
             key,
             scroll_key: key,

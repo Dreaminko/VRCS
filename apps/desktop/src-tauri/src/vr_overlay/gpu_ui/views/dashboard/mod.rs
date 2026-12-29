@@ -264,10 +264,7 @@ pub(super) mod test_support {
     ) -> (SurfaceLayout, DrawList) {
         let mut text = TextEngine::new();
         let mut runtime = SurfaceRuntimeState::default();
-        let key = SurfaceKey {
-            generation: 1,
-            revision: 1,
-        };
+        let key = SurfaceKey { revision: 1 };
         let state = SurfaceState {
             key,
             scroll_key: key,

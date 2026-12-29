@@ -606,10 +606,7 @@ mod tests {
         players_open: bool,
         edit_mode: Option<EditSurfaceOverlay>,
     ) -> SurfaceState {
-        let key = SurfaceKey {
-            generation: 1,
-            revision: 1,
-        };
+        let key = SurfaceKey { revision: 1 };
         let mut controls = ControlSnapshot::default();
         controls
             .labels

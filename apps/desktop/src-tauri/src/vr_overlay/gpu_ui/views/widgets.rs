@@ -557,10 +557,7 @@ mod tests {
     use crate::vr_overlay::wrist_menu::{Page, Ui};
 
     fn dummy_state(hovered: Option<u8>, pressed: Option<u8>) -> SurfaceState {
-        let key = SurfaceKey {
-            generation: 1,
-            revision: 1,
-        };
+        let key = SurfaceKey { revision: 1 };
         SurfaceState {
             key,
             scroll_key: key,

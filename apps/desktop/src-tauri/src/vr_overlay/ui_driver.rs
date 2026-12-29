@@ -59,7 +59,6 @@ pub(crate) fn same_layout_geometry(prev: Option<&SurfaceLayout>, next: &SurfaceL
             && prev.menu_bounds == next.menu_bounds
             && prev.unplaced == next.unplaced
             && prev.page_count == next.page_count
-            && prev.capture_bounds == next.capture_bounds
     })
 }
 
@@ -80,7 +79,6 @@ pub(crate) fn resolve_scroll_key(
 /// Returns `(key, dirty)` where `dirty` indicates whether the surface needs re-rendering.
 pub(crate) fn update_surface_state(
     slot: &mut Option<SurfaceState>,
-    generation: u32,
     view: SurfaceView,
     hovered: Option<u8>,
     pressed: Option<u8>,
@@ -98,10 +96,7 @@ pub(crate) fn update_surface_state(
         let revision = slot
             .as_ref()
             .map_or(1, |state| state.key.revision.wrapping_add(1).max(1));
-        let key = SurfaceKey {
-            generation,
-            revision,
-        };
+        let key = SurfaceKey { revision };
         let scroll_key = resolve_scroll_key(slot.as_ref(), key, &view);
         let pointer = slot.as_ref().and_then(|s| s.pointer);
         *slot = Some(SurfaceState {
@@ -614,23 +609,17 @@ mod tests {
             &player_display::View::default(),
             &wrist_menu::Ui::default(),
         );
-        let (k1, dirty1) = update_surface_state(&mut slot, 1, view1.clone(), None, None);
+        let (k1, dirty1) = update_surface_state(&mut slot, view1.clone(), None, None);
         assert!(dirty1);
-        assert_eq!(
-            k1,
-            SurfaceKey {
-                generation: 1,
-                revision: 1
-            }
-        );
+        assert_eq!(k1, SurfaceKey { revision: 1 });
 
         // Same layout + same feedback -> not dirty, same key.
-        let (k2, dirty2) = update_surface_state(&mut slot, 1, view1.clone(), None, None);
+        let (k2, dirty2) = update_surface_state(&mut slot, view1.clone(), None, None);
         assert!(!dirty2);
         assert_eq!(k2, k1);
 
         // Feedback change only -> dirty, same key.
-        let (k3, dirty3) = update_surface_state(&mut slot, 1, view1, Some(2), None);
+        let (k3, dirty3) = update_surface_state(&mut slot, view1, Some(2), None);
         assert!(dirty3);
         assert_eq!(k3, k1);
         assert_eq!(slot.as_ref().unwrap().hovered, Some(2));
@@ -662,7 +651,7 @@ mod tests {
         }
 
         let mut slot = None;
-        update_surface_state(&mut slot, 1, view, None, None);
+        update_surface_state(&mut slot, view, None, None);
         let mut runtime = SurfaceRuntimeState::default();
         let (layout, draw) = driver
             .render_surface(
@@ -678,7 +667,7 @@ mod tests {
 
         let panel_view = build_menu_panel_view(true, &players, &wrist_menu::Ui::default());
         let mut panel_slot = None;
-        update_surface_state(&mut panel_slot, 1, panel_view, None, None);
+        update_surface_state(&mut panel_slot, panel_view, None, None);
         let mut panel_rt = SurfaceRuntimeState::default();
         let (_panel_layout, panel_draw) = driver
             .render_surface(
@@ -695,10 +684,7 @@ mod tests {
     #[test]
     fn resolve_hit_region_handles_normal_slider_and_edit_modes() {
         let layout = SurfaceLayout {
-            key: SurfaceKey {
-                generation: 1,
-                revision: 1,
-            },
+            key: SurfaceKey { revision: 1 },
             regions: vec![
                 Region {
                     id: 1,
@@ -719,7 +705,6 @@ mod tests {
             panels: Vec::new(),
             page_count: 1,
             unplaced: Vec::new(),
-            capture_bounds: None,
         };
 
         // Normal mode

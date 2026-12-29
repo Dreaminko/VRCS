@@ -157,10 +157,7 @@ mod tests {
     use crate::vr_overlay::surface_protocol::{SurfaceId, SurfaceKey, SurfaceState};
 
     fn sample_state(view: SurfaceView) -> SurfaceState {
-        let key = SurfaceKey {
-            generation: 1,
-            revision: 1,
-        };
+        let key = SurfaceKey { revision: 1 };
         SurfaceState {
             key,
             scroll_key: key,

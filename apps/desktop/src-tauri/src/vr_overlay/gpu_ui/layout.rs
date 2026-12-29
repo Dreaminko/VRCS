@@ -726,7 +726,6 @@ impl<'a> UiBuilder<'a> {
             panels,
             page_count: page_count.max(1),
             unplaced: Vec::new(),
-            capture_bounds: None,
         };
         (layout, draw)
     }
