@@ -117,6 +117,13 @@ function createHookRunner() {
       if (!(slot in slots)) slots[slot] = `test-id-${slot}`;
       return slots[slot] as string;
     },
+    useReducer(reducer: (state: unknown, action: unknown) => unknown, initial: unknown) {
+      const slot = index++;
+      if (!(slot in slots)) slots[slot] = initial;
+      return [slots[slot], (action: unknown) => {
+        slots[slot] = reducer(slots[slot], action);
+      }];
+    },
     useSyncExternalStore<T>(_subscribe: unknown, getSnapshot: () => T) {
       return getSnapshot();
     },
@@ -291,7 +298,7 @@ async function bundleCardModule<TModule>(
                 const r = globalThis.${key}.react;
                 export const {
                   Fragment, createElement, useCallback, useEffect, useId,
-                  useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+                  useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore,
                 } = r;
                 export default r;
               `,

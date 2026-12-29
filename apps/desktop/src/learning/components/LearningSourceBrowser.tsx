@@ -30,8 +30,8 @@ import type { LearningItem } from "../types";
 import { subtitleLearningKey, subtitleSelectionLearningKey } from "../learning";
 import { buildSubtitleSearchRecords, filterSubtitleSearchRecords } from "../source-browser-filter";
 import { useTranslationPartials } from "../../core-client/realtime-state";
-import { useSubtitleVirtualWindow } from "../../subtitles/hooks/useSubtitleVirtualWindow";
-import type { Subtitle } from "../../subtitles/types";
+import { useVirtualList } from "../../shared/hooks/use-virtual-list";
+import type { Subtitle } from "../../shared/protocol/runtime";
 import { contentLanguageTag } from "../../shared/ui-language";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { EmptyState } from "../../shared/ui/EmptyState";
@@ -167,13 +167,21 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
     [deferredQuery, language, range, searchRecords, source],
   );
 
-  const virtualWindow = useSubtitleVirtualWindow({
-    items: filtered,
-    scrollContainerRef,
+  const getScrollElement = useCallback(() => scrollContainerRef.current, []);
+  const getItemKey = useCallback(
+    (index: number) => {
+      const subtitle = filtered[index];
+      return subtitle ? (subtitle.id ?? `ephemeral:${subtitle.created_at}:${index}`) : index;
+    },
+    [filtered],
+  );
+  const virtualWindow = useVirtualList({
+    count: filtered.length,
+    getScrollElement,
     listRef,
     gap: 0,
-    rowSelector: ":scope > article",
-    estimateRowHeight: estimateLearningRowHeight,
+    estimateSize: estimateLearningRowHeight,
+    getItemKey,
     disabled: stage.phase === "waiting" || stage.phase === "skeleton",
   });
 
@@ -466,6 +474,7 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
                     return (
                       <LearningMaterialRow
                         key={subtitle.id ?? subtitle.created_at}
+                        rowRef={virtualWindow.measureElement}
                         subtitle={subtitle}
                         index={segment.index}
                         locale={locale}
@@ -521,6 +530,7 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
 });
 
 const LearningMaterialRow = memo(function LearningMaterialRow({
+  rowRef,
   subtitle,
   index,
   locale,
@@ -536,6 +546,7 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
   onOpenItem,
   onCollected,
 }: {
+  rowRef?: (node: HTMLElement | null) => void;
   subtitle: Subtitle;
   index: number;
   locale: string;
@@ -580,7 +591,7 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
     if (subtitle.id !== null) onToggle(subtitle.id, index, shiftKey);
   };
   return (
-    <article className={selected ? "selected" : ""}>
+    <article ref={rowRef} data-index={index} className={selected ? "selected" : ""}>
       <input
         className="learning-material-checkbox"
         type="checkbox"

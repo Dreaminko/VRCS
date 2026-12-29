@@ -112,7 +112,7 @@ async function bundleComponent(
                 const r = globalThis.${key}.react;
                 export const {
                   Fragment, StrictMode, createContext, createElement, forwardRef, memo,
-                  useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+                  useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore,
                 } = r;
                 export default r;
               `,
@@ -127,7 +127,7 @@ async function bundleComponent(
           }
           if (args.path === "react-dom") {
             return {
-              contents: `export const { createPortal } = globalThis.${key}.reactDom;`,
+              contents: `export const { createPortal, flushSync } = globalThis.${key}.reactDom;`,
               loader: "js",
             };
           }

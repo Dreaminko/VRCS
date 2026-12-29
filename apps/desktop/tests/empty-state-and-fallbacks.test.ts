@@ -44,6 +44,13 @@ function createHooks() {
         }];
       },
       useDeferredValue<T>(value: T) { return value; },
+      useReducer(reducer: (state: unknown, action: unknown) => unknown, initial: unknown) {
+        const slot = index++;
+        if (!(slot in slots)) slots[slot] = initial;
+        return [slots[slot], (action: unknown) => {
+          slots[slot] = reducer(slots[slot], action);
+        }];
+      },
       useRef(initial: unknown) {
         const slot = index++;
         if (!(slot in slots)) slots[slot] = { current: initial };
@@ -174,11 +181,14 @@ test("LearningInbox distinguishes filtered-empty reset from unfiltered empty mat
       name: "inbox-empty-stubs",
       setup(builder) {
         builder.onResolve({
-          filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|\/DropdownField$|\/EmptyState$|\/InlineAlert$|\/LearningItemDetail$|\/LearningSettingsDialog$|\/useTimeFormat$|\/app-utils$/,
+          filter: /^(react|react-dom|react\/jsx-runtime|react-i18next|lucide-react)$|\/DropdownField$|\/EmptyState$|\/InlineAlert$|\/LearningItemDetail$|\/LearningSettingsDialog$|\/useTimeFormat$|\/app-utils$/,
         }, (args) => ({ path: args.path, namespace: "test" }));
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
           if (args.path === "react") {
-            return { contents: `export const {memo, useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect} = globalThis.${key}.hooks;` };
+            return { contents: `export const {memo, useState, useReducer, useRef, useMemo, useCallback, useEffect, useLayoutEffect} = globalThis.${key}.hooks;` };
+          }
+          if (args.path === "react-dom") {
+            return { contents: "export const flushSync = (fn) => fn();" };
           }
           if (args.path === "react/jsx-runtime") {
             return { contents: `export const jsx = globalThis.${key}.jsx; export const jsxs = globalThis.${key}.jsx; export const Fragment = Symbol("Fragment");` };
@@ -306,7 +316,7 @@ test("LearningSourceBrowser clears all four filters in filtered-empty state and 
       name: "source-browser-empty-stubs",
       setup(builder) {
         builder.onResolve({
-          filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|\/DropdownField$|\/EmptyState$|\/useTimeFormat$|\/app-utils$|\/useConversationTransition$|\/realtime-state$|\/useSubtitleVirtualWindow$/,
+          filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|\/DropdownField$|\/EmptyState$|\/useTimeFormat$|\/app-utils$|\/useConversationTransition$|\/realtime-state$|\/use-virtual-list$/,
         }, (args) => ({ path: args.path, namespace: "test" }));
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
           if (args.path === "react") {
@@ -333,8 +343,8 @@ test("LearningSourceBrowser clears all four filters in filtered-empty state and 
           if (args.path.endsWith("useConversationTransition")) {
             return { contents: 'export const useConversationTransition = ({ data }) => ({ phase: "idle", direction: "none", displayedData: data });' };
           }
-          if (args.path.endsWith("useSubtitleVirtualWindow")) {
-            return { contents: "export const useSubtitleVirtualWindow = () => ({ segments: [], syncScroll: () => {} });" };
+          if (args.path.endsWith("use-virtual-list")) {
+            return { contents: "export const useVirtualList = () => ({ virtualized: false, segments: [], startIndex: 0, endIndex: -1, topSpacerHeight: 0, bottomSpacerHeight: 0, totalHeight: 0, measureElement: () => {}, scrollToIndex: () => {}, syncScroll: () => {} });" };
           }
           return {
             contents: [
@@ -440,7 +450,7 @@ test("LiveView renders filtered EmptyState with Clear filters button when subtit
       name: "live-view-stubs",
       setup(builder) {
         builder.onResolve({
-          filter: /^(react|react\/jsx-runtime|react-dom|react-i18next|lucide-react)$|\/EmptyState$|\/usePrependScrollAnchor$|\/useSubtitleBoxSelection$|\/useSubtitleVirtualWindow$|\/ConversationSkeleton$|\/LivePartials$|\/SubtitleBubble$|\/TopStatus$/,
+          filter: /^(react|react\/jsx-runtime|react-dom|react-i18next|lucide-react)$|\/EmptyState$|\/usePrependScrollAnchor$|\/useSubtitleBoxSelection$|\/use-virtual-list$|\/ConversationSkeleton$|\/LivePartials$|\/SubtitleBubble$|\/TopStatus$/,
         }, (args) => ({ path: args.path, namespace: "test" }));
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
           if (args.path === "react") {
@@ -466,8 +476,8 @@ test("LiveView renders filtered EmptyState with Clear filters button when subtit
               contents: "export const useSubtitleBoxSelection = () => ({ containerRef: { current: null }, selectedIds: new Set(), dragRect: null, selecting: false, clearSelection: () => {}, pointerHandlers: {} });",
             };
           }
-          if (args.path.endsWith("useSubtitleVirtualWindow")) {
-            return { contents: "export const useSubtitleVirtualWindow = () => ({ segments: [], startIndex: 0, endIndex: 0, scrollToIndex: () => {}, syncScroll: () => {} });" };
+          if (args.path.endsWith("use-virtual-list")) {
+            return { contents: "export const useVirtualList = () => ({ virtualized: false, segments: [], startIndex: 0, endIndex: -1, topSpacerHeight: 0, bottomSpacerHeight: 0, totalHeight: 0, measureElement: () => {}, scrollToIndex: () => {}, syncScroll: () => {} });" };
           }
           if (args.path.endsWith("usePrependScrollAnchor")) {
             return { contents: "export const usePrependScrollAnchor = () => async (fn) => fn();" };
