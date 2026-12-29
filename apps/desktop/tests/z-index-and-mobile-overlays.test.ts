@@ -101,7 +101,9 @@ test("toggleConversationSidebar closes chatbox only when opening the sidebar at 
           pluginBuild.onLoad({ filter: /^react$/, namespace: "stub" }, () => ({
             contents: `
               export const useCallback = (fn) => fn;
+              export const useRef = (value) => ({ current: value });
               export const useState = (initial) => [typeof initial === "function" ? initial() : initial, () => {}];
+              export const useSyncExternalStore = (_sub, getSnapshot) => getSnapshot();
             `,
             loader: "js",
           }));
