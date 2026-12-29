@@ -9,10 +9,12 @@ import {
   conversationSwitchDirection,
   conversationViewKey,
   getCachedConversationPage,
+  MAX_CACHED_CONVERSATION_ITEMS,
   MAX_CACHED_CONVERSATIONS,
   normalizeConversationTitle,
   reconcileCatalogAfterRequest,
   reconcileConversationCatalog,
+  replaceCachedConversationItems,
   selectedConversationIdForCatalog,
   setCachedConversationPage,
   updateCachedConversationPage,
@@ -193,4 +195,37 @@ test("reconcileCatalogAfterRequest replays newer deltas so stale HTTP responses 
   ]);
   assert.deepEqual(afterSnapshotAndDelta.conversations.map((c) => c.id), ["conv-9", "conv-1"]);
   assert.equal(afterSnapshotAndDelta.conversations[0]?.subtitle_count, 3);
+});
+
+test("cached conversation pages slice items to MAX_CACHED_CONVERSATION_ITEMS and preserve older pagination cursor", () => {
+  assert.equal(MAX_CACHED_CONVERSATIONS, 4);
+  assert.equal(MAX_CACHED_CONVERSATION_ITEMS, 100);
+
+  const cache = new Map();
+  // Newest-first list of 150 subtitles: ids 150 down to 1
+  const items = Array.from({ length: 150 }, (_, idx) => subtitle(150 - idx));
+  setCachedConversationPage(cache, "conv-large", {
+    items,
+    hasOlder: false,
+    nextBeforeId: null,
+  });
+
+  const cached = getCachedConversationPage(cache, "conv-large");
+  assert.ok(cached);
+  assert.equal(cached.items.length, MAX_CACHED_CONVERSATION_ITEMS);
+  assert.equal(cached.items[0]?.id, 150);
+  assert.equal(cached.items.at(-1)?.id, 51);
+  assert.equal(cached.hasOlder, true);
+  assert.equal(cached.nextBeforeId, 51);
+
+  // Replacing items with an oversized active pool also trims cached copy cleanly
+  replaceCachedConversationItems(
+    cache,
+    "conv-large",
+    Array.from({ length: 120 }, (_, idx) => subtitle(200 - idx)),
+  );
+  const replaced = getCachedConversationPage(cache, "conv-large");
+  assert.equal(replaced?.items.length, MAX_CACHED_CONVERSATION_ITEMS);
+  assert.equal(replaced?.items[0]?.id, 200);
+  assert.equal(replaced?.nextBeforeId, 101);
 });

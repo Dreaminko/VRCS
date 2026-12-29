@@ -142,7 +142,9 @@ export function useConversationTransition<T>({
       nextDirection: ConversationSwitchDirection,
     ) => {
       clearAllTimers();
-      setSnapshot({ key: nextKey, id: nextId, data: nextData });
+      const nextSnapshot = { key: nextKey, id: nextId, data: nextData };
+      liveSnapshotRef.current = nextSnapshot;
+      setSnapshot(nextSnapshot);
       if (reduced || nextKey === null) {
         setDirection("neutral");
         setPhase("idle");
@@ -152,6 +154,12 @@ export function useConversationTransition<T>({
       setPhase("entering");
       enterTimerRef.current = window.setTimeout(() => {
         enterTimerRef.current = null;
+        const latest = latestRef.current;
+        if (latest.committedKey === nextKey) {
+          const settledSnapshot = { key: nextKey, id: latest.committedId ?? nextId, data: latest.data };
+          liveSnapshotRef.current = settledSnapshot;
+          setSnapshot(settledSnapshot);
+        }
         setDirection("neutral");
         setPhase("idle");
       }, CONVERSATION_ENTER_MS);
@@ -188,8 +196,10 @@ export function useConversationTransition<T>({
 
     if (targetKey === null) {
       clearAllTimers();
+      const emptySnapshot = { key: null, id: null, data: latestRef.current.data };
+      liveSnapshotRef.current = emptySnapshot;
       if (snapshot.key !== null || snapshot.id !== null) {
-        setSnapshot({ key: null, id: null, data: latestRef.current.data });
+        setSnapshot(emptySnapshot);
       }
       if (activeDirectionRef.current !== "neutral") setDirection("neutral");
       if (phase !== "idle") setPhase("idle");

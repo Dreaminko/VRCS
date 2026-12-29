@@ -1,5 +1,8 @@
 import type { Subtitle } from "../subtitles/types";
-import type { ConversationCatalogEvent } from "../subtitles/subtitle-stream";
+import {
+  SUBTITLE_HISTORY_PAGE_SIZE,
+  type ConversationCatalogEvent,
+} from "../subtitles/subtitle-stream.ts";
 import type { ConversationCatalog, CoreConversation } from "./conversations";
 
 export type ConversationSwitchDirection = "up" | "down" | "neutral";
@@ -22,7 +25,26 @@ export interface CachedConversationPage {
   nextBeforeId: number | null;
 }
 
-export const MAX_CACHED_CONVERSATIONS = 8;
+export const MAX_CACHED_CONVERSATIONS = 4;
+export const MAX_CACHED_CONVERSATION_ITEMS = SUBTITLE_HISTORY_PAGE_SIZE;
+
+function trimCachedConversationPage(page: CachedConversationPage): CachedConversationPage {
+  if (page.items.length <= MAX_CACHED_CONVERSATION_ITEMS) return page;
+  const items = page.items.slice(0, MAX_CACHED_CONVERSATION_ITEMS);
+  let oldestRetainedId: number | null = null;
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const id = items[index]?.id ?? null;
+    if (id !== null) {
+      oldestRetainedId = id;
+      break;
+    }
+  }
+  return {
+    items,
+    hasOlder: true,
+    nextBeforeId: oldestRetainedId ?? page.nextBeforeId,
+  };
+}
 
 export function conversationViewKey(
   conversationId: string | null,
@@ -51,7 +73,7 @@ export function setCachedConversationPage(
   page: CachedConversationPage,
 ): void {
   cache.delete(conversationId);
-  cache.set(conversationId, page);
+  cache.set(conversationId, trimCachedConversationPage(page));
   while (cache.size > MAX_CACHED_CONVERSATIONS) {
     const oldestKey = cache.keys().next().value;
     if (oldestKey === undefined) break;
@@ -68,7 +90,7 @@ export function updateCachedConversationPage(
   if (!entry) return;
   const nextItems = updater(entry.items);
   if (nextItems !== entry.items) {
-    cache.set(conversationId, { ...entry, items: nextItems });
+    cache.set(conversationId, trimCachedConversationPage({ ...entry, items: nextItems }));
   }
 }
 
@@ -79,7 +101,7 @@ export function replaceCachedConversationItems(
 ): void {
   const entry = cache.get(conversationId);
   if (!entry || entry.items === items) return;
-  cache.set(conversationId, { ...entry, items });
+  cache.set(conversationId, trimCachedConversationPage({ ...entry, items }));
 }
 
 export function normalizeConversationTitle(value: string) {

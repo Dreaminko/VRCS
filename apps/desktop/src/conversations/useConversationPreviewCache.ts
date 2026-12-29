@@ -9,7 +9,7 @@ type CacheEntry = {
   fetchedAt: number;
 };
 
-const MAX_CACHE_ENTRIES = 64;
+export const MAX_CONVERSATION_PREVIEW_CACHE_ENTRIES = 20;
 const ACTIVE_REFRESH_MS = 2_000;
 const SKELETON_DELAY_MS = 90;
 
@@ -24,6 +24,17 @@ export function useConversationPreviewCache(conversation: ConversationSummary | 
   const versionKey = conversation
     ? `${conversation.updatedAt}:${conversation.subtitleCount}`
     : "";
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const clearWhenHidden = () => {
+      if (document.hidden) {
+        cacheRef.current.clear();
+      }
+    };
+    document.addEventListener("visibilitychange", clearWhenHidden);
+    return () => document.removeEventListener("visibilitychange", clearWhenHidden);
+  }, []);
 
   useEffect(() => {
     if (!id) {
@@ -70,9 +81,10 @@ export function useConversationPreviewCache(conversation: ConversationSummary | 
         clearSkeletonTimer();
         cache.delete(id);
         cache.set(id, { versionKey, data, fetchedAt: Date.now() });
-        if (cache.size > MAX_CACHE_ENTRIES) {
+        while (cache.size > MAX_CONVERSATION_PREVIEW_CACHE_ENTRIES) {
           const oldestKey = cache.keys().next().value;
-          if (oldestKey !== undefined) cache.delete(oldestKey);
+          if (oldestKey === undefined) break;
+          cache.delete(oldestKey);
         }
         setPreview(data);
         setLoading(false);
