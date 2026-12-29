@@ -6,6 +6,11 @@ use serde::{Deserialize, Serialize};
 #[cfg(any(windows, linux_vr, test))]
 pub type Pose = [[f32; 4]; 3];
 
+#[cfg(any(windows, linux_vr))]
+pub fn in_front(head: Pose) -> Pose {
+    compose(head, super::transform::matrix(0., 0., 0., [0., -0.12, -1.]))
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {

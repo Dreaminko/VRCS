@@ -12,7 +12,7 @@ use super::{
 };
 #[cfg(windows)]
 use super::{
-    ocr_plane::OcrScene, ocr_progress::ProgressView, ocr_wrist::View, wrist_labels::WristLabels,
+    dashboard::WristLabels, ocr_plane::OcrScene, ocr_progress::ProgressView, ocr_wrist::View,
 };
 use serde::{Deserialize, Serialize};
 #[cfg(any(windows, linux_vr, test))]

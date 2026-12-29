@@ -644,7 +644,7 @@ pub fn estimate_block_depths(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::vr_overlay::renderer::Texture;
+    use crate::desktop_capture::image::Image;
 
     pub(crate) fn make_textured_stereo(
         depth: f32,
@@ -656,7 +656,7 @@ pub(crate) mod tests {
         let raw_proj = [[-1.0, 1.0, -0.75, 0.75], [-1.0, 1.0, -0.75, 0.75]];
         let head = transform::matrix(0., 0., 0., [0.; 3]);
         let mut eyes: [EyeCapture; 2] = std::array::from_fn(|i| EyeCapture {
-            image: Texture {
+            image: Image {
                 width: w,
                 height: h,
                 pixels: vec![128; w as usize * h as usize * 4],

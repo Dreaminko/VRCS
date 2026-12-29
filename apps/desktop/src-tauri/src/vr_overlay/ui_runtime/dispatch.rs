@@ -7,13 +7,12 @@ use super::visibility::{TickContext, VisibilitySnapshot};
 use super::{UiRuntime, dispatch_placement};
 use crate::vr_overlay::backend::Backend;
 use crate::vr_overlay::control_protocol::ControlSource;
-use crate::vr_overlay::dialogue;
 use crate::vr_overlay::interaction::{Event, Kind, Surface};
 use crate::vr_overlay::layout_edit::{
     EDIT_TOOLBAR_COMMIT_EVENT, EditTarget, EditToolbarAction, GrabTarget, LayoutEditSession,
 };
 use crate::vr_overlay::ocr_wrist::LaserEvent;
-use crate::vr_overlay::placement::{Mode, Pose};
+use crate::vr_overlay::placement::{self, Mode, Pose};
 use crate::vr_overlay::player_display;
 use crate::vr_overlay::pose::{DeviceId, PointerInput};
 use crate::vr_overlay::ui_driver::{self, LayoutEditEventOutcome, MenuEventOutcome};
@@ -40,7 +39,7 @@ impl UiRuntime {
         let mut commit_req = None;
         {
             let bridge_lock = self.layout.bridge.clone();
-            let mut bridge = crate::vr_overlay::sync::lock_unpoisoned(&bridge_lock);
+            let mut bridge = crate::vr_overlay::lock_unpoisoned(&bridge_lock);
             let owner_epoch = bridge.active_owner_epoch();
             let edit = bridge.layout_edit_mut();
             if let Some(grab_dev) = ctx.edit_grabbing_device {
@@ -87,7 +86,7 @@ impl UiRuntime {
             let req_epoch = req.owner_epoch;
             let req_id = req.id;
             if let Err(error) = app.emit_to("main", EDIT_TOOLBAR_COMMIT_EVENT, req) {
-                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge).resolve_layout_edit(
+                crate::vr_overlay::lock_unpoisoned(&self.layout.bridge).resolve_layout_edit(
                     req_epoch,
                     req_id,
                     Some(error.to_string()),
@@ -187,7 +186,7 @@ impl UiRuntime {
         let save_epoch;
         let mut action = None;
         {
-            let mut bridge = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge);
+            let mut bridge = crate::vr_overlay::lock_unpoisoned(&self.layout.bridge);
             save_epoch = bridge.active_owner_epoch();
             let placement = bridge.placement_mut();
             if let Some(device) = placement.dragging() {
@@ -211,7 +210,7 @@ impl UiRuntime {
                             MenuEventOutcome::LongPress => {
                                 save = placement.set_mode(
                                     Mode::World,
-                                    ctx.tracking.map(|(head, _, _)| dialogue::in_front(head)),
+                                    ctx.tracking.map(|(head, _, _)| placement::in_front(head)),
                                 );
                             }
                             MenuEventOutcome::Command(cmd) => {
@@ -307,7 +306,7 @@ impl UiRuntime {
             }
             wrist_menu::Command::LayoutEdit => {
                 self.menu.ui.page = wrist_menu::Page::Home;
-                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.bridge)
+                crate::vr_overlay::lock_unpoisoned(&self.layout.bridge)
                     .layout_edit_mut()
                     .enter(config, ctx.dashboard, ctx.head);
                 true

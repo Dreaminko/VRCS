@@ -460,7 +460,7 @@ fn menu_hold_recenters_world_dialogue_once_without_toggling_it() {
 
     std::thread::sleep(Duration::from_millis(350));
     apply(&mut p, Operation::Pointer { input: down });
-    assert_eq!(p.info().pose, Some(dialogue::in_front(head_pose())));
+    assert_eq!(p.info().pose, Some(placement::in_front(head_pose())));
     assert_eq!(p.info().mode, Mode::World);
     let revision = p.bridge.lock().unwrap().placement().revision();
     apply(&mut p, Operation::Pointer { input: down });

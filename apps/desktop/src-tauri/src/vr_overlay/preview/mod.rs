@@ -21,13 +21,13 @@ use super::gpu_ui::painter_d3d11::{D3d11Painter, D3d11SurfaceTarget};
 use super::interaction::{Hit, Key, Kind, Router, Sample, Surface};
 use super::layout_edit::{EditPhase, EditTarget, EditToolbarAction, GrabTarget, LayoutEditSession};
 use super::ocr_wrist::{self, Action, LaserEvent, View};
-use super::placement::{Mode, Pose, Request};
+use super::placement::{self, Mode, Pose, Request};
 use super::surface_protocol::{
     READER_DRAG_REGION, SurfaceId, SurfaceKey, SurfaceLayout, SurfaceState, SurfaceView,
     reader_action,
 };
 use super::ui_driver::{self, LayoutEditEventOutcome, MenuEventOutcome, SurfaceDrag, VrUiDriver};
-use super::{dialogue, player_display, wrist_menu};
+use super::{player_display, wrist_menu};
 
 const PANELS: [&str; 15] = [
     "Wrist menu",
@@ -293,10 +293,10 @@ impl Preview {
             reader: Default::default(),
             reader_world_anchored: true,
             reader_follow_view: false,
-            reader_pose: Some(dialogue::in_front(mock::head_pose())),
+            reader_pose: Some(placement::in_front(mock::head_pose())),
             reader_drag: None,
             vision: mock::default_vision_view(),
-            vision_pose: Some(dialogue::in_front(mock::head_pose())),
+            vision_pose: Some(placement::in_front(mock::head_pose())),
             vision_drag: None,
             menu_items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
             menu_opacity: 1.0,
@@ -492,13 +492,13 @@ impl Preview {
         self.reader.sync(1, &blocks);
         self.reader_world_anchored = true;
         self.reader_follow_view = false;
-        self.reader_pose = Some(dialogue::in_front(mock::head_pose()));
+        self.reader_pose = Some(placement::in_front(mock::head_pose()));
         self.reader_drag = None;
         self.vision.page = 0;
         self.vision.pinned = false;
         self.vision.world_anchored = true;
         self.vision.follow_view = false;
-        self.vision_pose = Some(dialogue::in_front(mock::head_pose()));
+        self.vision_pose = Some(placement::in_front(mock::head_pose()));
         self.vision_drag = None;
         self.vision.status = match scene {
             Scene::Busy => "requesting",
@@ -682,7 +682,7 @@ impl Preview {
                             }
                             Mode::World => {
                                 self.reader_world_anchored = true;
-                                self.reader_pose = Some(dialogue::in_front(mock::head_pose()));
+                                self.reader_pose = Some(placement::in_front(mock::head_pose()));
                                 self.last_action = "OCR card anchored in world space".into();
                             }
                         }
@@ -698,7 +698,7 @@ impl Preview {
                             }
                             Mode::World => {
                                 self.vision.world_anchored = true;
-                                self.vision_pose = Some(dialogue::in_front(mock::head_pose()));
+                                self.vision_pose = Some(placement::in_front(mock::head_pose()));
                                 self.last_action = "Vision card anchored in world space".into();
                             }
                         }
@@ -1429,7 +1429,7 @@ impl Preview {
             .placement_mut()
             .set_mode(
                 mode,
-                (mode == Mode::World).then(|| dialogue::in_front(mock::head_pose())),
+                (mode == Mode::World).then(|| placement::in_front(mock::head_pose())),
             )
             .map(Effect::Placement)
     }
@@ -1744,7 +1744,7 @@ impl Preview {
         let placement = bridge.placement_mut();
         if self.tracking {
             placement.update_head(mock::head_pose());
-            placement.initialize_world(dialogue::in_front(mock::head_pose()));
+            placement.initialize_world(placement::in_front(mock::head_pose()));
         }
         self.dirty |= placement.revision() != self.placement_revision;
     }

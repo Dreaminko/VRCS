@@ -12,10 +12,9 @@ use vrcs_core::VrOverlayConfig;
 
 use super::backend::{Backend, OverlayKind};
 use super::bridge::BridgeCoordinator;
-use super::dialogue;
 use super::interaction::Surface;
 use super::ocr_wrist::LaserEvent;
-use super::placement::{Mode, Request};
+use super::placement::{self, Mode, Request};
 use super::pose::SpaceId;
 use super::surface::SurfaceStore;
 
@@ -46,7 +45,7 @@ pub fn dispatch_placement(
         .map(|e| e.to_string())
     };
     if error.is_some() {
-        super::sync::lock_unpoisoned(bridge).resolve_placement(epoch, request.id, error);
+        super::lock_unpoisoned(bridge).resolve_placement(epoch, request.id, error);
     }
 }
 
@@ -120,7 +119,7 @@ impl UiRuntime {
             || self.dialogue.fade.animating()
             || self.pointer.router.active()
             || self.pointer.active.is_some()
-            || super::sync::lock_unpoisoned(&self.layout.bridge)
+            || super::lock_unpoisoned(&self.layout.bridge)
                 .layout_edit()
                 .is_active()
     }
@@ -128,7 +127,7 @@ impl UiRuntime {
     pub fn pointer_fast_tick(&self) -> bool {
         self.pointer.active.is_some()
             || self.pointer.router.active()
-            || super::sync::lock_unpoisoned(&self.layout.bridge)
+            || super::lock_unpoisoned(&self.layout.bridge)
                 .layout_edit()
                 .is_active()
     }
@@ -162,7 +161,7 @@ impl UiRuntime {
         self.layout.headset_pressed = None;
         self.layout.toolbar_hover = None;
         self.layout.toolbar_pressed = None;
-        let mut bridge = super::sync::lock_unpoisoned(&self.layout.bridge);
+        let mut bridge = super::lock_unpoisoned(&self.layout.bridge);
         bridge.placement_mut().cancel_drag();
         bridge.layout_edit_mut().cancel_grab();
     }
@@ -199,7 +198,7 @@ impl UiRuntime {
             let _ = self.pointer.router.cancel_surface(Surface::Dialogue);
             self.reset_dialogue_visibility();
             self.dialogue.lift = Default::default();
-            super::sync::lock_unpoisoned(&self.layout.bridge)
+            super::lock_unpoisoned(&self.layout.bridge)
                 .placement_mut()
                 .cancel();
             self.dialogue.generation += 1;
@@ -243,13 +242,13 @@ impl UiRuntime {
         self.reset_dialogue_visibility();
         self.menu.pressed = None;
         self.menu.panel_pressed = None;
-        super::sync::lock_unpoisoned(&self.layout.bridge)
+        super::lock_unpoisoned(&self.layout.bridge)
             .placement_mut()
             .reset_tracking();
     }
 
     pub fn place(&mut self, app: &AppHandle, backend: &Backend, mode: Mode) {
-        let mut bridge = super::sync::lock_unpoisoned(&self.layout.bridge);
+        let mut bridge = super::lock_unpoisoned(&self.layout.bridge);
         let epoch = bridge.active_owner_epoch();
         if epoch == 0 {
             return;
@@ -259,7 +258,7 @@ impl UiRuntime {
             match backend.ocr_tracking() {
                 Ok((head, _, _)) => {
                     p.update_head(head);
-                    Some(dialogue::in_front(head))
+                    Some(placement::in_front(head))
                 }
                 Err(error) => {
                     p.set_error(Some(error));

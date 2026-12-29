@@ -1,30 +1,7 @@
-#[derive(Debug, Clone)]
-pub struct Texture {
-    /// Row-major RGBA8 pixels for capture and recognition.
-    pub pixels: Vec<u8>,
-    pub width: u32,
-    pub height: u32,
-}
+use crate::desktop_capture::image::Image;
 
 #[cfg(windows)]
-impl crate::vision_image::ImageSource for Texture {
-    fn dimensions(&self) -> (u32, u32) {
-        (self.width, self.height)
-    }
-    fn pixels(&self) -> &[u8] {
-        &self.pixels
-    }
-    fn into_image(self) -> crate::desktop_capture::image::Image {
-        crate::desktop_capture::image::Image {
-            width: self.width,
-            height: self.height,
-            pixels: self.pixels,
-        }
-    }
-}
-
-#[cfg(windows)]
-pub fn dashboard_placeholder(message: &str) -> Result<Texture, String> {
+pub fn dashboard_placeholder(message: &str) -> Result<Image, String> {
     use std::{mem::zeroed, ptr::null_mut};
     use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::*};
 
@@ -112,7 +89,7 @@ pub fn dashboard_placeholder(message: &str) -> Result<Texture, String> {
         SelectObject(dc, previous_bitmap);
         DeleteObject(bitmap);
         DeleteDC(dc);
-        Ok(Texture {
+        Ok(Image {
             pixels,
             width,
             height,
@@ -121,7 +98,7 @@ pub fn dashboard_placeholder(message: &str) -> Result<Texture, String> {
 }
 
 #[cfg(linux_vr)]
-pub fn dashboard_placeholder(_message: &str) -> Result<Texture, String> {
+pub fn dashboard_placeholder(_message: &str) -> Result<Image, String> {
     use super::dashboard::{DASHBOARD_HEIGHT, DASHBOARD_WIDTH};
     let width = DASHBOARD_WIDTH / 2;
     let height = DASHBOARD_HEIGHT / 2;
@@ -129,7 +106,7 @@ pub fn dashboard_placeholder(_message: &str) -> Result<Texture, String> {
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.copy_from_slice(&[35, 39, 48, 255]);
     }
-    Ok(Texture {
+    Ok(Image {
         pixels,
         width,
         height,

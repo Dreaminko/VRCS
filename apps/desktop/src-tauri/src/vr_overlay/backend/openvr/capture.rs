@@ -2,6 +2,7 @@ use openvr::tracked_device_index;
 
 use super::overlays::create_texture_device;
 use super::{VrBackend, tracking_space_i32};
+use crate::desktop_capture::image::Image;
 use crate::vr_overlay::d3d11_texture::{Device, Readback};
 use crate::vr_overlay::ocr_capture::{
     CaptureMotion, EyeCapture, OCR_MOVEMENT_LIMIT_M, OCR_ROTATION_LIMIT_DEG, StereoCapture,
@@ -9,7 +10,6 @@ use crate::vr_overlay::ocr_capture::{
     projection_from_openvr,
 };
 use crate::vr_overlay::pose::SpaceId;
-use crate::vr_overlay::renderer::Texture;
 
 pub(super) struct PendingCapture {
     pub(super) capture: StereoCapture,
@@ -187,7 +187,7 @@ unsafe fn capture_eye_readback(
     }
     .m;
     let mut eye_capture = EyeCapture {
-        image: Texture {
+        image: Image {
             width: 0,
             height: 0,
             pixels: Vec::new(),
@@ -314,7 +314,7 @@ impl VrBackend {
                         .ok_or("Eye transform query unavailable")?(eye)
                     .m;
                 eyes.push(EyeCapture {
-                    image: Texture {
+                    image: Image {
                         width: 1024,
                         height: 1024,
                         pixels: vec![],

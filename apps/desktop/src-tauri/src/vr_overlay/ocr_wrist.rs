@@ -2,9 +2,9 @@
 use vrcs_core::ocr::TranslatedBlock;
 
 #[cfg(windows)]
-use super::ocr_status::OcrState;
+use super::dashboard::WristLabels;
 #[cfg(windows)]
-use super::wrist_labels::WristLabels;
+use super::ocr_status::OcrState;
 
 #[cfg(windows)]
 pub fn input_revision(view: Option<&View>, session: u64) -> u64 {

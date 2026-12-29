@@ -250,7 +250,7 @@ impl Runtime {
         };
         if self.identity != Some((epoch, notice.request_id, origin)) {
             self.router.cancel();
-            self.pose = Some(crate::vr_overlay::dialogue::in_front(head));
+            self.pose = Some(crate::vr_overlay::placement::in_front(head));
             self.identity = Some((epoch, notice.request_id, origin));
             self.last_input = Instant::now();
         }

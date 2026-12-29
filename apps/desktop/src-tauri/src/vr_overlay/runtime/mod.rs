@@ -22,9 +22,9 @@ use vrcs_core::{PresentationEvent, PresentationEventReceiver, VrOcrConfig, VrOve
 use super::backend::BackendKind;
 use super::bridge::BridgeCoordinator;
 use super::dashboard::DashboardViewModel;
+use super::lock_unpoisoned;
 use super::ocr_status::OcrStatus;
 use super::placement::Mode;
-use super::sync::lock_unpoisoned;
 
 pub const STATUS_EVENT: &str = "vr-overlay-status-changed";
 pub(super) const UPDATE_INTERVAL: Duration = Duration::from_millis(50);
