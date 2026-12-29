@@ -173,7 +173,7 @@
 @media (hover: hover) {
   .theme-toggle-group button:hover:not(:disabled),
   .time-format-toggle-group button:hover:not(:disabled) { color: var(--text); }
-  .system-scale-input:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
+  .system-scale-input:hover:not(.is-disabled) { border-color: var(--border-strong); background: var(--surface-elevated); }
   .system-scale-stepper button:hover:not(:disabled) { color: var(--primary-ink); background: var(--primary-softer); }
   .settings-help-trigger:hover { color: var(--primary-ink); background: var(--primary-softer); }
   .shortcut-recorder:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-elevated); }
@@ -209,6 +209,15 @@
   transition: border-color 140ms var(--motion-ease-standard), background-color 140ms var(--motion-ease-standard), box-shadow 140ms var(--motion-ease-standard);
 }
 .system-scale-input:focus-within { border-color: var(--primary); background: var(--surface); box-shadow: var(--control-focus-shadow); }
+.system-scale-input.is-disabled { opacity: 0.62; }
+.system-scale-input.is-invalid,
+.system-scale-input:has(input[aria-invalid="true"]) { border-color: var(--error); }
+.system-scale-input.is-invalid:focus-within,
+.system-scale-input:has(input[aria-invalid="true"]):focus-within {
+  border-color: var(--error);
+  box-shadow: 0 0 0 3px var(--error-ring), var(--control-shadow);
+}
+.system-scale-input.is-full-width { width: 100%; justify-self: stretch; }
 .system-scale-value { display: flex; min-width: 0; align-items: center; }
 .system-scale-input input {
   width: 100%;
@@ -224,6 +233,19 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.system-scale-input.is-full-width input {
+  padding: 0 12px;
+  font: inherit;
+  font-size: var(--settings-text-label);
+  line-height: var(--settings-leading-label);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.system-scale-input.is-full-width .system-scale-value:has(em) input { padding-right: 3px; }
+.system-scale-input input:disabled { cursor: not-allowed; }
+.field .system-scale-input input[aria-invalid="true"],
+.field .system-scale-input input[aria-invalid="true"]:focus,
+.field .system-scale-input input[aria-invalid="true"]:focus-visible { border: 0; box-shadow: none; }
 .system-scale-input input::-webkit-inner-spin-button,
 .system-scale-input input::-webkit-outer-spin-button { margin: 0; appearance: none; }
 .system-scale-value em { padding: 0 9px 0 3px; color: var(--text-quiet); font: normal 11px var(--font-mono); }

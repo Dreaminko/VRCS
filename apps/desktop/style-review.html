@@ -1904,7 +1904,7 @@
             <p>所有表单字段、校验错误态、文本域、数值步进器、VU 电平滑块与快捷键录制按钮</p>
           </div>
           <div class="review-grid">
-            <article class="review-card" data-title="文本与密码输入框 Text & Error Inputs" data-keywords="field cloud-text-field aria-invalid storage-quota-input glossary-entry-search model-directory-setting">
+            <article class="review-card" data-title="文本与密码输入框 Text & Error Inputs" data-keywords="field cloud-text-field aria-invalid glossary-entry-search model-directory-setting">
               <div class="review-card-head">
                 <div>
                   <h3>文本、密码、路径与校验错误输入框</h3>
@@ -1930,14 +1930,7 @@
                     <button type="button" class="secondary-button"><i data-icon="folder-open" data-size="14"></i>浏览</button>
                   </div>
                 </div>
-                <div class="review-state-label">
-                  <em>带单位输入 (.storage-quota-input)</em>
-                  <label class="storage-quota-input" style="justify-self:start">
-                    <span>容量上限</span>
-                    <span><input type="number" value="2048" /><em>MiB</em></span>
-                  </label>
-                </div>
-                <div class="review-state-label" style="width:100%">
+                <div class="review-state-label" style="grid-column:1/-1;width:100%">
                   <em>表格搜索框 (.glossary-entry-search)</em>
                   <div class="glossary-entry-search" style="width:100%">
                     <i data-icon="search" data-size="14"></i>
@@ -1948,7 +1941,6 @@
               <div class="review-card-foot">
                 <button type="button" class="review-class-tag" data-copy=".field">.field</button>
                 <button type="button" class="review-class-tag" data-copy=".cloud-text-field">.cloud-text-field</button>
-                <button type="button" class="review-class-tag" data-copy=".storage-quota-input">.storage-quota-input</button>
                 <button type="button" class="review-class-tag" data-copy=".glossary-entry-search">.glossary-entry-search</button>
               </div>
             </article>
@@ -1999,6 +1991,16 @@
                   <em>界面缩放 (.system-scale-input)</em>
                   <div class="system-scale-input" data-stepper data-min="75" data-max="150" data-step="5" style="justify-self:start">
                     <span class="system-scale-value"><input type="number" value="100" aria-label="界面缩放" /><em>%</em></span>
+                    <span class="system-scale-stepper">
+                      <button type="button" data-step-dir="1" aria-label="增加"><i data-icon="chevron-up" data-size="13"></i></button>
+                      <button type="button" data-step-dir="-1" aria-label="减少"><i data-icon="chevron-down" data-size="13"></i></button>
+                    </span>
+                  </div>
+                </div>
+                <div class="review-state-label">
+                  <em>带单位配额 (.storage-quota-stepper)</em>
+                  <div class="system-scale-input storage-quota-stepper" data-stepper data-min="10" data-max="10240" data-step="10" style="justify-self:start">
+                    <span class="system-scale-value"><input type="number" value="512" aria-label="字幕历史空间上限" /><em>MiB</em></span>
                     <span class="system-scale-stepper">
                       <button type="button" data-step-dir="1" aria-label="增加"><i data-icon="chevron-up" data-size="13"></i></button>
                       <button type="button" data-step-dir="-1" aria-label="减少"><i data-icon="chevron-down" data-size="13"></i></button>

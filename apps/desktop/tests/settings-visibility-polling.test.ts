@@ -274,7 +274,7 @@ async function loadStorageSettingsSection(
             return { contents: "const t = (k) => k; export const useTranslation = () => ({ t });" };
           }
           if (args.path === "lucide-react") {
-            return { contents: "const Icon = () => null; export { Icon as Database, Icon as HardDrive, Icon as RefreshCw, Icon as Trash2 };" };
+            return { contents: "const Icon = () => null; export { Icon as ChevronDown, Icon as ChevronUp, Icon as Database, Icon as HardDrive, Icon as RefreshCw, Icon as Trash2 };" };
           }
           if (args.path.endsWith("/storage/api")) {
             return { contents: `export const storageApi = globalThis.${key}.storageApi;` };

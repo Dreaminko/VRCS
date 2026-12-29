@@ -14,13 +14,13 @@ import { useTranslation } from "react-i18next";
 
 import { translationSettingsApi } from "../translation-api";
 import { localizedError } from "../../shared/app-utils";
-import { isImeComposingEvent } from "../../shared/lib/ime";
 import type {
   TranslationPromptPreview,
   TranslationSettings,
   TranslationBackend,
 } from "../types";
 import { PreferenceToggle } from "../SettingsControls";
+import { NumericStepperInput } from "../../shared/ui/NumericStepper";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
@@ -34,45 +34,6 @@ const CONTEXT_SOURCES = [
   { field: "include_microphone", label: "microphone", Icon: Mic },
   { field: "include_chatbox", label: "chatbox", Icon: MessageSquare },
 ] as const;
-
-function ContextLimitInput({ value, min, max, step, disabled, onCommit }: {
-  value: number;
-  min: number;
-  max: number;
-  step?: number;
-  disabled: boolean;
-  onCommit: (value: number) => void;
-}) {
-  const [draftValue, setDraftValue] = useState(String(value));
-  useEffect(() => setDraftValue(String(value)), [value]);
-
-  return (
-    <input
-      type="number"
-      min={min}
-      max={max}
-      step={step}
-      value={draftValue}
-      disabled={disabled}
-      onChange={(event) => setDraftValue(event.target.value)}
-      onBlur={() => {
-        const next = Number(draftValue);
-        if (!draftValue.trim() || !Number.isInteger(next) || next < min || next > max) {
-          setDraftValue(String(value));
-          return;
-        }
-        setDraftValue(String(next));
-        if (next !== value) onCommit(next);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && !isImeComposingEvent(event)) {
-          event.preventDefault();
-          event.currentTarget.blur();
-        }
-      }}
-    />
-  );
-}
 
 export function TranslationEnhancementSettings({
   translation,
@@ -330,27 +291,33 @@ export function TranslationEnhancementSettings({
                   {t("settings.translation.contextLimitsTitle")}
                 </strong>
                 <div className="translation-context-limits">
-                  <label className="translation-context-limit">
+                  <div className="translation-context-limit">
                     <span>{t("settings.translation.maxMessages")}</span>
-                    <ContextLimitInput
+                    <NumericStepperInput
+                      label={t("settings.translation.maxMessages")}
                       min={1}
                       max={50}
                       value={translation.prompt.max_messages}
                       disabled={disabled}
-                      onCommit={(max_messages) => update({ max_messages })}
+                      commitMode="blur"
+                      invalidMode="revert"
+                      onChange={(max_messages) => update({ max_messages })}
                     />
-                  </label>
-                  <label className="translation-context-limit">
+                  </div>
+                  <div className="translation-context-limit">
                     <span>{t("settings.translation.maxChars")}</span>
-                    <ContextLimitInput
+                    <NumericStepperInput
+                      label={t("settings.translation.maxChars")}
                       min={200}
                       max={12000}
                       step={100}
                       value={translation.prompt.max_chars}
                       disabled={disabled}
-                      onCommit={(max_chars) => update({ max_chars })}
+                      commitMode="blur"
+                      invalidMode="revert"
+                      onChange={(max_chars) => update({ max_chars })}
                     />
-                  </label>
+                  </div>
                 </div>
               </div>
 

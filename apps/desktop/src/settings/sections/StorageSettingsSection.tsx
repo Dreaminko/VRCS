@@ -11,6 +11,7 @@ import type { DatabaseStorageStats } from "../../storage/types";
 import { formatBytes } from "../settings-derived";
 import type { ApplySettings } from "../settings-types";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { NumericStepperInput } from "../../shared/ui/NumericStepper";
 
 const MEBIBYTE = 1024 * 1024;
 const MIN_QUOTA_MIB = 10;
@@ -27,19 +28,13 @@ export function StorageSettingsSection({
 }) {
   const { t } = useTranslation();
   const [stats, setStats] = useState<DatabaseStorageStats | null>(null);
-  const [quotaText, setQuotaText] = useState(() => String(
-    Math.round(draft.storage.subtitle_history_max_bytes / MEBIBYTE),
-  ));
+  const quotaMib = Math.round(draft.storage.subtitle_history_max_bytes / MEBIBYTE);
   const [busy, setBusy] = useState<"refresh" | "clear" | null>(null);
   const clearButtonLock = useBusyMinWidth(busy === "clear");
   const [message, setMessage] = useState("");
   const [messageError, setMessageError] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const statsErrorRef = useRef(false);
-
-  useEffect(() => {
-    setQuotaText(String(Math.round(draft.storage.subtitle_history_max_bytes / MEBIBYTE)));
-  }, [draft.storage.subtitle_history_max_bytes]);
 
   const loadStats = useCallback(async (
     showBusy = false,
@@ -114,17 +109,7 @@ export function StorageSettingsSection({
     };
   }, [loadStats]);
 
-  const commitQuota = () => {
-    const value = Number.parseInt(quotaText, 10);
-    if (!Number.isInteger(value) || value < MIN_QUOTA_MIB || value > MAX_QUOTA_MIB) {
-      statsErrorRef.current = false;
-      setMessageError(true);
-      setMessage(t("settings.storage.quotaInvalid", {
-        min: MIN_QUOTA_MIB,
-        max: new Intl.NumberFormat(locale).format(MAX_QUOTA_MIB),
-      }));
-      return;
-    }
+  const commitQuota = (value: number) => {
     const maxBytes = value * MEBIBYTE;
     if (maxBytes === draft.storage.subtitle_history_max_bytes) return;
     applySettings(
@@ -136,7 +121,6 @@ export function StorageSettingsSection({
         void loadStats();
         window.dispatchEvent(new Event("vrcs:subtitle-history-refresh"));
       },
-      () => setQuotaText(String(Math.round(draft.storage.subtitle_history_max_bytes / MEBIBYTE))),
     );
   };
 
@@ -204,24 +188,17 @@ export function StorageSettingsSection({
         <div>
           <strong>{t("settings.storage.quota")}</strong>
         </div>
-        <label className="storage-quota-input">
-          <span>{t("settings.storage.quota")}</span>
-          <span>
-            <input
-              type="number"
-              min={MIN_QUOTA_MIB}
-              max={MAX_QUOTA_MIB}
-              step={10}
-              value={quotaText}
-              onChange={(event) => setQuotaText(event.target.value)}
-              onBlur={commitQuota}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-            />
-            <em>MiB</em>
-          </span>
-        </label>
+        <NumericStepperInput
+          className="storage-quota-stepper"
+          label={t("settings.storage.quota")}
+          value={quotaMib}
+          min={MIN_QUOTA_MIB}
+          max={MAX_QUOTA_MIB}
+          step={10}
+          unit="MiB"
+          commitMode="blur"
+          onChange={commitQuota}
+        />
       </div>
 
       <div className="storage-clear-row">

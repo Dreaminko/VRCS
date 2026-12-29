@@ -88,7 +88,7 @@ test("all guarded text-input and overlay handlers use isImeComposingEvent", () =
     { path: "settings/system/LanServerSettingsCard.tsx", minCalls: 1 },
     { path: "onboarding/steps/WelcomeStep.tsx", minCalls: 1 },
     { path: "selection/SelectionAiPopover.tsx", minCalls: 1 },
-    { path: "settings/translation/TranslationEnhancementSettings.tsx", minCalls: 1 },
+    { path: "shared/ui/NumericStepper.tsx", minCalls: 1 },
     { path: "chatbox/ChatboxComposer.tsx", minCalls: 2 },
     { path: "vision/status.ts", minCalls: 1 },
     { path: "vision/VisionWindow.tsx", minCalls: 1 },

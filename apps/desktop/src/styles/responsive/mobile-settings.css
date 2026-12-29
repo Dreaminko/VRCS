@@ -36,7 +36,7 @@
   .learning-ai-settings-grid { grid-template-columns: 1fr; }
   .translation-context-sources,
   .translation-context-limits { grid-template-columns: 1fr; }
-  .translation-context-limit { grid-template-columns: minmax(0, 1fr) 96px; }
+  .translation-context-limit { grid-template-columns: minmax(0, 1fr) auto; }
   .glossary-card { grid-template-columns: minmax(0, 1fr); }
   .glossary-card-controls { justify-content: space-between; }
   .glossary-card-actions { grid-column: 1; justify-content: flex-start; }

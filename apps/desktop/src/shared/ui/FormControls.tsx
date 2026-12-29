@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 
 import { DropdownField } from "./DropdownField";
 import type { DropdownOption } from "./DropdownField";
+
+export { NumericStepperFrame, NumericStepperInput } from "./NumericStepper";
 
 export function PreferenceToggle({ title, description, tooltip, hideLabel = false, className, checked, disabled, onChange }: {
   title: string;
@@ -169,112 +171,5 @@ export function RangeField({ label, value, min, max, step, disabled, formatValue
         </span>
       )}
     </label>
-  );
-}
-
-export function NumericStepperInput({
-  label,
-  value,
-  min,
-  max,
-  step = 1,
-  unit,
-  disabled = false,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step?: number;
-  unit?: string;
-  disabled?: boolean;
-  onChange: (value: number) => void;
-}) {
-  const [draft, setDraft] = useState(String(value));
-
-  useEffect(() => {
-    setDraft(String(value));
-  }, [value]);
-
-  const commit = (next: number) => {
-    const clamped = Math.min(max, Math.max(min, Math.round(next)));
-    setDraft(String(clamped));
-    if (clamped !== value) {
-      onChange(clamped);
-    }
-  };
-
-  const stepBy = (delta: number) => {
-    if (disabled) return;
-    commit(value + delta);
-  };
-
-  const stepUnit = unit ?? "";
-
-  return (
-    <div
-      className={`system-scale-input${disabled ? " is-disabled" : ""}`}
-      role="group"
-      aria-label={label}
-    >
-      <span className="system-scale-value">
-        <input
-          type="number"
-          inputMode="numeric"
-          min={min}
-          max={max}
-          step={step}
-          value={draft}
-          disabled={disabled}
-          aria-label={label}
-          onChange={(event) => {
-            const raw = event.target.value;
-            setDraft(raw);
-            const trimmed = raw.trim();
-            if (!/^\d+$/.test(trimmed)) return;
-            const parsed = Number(trimmed);
-            if (parsed >= min && parsed <= max) {
-              onChange(parsed);
-            }
-          }}
-          onBlur={() => {
-            const trimmed = draft.trim();
-            const parsed = Number(trimmed);
-            commit(trimmed !== "" && Number.isFinite(parsed) ? parsed : value);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-              event.preventDefault();
-              stepBy(event.key === "ArrowUp" ? step : -step);
-            }
-            if (event.key === "Enter") {
-              event.currentTarget.blur();
-            }
-          }}
-        />
-        {unit && <em aria-hidden="true">{unit}</em>}
-      </span>
-      <span className="system-scale-stepper">
-        <button
-          type="button"
-          disabled={disabled || value >= max}
-          aria-label={`${label} +${step}${stepUnit}`}
-          data-tooltip={`+${step}${stepUnit}`}
-          onClick={() => stepBy(step)}
-        >
-          <ChevronUp size={13} strokeWidth={2} />
-        </button>
-        <button
-          type="button"
-          disabled={disabled || value <= min}
-          aria-label={`${label} -${step}${stepUnit}`}
-          data-tooltip={`-${step}${stepUnit}`}
-          onClick={() => stepBy(-step)}
-        >
-          <ChevronDown size={13} strokeWidth={2} />
-        </button>
-      </span>
-    </div>
   );
 }

@@ -253,6 +253,7 @@ async function bundleComponent<T>(
                 export const AudioLines = icon("AudioLines");
                 export const Check = icon("Check");
                 export const ChevronDown = icon("ChevronDown");
+                export const ChevronUp = icon("ChevronUp");
                 export const ChevronsDownUp = icon("ChevronsDownUp");
                 export const ChevronsUpDown = icon("ChevronsUpDown");
                 export const Cloud = icon("Cloud");

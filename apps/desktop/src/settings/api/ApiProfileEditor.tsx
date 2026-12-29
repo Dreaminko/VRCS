@@ -30,7 +30,32 @@ import { LanPinPairingPanel } from "./LanPinPairingPanel";
 import { normalizeLanFingerprint } from "./lan-pairing-helpers";
 import { useLanServerPairing } from "./useLanServerPairing";
 import { CapabilityNotice, usePlatformCapabilities } from "../../core-client/capabilities";
+import { NumericStepperFrame } from "../../shared/ui/NumericStepper";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { isImeComposingEvent } from "../../shared/lib/ime";
+
+function stepDecimals(step: number): number {
+  const text = String(step).toLowerCase();
+  const expIndex = text.indexOf("e-");
+  if (expIndex >= 0) {
+    const baseDecimals = text.slice(0, expIndex).split(".")[1]?.length ?? 0;
+    return baseDecimals + Number(text.slice(expIndex + 2));
+  }
+  return text.split(".")[1]?.length ?? 0;
+}
+
+function addWithStep(base: number, delta: number, step: number): number {
+  const raw = base + delta;
+  const decimals = stepDecimals(step);
+  return decimals > 0 ? Number(raw.toFixed(decimals)) : raw;
+}
+
+function clampOptional(value: number, min?: number, max?: number): number {
+  let next = value;
+  if (min !== undefined) next = Math.max(min, next);
+  if (max !== undefined) next = Math.min(max, next);
+  return next;
+}
 
 export function ApiProfileEditor({
   draft,
@@ -392,31 +417,66 @@ export function ApiProfileEditor({
             />
           )}
 
-          {definition && (
-            <label className="field cloud-text-field" data-profile-field="timeout_ms">
-              <span>{t("settings.apiManagement.timeout")}</span>
-              <input
-                type="number"
-                min={1000}
-                max={120000}
-                step={1000}
-                value={timeoutText}
-                aria-invalid={Boolean(errors.timeout_ms) || errorField === "timeout_ms"}
-                disabled={saving}
-                onChange={(event) => {
-                  const raw = event.target.value;
-                  setTimeoutText(raw);
-                  const trimmed = raw.trim();
-                  if (!trimmed) {
-                    onChange({ ...draft, timeout_ms: Number.NaN });
-                    return;
-                  }
-                  const parsed = Number(trimmed);
-                  onChange({ ...draft, timeout_ms: Number.isFinite(parsed) ? parsed : Number.NaN });
-                }}
-              />
-            </label>
-          )}
+          {definition && (() => {
+            const timeoutInvalid = Boolean(errors.timeout_ms) || errorField === "timeout_ms";
+            const trimmedTimeout = timeoutText.trim();
+            const parsedTimeout = trimmedTimeout !== "" ? Number(trimmedTimeout) : Number.NaN;
+            const baseTimeout = Number.isFinite(parsedTimeout)
+              ? parsedTimeout
+              : (Number.isFinite(draft.timeout_ms)
+                ? draft.timeout_ms
+                : (definition.connection.default_timeout_ms ?? 8000));
+            const stepTimeout = (delta: number) => {
+              const next = clampOptional(baseTimeout + delta, 1000, 120000);
+              setTimeoutText(String(next));
+              onChange({ ...draft, timeout_ms: next });
+            };
+            return (
+              <div className="field cloud-text-field" data-profile-field="timeout_ms">
+                <span>{t("settings.apiManagement.timeout")}</span>
+                <NumericStepperFrame
+                  label={t("settings.apiManagement.timeout")}
+                  step={1000}
+                  disabled={saving}
+                  invalid={timeoutInvalid}
+                  canStepUp={!Number.isFinite(parsedTimeout) || parsedTimeout < 120000}
+                  canStepDown={!Number.isFinite(parsedTimeout) || parsedTimeout > 1000}
+                  className="is-full-width"
+                  onStep={stepTimeout}
+                >
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1000}
+                    max={120000}
+                    step={1000}
+                    value={timeoutText}
+                    aria-label={t("settings.apiManagement.timeout")}
+                    aria-invalid={timeoutInvalid}
+                    disabled={saving}
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      setTimeoutText(raw);
+                      const trimmed = raw.trim();
+                      if (!trimmed) {
+                        onChange({ ...draft, timeout_ms: Number.NaN });
+                        return;
+                      }
+                      const parsed = Number(trimmed);
+                      onChange({ ...draft, timeout_ms: Number.isFinite(parsed) ? parsed : Number.NaN });
+                    }}
+                    onKeyDown={(event) => {
+                      if (isImeComposingEvent(event)) return;
+                      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                        event.preventDefault();
+                        stepTimeout(event.key === "ArrowUp" ? 1000 : -1000);
+                      }
+                    }}
+                  />
+                </NumericStepperFrame>
+              </div>
+            );
+          })()}
 
           {draft.auth_mode !== "none" && (
             <label className="field cloud-text-field api-profile-key-field" data-profile-field="api_key">
@@ -610,37 +670,81 @@ function ConnectionField({
       </div>
     );
   }
+  if (isNumber) {
+    const numberStep = field.step && field.step > 0 ? field.step : 1;
+    const trimmedNumeric = numericText.trim();
+    const parsedNumeric = trimmedNumeric !== "" ? Number(trimmedNumeric) : Number.NaN;
+    const baseNumeric = Number.isFinite(parsedNumeric)
+      ? parsedNumeric
+      : (typeof value === "number" && Number.isFinite(value) ? value : (field.min ?? 0));
+    const stepNumber = (delta: number) => {
+      const next = clampOptional(addWithStep(baseNumeric, delta, numberStep), field.min, field.max);
+      setNumericText(String(next));
+      onChange(next);
+    };
+    return (
+      <div className="field cloud-text-field" data-profile-field={field.id}>
+        <span>{label}</span>
+        <NumericStepperFrame
+          label={label}
+          step={numberStep}
+          disabled={disabled}
+          invalid={invalid}
+          canStepUp={field.max === undefined || !Number.isFinite(parsedNumeric) || parsedNumeric < field.max}
+          canStepDown={field.min === undefined || !Number.isFinite(parsedNumeric) || parsedNumeric > field.min}
+          className="is-full-width"
+          onStep={stepNumber}
+        >
+          <input
+            type="number"
+            inputMode={Number.isInteger(numberStep) ? "numeric" : "decimal"}
+            value={numericText}
+            aria-label={label}
+            aria-invalid={invalid}
+            min={field.min}
+            max={field.max}
+            step={field.step}
+            required={field.required}
+            disabled={disabled}
+            spellCheck={false}
+            placeholder={field.placeholder}
+            onChange={(event) => {
+              const raw = event.target.value;
+              setNumericText(raw);
+              const trimmed = raw.trim();
+              if (!trimmed) {
+                onChange("");
+                return;
+              }
+              const parsed = Number(trimmed);
+              onChange(Number.isFinite(parsed) ? parsed : raw);
+            }}
+            onKeyDown={(event) => {
+              if (isImeComposingEvent(event)) return;
+              if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                event.preventDefault();
+                stepNumber(event.key === "ArrowUp" ? numberStep : -numberStep);
+              }
+            }}
+          />
+        </NumericStepperFrame>
+      </div>
+    );
+  }
   const isFingerprint = field.id === "tls_cert_sha256";
   return (
     <label className={`field cloud-text-field${isFingerprint ? " api-compatible-url-field" : ""}`} data-profile-field={field.id}>
       <span>{label}</span>
       <input
         className={isFingerprint ? "api-profile-mono-input" : undefined}
-        type={isNumber ? "number" : "text"}
-        value={isNumber ? numericText : String(value)}
+        type="text"
+        value={String(value)}
         aria-invalid={invalid}
-        min={field.min}
-        max={field.max}
-        step={field.step}
         required={field.required}
         disabled={disabled}
         spellCheck={false}
         placeholder={field.placeholder}
-        onChange={(event) => {
-          if (isNumber) {
-            const raw = event.target.value;
-            setNumericText(raw);
-            const trimmed = raw.trim();
-            if (!trimmed) {
-              onChange("");
-              return;
-            }
-            const parsed = Number(trimmed);
-            onChange(Number.isFinite(parsed) ? parsed : raw);
-            return;
-          }
-          onChange(event.target.value);
-        }}
+        onChange={(event) => onChange(event.target.value)}
       />
     </label>
   );
