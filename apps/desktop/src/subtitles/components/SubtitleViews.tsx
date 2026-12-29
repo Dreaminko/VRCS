@@ -72,6 +72,7 @@ export const LiveView = memo(function LiveView({
   translatingSubtitleIds = EMPTY_TRANSLATING_IDS,
   focusedSubtitleId = null,
   transitionPhase,
+  hibernated = false,
   onStickToBottom,
 }: {
   subtitles: Subtitle[];
@@ -110,6 +111,7 @@ export const LiveView = memo(function LiveView({
   translatingSubtitleIds?: number[];
   focusedSubtitleId?: number | null;
   transitionPhase?: ConversationTransitionPhase;
+  hibernated?: boolean;
   onStickToBottom?: () => void;
 }) {
   const { t } = useTranslation();
@@ -407,7 +409,7 @@ export const LiveView = memo(function LiveView({
                 selectionLearningBusy={selectionLearningBusy}
                 selectionLearningCaptured={selectionLearningCaptured}
                 translating={translating}
-                watchTranslationPartials={translating || index >= chronological.length - 20}
+                watchTranslationPartials={!hibernated && (translating || index >= chronological.length - 20)}
               />
             );
           })}

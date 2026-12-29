@@ -410,6 +410,7 @@ export function DesktopShell({
 
           {page === "live" && (
             <LiveConversationStage
+              hidden={hidden}
               displayedKey={liveStage.displayedKey}
               committedKey={liveCommittedKey}
               phase={liveStage.phase}

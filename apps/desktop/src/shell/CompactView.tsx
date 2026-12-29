@@ -13,6 +13,7 @@ import { MessageSourceIcon } from "../subtitles/components/MessageSourceIcon";
 import { selectPlayerHistory, selectPlayerPreviews } from "./player-previews";
 import { COMPACT_WINDOW_SIZE, compactLivePreview, type CompactDisplayMode } from "./compact-mode";
 import { useBatchedPreview } from "../shared/hooks/streaming-preview";
+import { useDocumentHidden } from "../shared/hooks/use-document-hidden";
 import { useDropdownMenuMotion } from "../shared/hooks/use-dropdown-menu-motion";
 import { COMPACT_FONT_SIZE, normalizeCompactFontSize, playerCaptionMinimumHeight, type CompactTextBudget } from "./compact-layout";
 import { useCompactLayout, type CompactGroup } from "./useCompactLayout";
@@ -22,6 +23,29 @@ import { shouldReserveRubyLine, useRubyConfig } from "../ruby/ruby-store";
 
 const EMPTY_PREVIEWS: LiveTranscription[] = [];
 const EMPTY_FILTER: readonly string[] = [];
+const compactResizeCallbacks = new Map<Element, () => void>();
+let sharedCompactResizeObserver: ResizeObserver | null = null;
+
+function observeCompactElementResize(element: Element, onResize: () => void): () => void {
+  if (typeof ResizeObserver === "undefined") return () => undefined;
+  if (!sharedCompactResizeObserver) {
+    sharedCompactResizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        compactResizeCallbacks.get(entry.target)?.();
+      }
+    });
+  }
+  compactResizeCallbacks.set(element, onResize);
+  sharedCompactResizeObserver.observe(element);
+  return () => {
+    compactResizeCallbacks.delete(element);
+    sharedCompactResizeObserver?.unobserve(element);
+    if (compactResizeCallbacks.size === 0) {
+      sharedCompactResizeObserver?.disconnect();
+      sharedCompactResizeObserver = null;
+    }
+  };
+}
 
 export function CompactView({ transparentBackground, onToggleBackground, backgroundOpacity, onBackgroundOpacityChange, fontSize, onFontSizeChange, locked = false, lockShortcut, onToggleLock, alwaysOnTop = true, alwaysOnTopDisabled = false, onToggleAlwaysOnTop, subtitles, subtitleHistory, playerName, selectionTarget, playerLimit, displayMode, onToggleDisplayMode, hiddenTracks = EMPTY_FILTER, hiddenSourceLanguages = EMPTY_FILTER, onCaptionHeight, running, vrchatMuted, captureDisabled, captureReason, networkCaptureVisible = false, networkCaptureRunning = false, networkCaptureDisabled = false, onNetworkCapture, chatboxOpen, chatboxDisabled, chatboxButtonRef, onChatbox, onSelect, onCapture, onRestore, onClose, onResize }: {
   transparentBackground: boolean;
@@ -80,8 +104,9 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
   const perPlayerEnabled = playerLimit !== undefined;
   const fixedPlayerMode = perPlayerEnabled && (displayMode ?? "fixed") === "fixed";
   const scrollPlayerMode = perPlayerEnabled && !fixedPlayerMode;
-  const microphonePartials = useLivePartials("microphone");
-  const speakerPartials = useLivePartials("speaker");
+  const documentHidden = useDocumentHidden();
+  const microphonePartials = useLivePartials("microphone", !documentHidden);
+  const speakerPartials = useLivePartials("speaker", !documentHidden);
   const previews = useMemo(() => selectPlayerPreviews(
     speakerPartials.map(partial => compactLivePreview(partial, subtitleHistory)!)
       .filter(partial => livePartialVisible(partial, hiddenTracks, hiddenSourceLanguages)),
@@ -543,9 +568,7 @@ function CompactText({ className, lang, text, rubyLanguage, rubyHint, live = fal
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element || frozen || height === undefined) return;
-    const observer = new ResizeObserver(() => followTailRef.current());
-    observer.observe(element);
-    return () => observer.disconnect();
+    return observeCompactElementResize(element, () => followTailRef.current());
   }, [height !== undefined, frozen]);
 
   return (

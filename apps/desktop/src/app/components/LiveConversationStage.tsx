@@ -1,7 +1,9 @@
-import { useRef, type ComponentProps } from "react";
+import { useEffect, useLayoutEffect, useRef, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 
+import { HIDDEN_RUBY_CACHE_ENTRIES, pruneRubyAnnotationCache } from "../../ruby/ruby-store";
+import { useDocumentHidden } from "../../shared/hooks/use-document-hidden";
 import { LiveView } from "../../subtitles/components/SubtitleViews";
 import { MAX_SUBTITLE_HISTORY_ITEMS } from "../../subtitles/subtitle-stream";
 import { useSubtitleItems, useTranslatingSubtitleIds } from "../../subtitles/subtitle-store";
@@ -11,6 +13,7 @@ import { PastConversationNotice } from "./PastConversationNotice";
 const EMPTY_SUBTITLES: Subtitle[] = [];
 
 export function LiveConversationStage({
+  hidden = false,
   displayedKey,
   committedKey,
   phase,
@@ -24,6 +27,7 @@ export function LiveConversationStage({
   onReturnCurrent,
   liveViewProps,
 }: {
+  hidden?: boolean;
   displayedKey: string | null;
   committedKey: string | null;
   phase: ComponentProps<typeof LiveView>["transitionPhase"];
@@ -37,17 +41,21 @@ export function LiveConversationStage({
   onReturnCurrent: (conversationId: string) => void;
   liveViewProps: Omit<
     ComponentProps<typeof LiveView>,
-    "subtitles" | "hasOlder" | "translatingSubtitleIds" | "transitionPhase"
+    "subtitles" | "hasOlder" | "translatingSubtitleIds" | "transitionPhase" | "hibernated"
   >;
 }) {
-  const liveSubtitles = useSubtitleItems();
-  const translatingSubtitleIds = useTranslatingSubtitleIds();
+  const documentHidden = useDocumentHidden();
+  const stageHidden = hidden || documentHidden;
+  const liveSubtitles = useSubtitleItems(!stageHidden);
+  const translatingSubtitleIds = useTranslatingSubtitleIds(!stageHidden);
   const selectedSubtitles = openedConversationId !== null ? liveSubtitles : EMPTY_SUBTITLES;
   const lastLiveSubtitlesRef = useRef<{ key: string | null; subtitles: Subtitle[] }>({
     key: committedKey,
     subtitles: selectedSubtitles,
   });
-  const isLive = displayedKey === committedKey && (phase === "idle" || phase === "entering");
+  const isLive = !stageHidden
+    && displayedKey === committedKey
+    && (phase === "idle" || phase === "entering");
   if (isLive) {
     lastLiveSubtitlesRef.current = { key: committedKey, subtitles: selectedSubtitles };
   }
@@ -56,6 +64,22 @@ export function LiveConversationStage({
     : displayedKey === lastLiveSubtitlesRef.current.key
       ? lastLiveSubtitlesRef.current.subtitles
       : EMPTY_SUBTITLES;
+
+  const wasHiddenRef = useRef(stageHidden);
+  const onStickToBottom = liveViewProps.onStickToBottom;
+  useLayoutEffect(() => {
+    const wasHidden = wasHiddenRef.current;
+    wasHiddenRef.current = stageHidden;
+    if (wasHidden && !stageHidden) {
+      onStickToBottom?.();
+    }
+  }, [onStickToBottom, stageHidden]);
+
+  useEffect(() => {
+    if (stageHidden) {
+      pruneRubyAnnotationCache(HIDDEN_RUBY_CACHE_ENTRIES);
+    }
+  }, [stageHidden]);
 
   const showPastNotice = !stageWaiting
     && displayedConversationId !== null
@@ -81,6 +105,7 @@ export function LiveConversationStage({
         hasOlder={hasOlder && displayedSubtitles.length < MAX_SUBTITLE_HISTORY_ITEMS}
         translatingSubtitleIds={translatingSubtitleIds}
         transitionPhase={phase}
+        hibernated={stageHidden}
       />
     </div>
   );
