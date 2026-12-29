@@ -212,6 +212,38 @@ mod tests {
         assert!(request.contains("authorization: bearer runtime-token"));
         assert!(request.contains("name=\"model\""));
         assert!(request.contains("vrcs-qwen"));
+        assert!(!request.contains("name=\"language\""));
+    }
+
+    #[tokio::test]
+    async fn managed_qwen_forwards_explicit_language_codes_verbatim_including_yue() {
+        for (language, body, expected_text) in [
+            ("ja", r#"{"text":"こんにちは"}"#, "こんにちは"),
+            ("yue", r#"{"text":"你好呀"}"#, "你好呀"),
+        ] {
+            let (base_url, server) = mock_server(body).await;
+            let connection = super::super::qwen_runtime::QwenConnection {
+                base_url,
+                token: "runtime-token".into(),
+                model: "vrcs-qwen".into(),
+                generation: 1,
+                session: 1,
+            };
+            let result = transcribe_managed_qwen(&connection, language, &[0.1, -0.1])
+                .await
+                .unwrap();
+            assert_eq!(result.text, expected_text);
+            assert_eq!(result.language.as_deref(), Some(language));
+            let request = String::from_utf8_lossy(&server.await.unwrap()).to_string();
+            assert!(
+                request.contains("name=\"language\""),
+                "missing language field for {language}"
+            );
+            assert!(
+                request.contains(&format!("\r\n\r\n{language}\r\n")),
+                "expected raw language code {language} in multipart body"
+            );
+        }
     }
 
     #[tokio::test]
