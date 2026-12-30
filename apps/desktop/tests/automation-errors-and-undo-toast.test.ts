@@ -1065,3 +1065,154 @@ test("AutomationEditor history drawer renders loading, error with retry, preserv
   assert.ok(alert);
   assert.ok(textContent(alert).includes("transient refresh error"));
 });
+
+test("AutomationWorkspace avoids EmptyState flash while loading, preserves cached state on remount, and keeps outer surface static", async (t) => {
+  installDomEnv(t);
+  const ruleA = makeRule("a", "Rule A", 0, true);
+  const ruleB = makeRule("b", "Rule B", 1, false);
+  const undoInfo: AutomationUndoInfo = { automation_name: "Rule A", created_at: "2026-01-01T00:00:00Z" };
+
+  let currentRunner = createHookRunner();
+  let listCalls = 0;
+  let listDeferred = createDeferred<AutomationListResponse>();
+
+  const automationApi = {
+    list() {
+      listCalls += 1;
+      return listDeferred.promise;
+    },
+    async create() {
+      return ruleA;
+    },
+    async update() {
+      return ruleA;
+    },
+    async setEnabled() {
+      return { ok: true, enabled: true };
+    },
+    async delete() {
+      return { ok: true };
+    },
+    async reorder() {
+      return { ok: true };
+    },
+    async setPaused() {
+      return { paused: false };
+    },
+    async runNow() {
+      return { run: makeRun("r1"), undo: null };
+    },
+    async undo() {
+      return { undone: true, automation_name: null };
+    },
+    async test() {
+      return makeRun("r1");
+    },
+    async runs() {
+      return [];
+    },
+  };
+
+  const mod = await bundleModule<{
+    AutomationWorkspace: (props: { active: boolean; presets: [] }) => VNode;
+  }>(
+    t,
+    new URL("../src/automation/components/AutomationWorkspace.tsx", import.meta.url),
+    {
+      hooks: new Proxy(
+        {},
+        {
+          get(_target, prop) {
+            return (currentRunner.hooks as Record<PropertyKey, unknown>)[prop];
+          },
+        },
+      ),
+      automationApi,
+    },
+    {
+      "./api": "export const automationApi = __G__.automationApi;",
+      "../api": "export const automationApi = __G__.automationApi;",
+      "../core-client/useCoreEventStream": "export const subscribeCoreAutomationExecuted = () => () => {};",
+      "../../core-client/useCoreEventStream": "export const subscribeCoreAutomationExecuted = () => () => {};",
+      "../../core-client/health-store": `
+        export const sameLanguageSession = () => true;
+        export const useHealthSelector = () => null;
+      `,
+      "../../shared/ui/UndoToast": "export const useUndoToast = () => ({ showUndoToast: () => {} });",
+      "./AutomationEditor": `
+        export const AutomationEditor = () => ({ type: "div", props: { className: "mock-editor" } });
+        export const renderAutomationIcon = () => null;
+      `,
+    },
+  );
+
+  const renderWorkspace = () =>
+    expandTree(
+      currentRunner.render(() =>
+        mod.AutomationWorkspace({
+          active: true,
+          presets: [],
+        }),
+      ),
+    );
+
+  // 1. Cold load before automationApi.list() resolves: no EmptyState flash, static outer surface
+  let tree = renderWorkspace();
+  assert.equal(listCalls, 1);
+  const surface = findNodes(tree, (n) => hasClass(n, "automation-surface"))[0];
+  assert.ok(surface, "outer .automation-surface renders");
+  assert.equal(hasClass(surface, "automation-view-enter"), false, "outer .automation-surface must stay static");
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-empty-state")).length, 0, "no EmptyState flash while loading");
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-loading-state")).length, 1, "loading state renders during cold load");
+  assert.equal(findNodes(tree, (n) => hasClass(n, "status-chip")).length, 0, "count chip waits for initial load");
+
+  // 2. Initial load error: InlineAlert renders, still no misleading EmptyState
+  listDeferred.reject(new Error("initial list failed"));
+  await flushMicrotasks();
+  tree = renderWorkspace();
+  assert.equal(findNodes(tree, (n) => hasClass(n, "inline-alert")).length, 1);
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-empty-state")).length, 0);
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-loading-state")).length, 0);
+
+  // 3. Refresh succeeds with empty list -> EmptyState renders
+  listDeferred = createDeferred<AutomationListResponse>();
+  const refreshBtn = findNodes(tree, (n) => n.type === "button" && n.props["aria-label"] === "common.refresh")[0];
+  assert.ok(refreshBtn);
+  (refreshBtn.props.onClick as () => void)();
+  listDeferred.resolve({ automations: [], paused: false, undo: null, context: MOCK_CONTEXT });
+  await flushMicrotasks();
+  tree = renderWorkspace();
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-empty-state")).length, 1);
+  assert.equal(textContent(findNodes(tree, (n) => hasClass(n, "status-chip"))[0]), "0");
+
+  // 4. Refresh populates rules + undo + context, then unmount & remount (page switch)
+  listDeferred = createDeferred<AutomationListResponse>();
+  const refreshBtn2 = findNodes(tree, (n) => n.type === "button" && n.props["aria-label"] === "common.refresh")[0];
+  (refreshBtn2.props.onClick as () => void)();
+  listDeferred.resolve({ automations: [ruleA, ruleB], paused: true, undo: undoInfo, context: MOCK_CONTEXT });
+  await flushMicrotasks();
+  tree = renderWorkspace();
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-shortcut-card")).length, 2);
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-undo-btn")).length, 1);
+
+  // Simulate switching away to another page and returning (full unmount + remount with pending background refresh)
+  currentRunner.unmount();
+  currentRunner = createHookRunner();
+  listDeferred = createDeferred<AutomationListResponse>();
+
+  tree = renderWorkspace();
+  assert.equal(listCalls, 4, "background refresh triggered on remount");
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-empty-state")).length, 0, "no EmptyState flash on remount");
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-loading-state")).length, 0, "no loading flash on cached remount");
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-shortcut-card")).length, 2, "cached rules render on frame 1");
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-undo-btn")).length, 1, "cached undo button renders on frame 1");
+  assert.equal(textContent(findNodes(tree, (n) => hasClass(n, "status-chip"))[0]), "2");
+  assert.ok(textContent(tree).includes("Test World"), "cached context world name renders on frame 1");
+
+  // Background refresh resolves cleanly
+  listDeferred.resolve({ automations: [ruleA], paused: false, undo: null, context: MOCK_CONTEXT });
+  await flushMicrotasks();
+  tree = renderWorkspace();
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-shortcut-card")).length, 1);
+  assert.equal(findNodes(tree, (n) => hasClass(n, "automation-undo-btn")).length, 0);
+});

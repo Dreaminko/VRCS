@@ -6,6 +6,7 @@ import {
   Globe,
   Hand,
   Languages,
+  LoaderCircle,
   Mic,
   Pause,
   Play,
@@ -427,7 +428,7 @@ export function AutomationWorkspace({
   const sessionOverridden = Boolean(session && session.kind !== "global");
 
   return (
-    <div className="automation-surface automation-view-enter">
+    <div className="automation-surface">
       <header className="automation-surface-header">
         <div className="automation-surface-heading">
           <span className="automation-heading-icon" aria-hidden="true">
@@ -514,21 +515,28 @@ export function AutomationWorkspace({
         <section className="automation-section">
           <div className="automation-section-head">
             <h3>{t("automation.gallery.myAutomations")}</h3>
-            <span className="status-chip">{ws.rules.length}</span>
+            {ws.loaded && <span className="status-chip">{ws.rules.length}</span>}
           </div>
 
           {ws.rules.length === 0 ? (
-            <EmptyState
-              className="automation-empty-state"
-              icon={<Workflow size={22} />}
-              message={t("automation.gallery.empty")}
-              primaryAction={{
-                label: t("automation.actions.new"),
-                icon: <Plus size={14} aria-hidden="true" />,
-                disabled: creating,
-                onClick: () => void handleCreateBlank(),
-              }}
-            />
+            ws.loaded ? (
+              <EmptyState
+                className="automation-empty-state"
+                icon={<Workflow size={22} />}
+                message={t("automation.gallery.empty")}
+                primaryAction={{
+                  label: t("automation.actions.new"),
+                  icon: <Plus size={14} aria-hidden="true" />,
+                  disabled: creating,
+                  onClick: () => void handleCreateBlank(),
+                }}
+              />
+            ) : !ws.error ? (
+              <div className="automation-loading-state" role="status">
+                <LoaderCircle size={20} className="spinning" aria-hidden="true" />
+                <p>{t("common.loading")}</p>
+              </div>
+            ) : null
           ) : (
             <div className="automation-card-grid" ref={ruleListMotion.bindContainerRef}>
               {ws.rules.map((rule, index) => {

@@ -455,6 +455,7 @@
   flex-direction: column;
   gap: 24px;
   padding: 22px 24px 26px;
+  animation: automation-surface-content-in 150ms var(--motion-ease-enter) both;
 }
 
 .automation-section {
@@ -481,6 +482,27 @@
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--surface-elevated);
+}
+
+.automation-loading-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 132px;
+  padding: 32px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  color: var(--text-quiet);
+  text-align: center;
+}
+
+.automation-loading-state p {
+  margin: 0;
+  font-size: var(--settings-text-body);
+  line-height: var(--settings-leading-copy);
 }
 
 .automation-card-grid {
@@ -3239,6 +3261,11 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+@keyframes automation-surface-content-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @keyframes automation-flow-in {
   from { opacity: 0; transform: translateY(8px) scale(0.96); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -3270,6 +3297,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .automation-surface-body,
+  .automation-view-enter,
   .automation-library,
   .automation-library-tab-pane[data-slide],
   .automation-library-scroll-fade,
