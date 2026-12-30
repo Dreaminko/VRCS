@@ -71,10 +71,21 @@ impl UnixBackend for LinuxBackend {
             .arg(owner.created.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            // Keep helper and pkexec diagnostics visible in the terminal that
-            // launched `npm run dev`; successful capture writes nothing here.
-            .stderr(Stdio::inherit());
+            // Pipe helper stderr into tracing so diagnostics never corrupt a TUI screen.
+            .stderr(Stdio::piped());
         let mut child = HelperChild::spawn_with_guard(&mut command, auth)?;
+        if let Some(stderr) = child.process().stderr.take() {
+            let _ = std::thread::Builder::new()
+                .name("vrcs-linux-helper-stderr".into())
+                .spawn(move || {
+                    use std::io::{BufRead, BufReader};
+                    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                        if !line.trim().is_empty() {
+                            tracing::warn!(target: "vrcs_core::player_audio::helper", "{line}");
+                        }
+                    }
+                });
+        }
         if let Some(mut stdin) = child.process().stdin.take()
             && let Err(error) = stdin.write_all(token.as_bytes())
         {
