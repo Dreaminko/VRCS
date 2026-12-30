@@ -17,6 +17,7 @@ use super::{
 pub(super) fn core_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/health", get(health::health))
+        .route("/api/diagnostics/logs", get(health::diagnostic_logs))
         .route("/api/capabilities", get(capabilities::get))
         .route(
             "/api/settings",
