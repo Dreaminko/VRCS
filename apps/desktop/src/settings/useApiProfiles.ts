@@ -22,7 +22,7 @@ export interface ApiModelCatalogState {
   error: string;
 }
 
-interface ApiProfileFeedback {
+export interface ApiProfileFeedback {
   message: string;
   failed?: boolean;
   code?: string;

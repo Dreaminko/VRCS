@@ -297,11 +297,13 @@ node --test scripts/test-ci-changes.mjs scripts/test-release-ci.mjs scripts/test
 
 ### Browser UI fixtures
 
-UI behavior suites (`apps/desktop/tests/*.browser.mjs`) run against Chrome or Edge with simulated native APIs. For example, to run the player-audio and memory-compression suites:
+UI behavior suites (`apps/desktop/tests/*.browser.mjs`) are opt-in local regression tests that run against an installed Chrome or Edge executable with simulated native APIs (they are not wired into `npm test` or CI, and do not require Playwright). Run them sequentially through the `test:browser` script—for example, to run the player-audio and memory-compression suites:
 
 ```powershell
-node --test apps/desktop/tests/player-*.browser.mjs apps/desktop/tests/memory-compression.browser.mjs
+npm --workspace apps/desktop run test:browser -- tests/player-audio.browser.mjs tests/player-audio-start.browser.mjs tests/player-controls.browser.mjs tests/memory-compression.browser.mjs
 ```
+
+Running `npm --workspace apps/desktop run test:browser` with no file arguments executes all `apps/desktop/tests/*.browser.mjs` files sequentially (`--test-concurrency=1`).
 
 ## Local Qwen runtime and Vulkan builds
 

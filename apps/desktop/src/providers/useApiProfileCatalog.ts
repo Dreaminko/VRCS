@@ -4,7 +4,7 @@ import { createExternalStore, useStoreValue } from "../shared/external-store";
 import { providersApi } from "./api";
 import type { ApiProfileView, ProviderDefinition } from "./types";
 
-interface ApiProfileCatalog {
+export interface ApiProfileCatalog {
   profiles: ApiProfileView[];
   providerDefinitions: ProviderDefinition[];
   loading: boolean;
