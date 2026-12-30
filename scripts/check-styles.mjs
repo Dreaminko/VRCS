@@ -87,6 +87,8 @@ function isBaseTokenSelector(selector) {
     normalized === ":root"
     || normalized === ':root[data-theme="dark"]'
     || normalized === ":root[data-theme='dark']"
+    || normalized === ':root[data-theme="oled"]'
+    || normalized === ":root[data-theme='oled']"
   );
 }
 

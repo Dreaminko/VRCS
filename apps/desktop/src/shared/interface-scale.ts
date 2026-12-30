@@ -1,4 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
+import { INTERFACE_LAYOUT_CHANGE_EVENT } from "./interface-scale-event.ts";
+
+export { INTERFACE_LAYOUT_CHANGE_EVENT };
 
 export const INTERFACE_SCALE_MIN = 75;
 export const INTERFACE_SCALE_MAX = 150;
@@ -6,8 +9,6 @@ export const INTERFACE_SCALE_STEP = 5;
 export const DEFAULT_INTERFACE_SCALE = 100;
 
 const INTERFACE_SCALE_STORAGE_KEY = "vrcs.interfaceScalePercent";
-
-export const INTERFACE_LAYOUT_CHANGE_EVENT = "vrcs:interface-layout-change";
 
 let appliedZoom: number | null = null;
 let zoomRequestId = 0;

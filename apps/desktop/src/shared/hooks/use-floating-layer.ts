@@ -31,7 +31,7 @@ import {
   type VirtualElement,
 } from "@floating-ui/react";
 
-import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../interface-scale.ts";
+import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../interface-scale-event.ts";
 import { isImeComposingEvent } from "../lib/ime.ts";
 import type { LookupAnchor } from "../protocol/lookup.ts";
 

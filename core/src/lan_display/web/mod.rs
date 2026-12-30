@@ -2,11 +2,14 @@ use axum::extract::Path;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
-const INDEX_HTML: &str = include_str!("index.html");
-const APP_CSS: &str = include_str!("app.css");
-const APP_JS: &str = include_str!("app.js");
-const MANIFEST_JSON: &str = include_str!("manifest.webmanifest");
-const ICON_SVG: &str = include_str!("icon.svg");
+const INDEX_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/lan_display_web/index.html"));
+const APP_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/lan_display_web/app.css"));
+const APP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/lan_display_web/app.js"));
+const MANIFEST_JSON: &str = include_str!(concat!(
+    env!("OUT_DIR"),
+    "/lan_display_web/manifest.webmanifest"
+));
+const ICON_SVG: &str = include_str!(concat!(env!("OUT_DIR"), "/lan_display_web/icon.svg"));
 
 const CSP_HEADER: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ws:; img-src 'self' data:; media-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 

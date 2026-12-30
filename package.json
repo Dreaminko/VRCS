@@ -19,6 +19,7 @@
     "check:styles": "node scripts/check-styles.mjs",
     "i18n:new": "node scripts/create-locale.mjs",
     "build:frontend": "npm --workspace apps/desktop run build",
+    "build:lan-display": "npm --workspace apps/desktop run build:lan-display",
     "build": "powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1"
   },
   "allowScripts": {
