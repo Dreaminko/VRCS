@@ -1,7 +1,6 @@
 import {
   Check,
   Copy,
-  Info,
   Languages,
   Layers,
   Link2,
@@ -212,7 +211,7 @@ export function LanDisplaySettingsCard({
 
   const qrData = useMemo(() => {
     try {
-      return encodeQrSvgPath(scanUrl, 4);
+      return encodeQrSvgPath(scanUrl, 2);
     } catch {
       return null;
     }
@@ -336,7 +335,6 @@ export function LanDisplaySettingsCard({
               <div className="lan-display-pairing-body">
                 <div className="lan-display-pairing-header">
                   <strong>{t("settings.system.lanDisplay.scanTitle")}</strong>
-                  <small>{t(effective.require_auth ? "settings.system.lanDisplay.scanHintAuth" : "settings.system.lanDisplay.scanHintOpen")}</small>
                 </div>
 
                 {lanAddresses.length > 1 && (
@@ -418,11 +416,6 @@ export function LanDisplaySettingsCard({
                     </div>
                   </div>
                 )}
-
-                <p className="lan-display-firewall-note">
-                  <Info size={13} aria-hidden="true" />
-                  <span>{t("settings.system.lanDisplay.firewallHint")}</span>
-                </p>
 
                 {feedback && (
                   feedbackError ? (

@@ -1678,8 +1678,6 @@
           "privateOnlyDescription": "Allow only loopback, private LAN (RFC 1918), link-local, IPv6 ULA, and 100.64.0.0/10 (Tailscale/ZeroTier).",
           "qrAlt": "QR code for connecting a LAN secondary display",
           "scanTitle": "Connect via QR code or browser",
-          "scanHintAuth": "On any device on the same LAN, scan the QR code or open the sign-in link to connect automatically.",
-          "scanHintOpen": "On any device on the same LAN, scan the QR code or enter the address below in a browser to open the read-only display.",
           "selectAddress": "Select network interface address",
           "copyPairingLink": "Copy sign-in link",
           "copyAddress": "Copy address",
@@ -1696,7 +1694,6 @@
           "resetSuccess": "Access code reset. Previous sessions were disconnected.",
           "resetFailed": "Could not reset the secondary display access code.",
           "copyFailed": "Could not copy to clipboard.",
-          "firewallHint": "If other devices cannot reach the page, make sure router AP isolation is off and VRCS is allowed through your firewall on private networks.",
           "permissionsTitle": "Interactive permissions",
           "readOnlyWithoutAuth": "Access verification is off, so the LAN display is locked to read-only subtitle viewing.",
           "permissions": {

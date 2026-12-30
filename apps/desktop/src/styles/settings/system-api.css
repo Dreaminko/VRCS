@@ -227,24 +227,6 @@
   font-weight: var(--settings-weight-heading);
   line-height: var(--settings-leading-label);
 }
-.lan-display-pairing-header small {
-  color: var(--text-secondary);
-  font-size: var(--settings-text-caption);
-  line-height: var(--settings-leading-copy);
-}
-.lan-display-firewall-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0;
-  color: var(--text-quiet);
-  font-size: var(--settings-text-caption);
-  line-height: var(--settings-leading-copy);
-}
-.lan-display-firewall-note > svg {
-  flex: 0 0 auto;
-  margin-top: 2px;
-}
 .lan-display-nic-list {
   display: flex;
   flex-wrap: wrap;

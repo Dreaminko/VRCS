@@ -1678,8 +1678,6 @@
           "privateOnlyDescription": "仅放行回环、私网（RFC 1918）、链路本地、IPv6 ULA 及 100.64.0.0/10（Tailscale/ZeroTier）。",
           "qrAlt": "局域网副屏扫码连接二维码",
           "scanTitle": "扫码或通过浏览器连接副屏",
-          "scanHintAuth": "确保访问设备与本机处于同一局域网，扫码或打开免密链接即可直接登录。",
-          "scanHintOpen": "确保访问设备与本机处于同一局域网，扫码或在浏览器输入下方地址即可打开只读副屏。",
           "selectAddress": "选择网卡内网地址",
           "copyPairingLink": "复制免密连接链接",
           "copyAddress": "复制访问地址",
@@ -1696,7 +1694,6 @@
           "resetSuccess": "访问码已重置，旧连接已失效。",
           "resetFailed": "无法重置副屏访问码。",
           "copyFailed": "无法复制到剪贴板。",
-          "firewallHint": "若其他设备无法打开页面，请确认路由器未开启 AP 隔离，并在系统防火墙中允许 VRCS 进行局域网通信。",
           "permissionsTitle": "副屏交互权限",
           "readOnlyWithoutAuth": "当前已关闭访问验证，局域网副屏已自动收紧为纯只读字幕模式。",
           "permissions": {

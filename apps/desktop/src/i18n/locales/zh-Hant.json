@@ -1678,8 +1678,6 @@
           "privateOnlyDescription": "僅放行迴圈、私網（RFC 1918）、連結本地、IPv6 ULA 及 100.64.0.0/10（Tailscale/ZeroTier）。",
           "qrAlt": "區域網路副螢幕掃碼連線 QR Code",
           "scanTitle": "掃碼或透過瀏覽器連線副螢幕",
-          "scanHintAuth": "請確認存取裝置與本機位於同一區域網路，掃碼或開啟免密連結即可直接登入。",
-          "scanHintOpen": "請確認存取裝置與本機位於同一區域網路，掃碼或在瀏覽器輸入下方位址即可開啟唯讀副螢幕。",
           "selectAddress": "選擇網路卡內網位址",
           "copyPairingLink": "複製免密連線連結",
           "copyAddress": "複製存取位址",
@@ -1696,7 +1694,6 @@
           "resetSuccess": "已重設存取碼，舊連線已失效。",
           "resetFailed": "無法重設副螢幕存取碼。",
           "copyFailed": "無法複製到剪貼簿。",
-          "firewallHint": "若其他裝置無法開啟頁面，請確認路由器未啟用 AP 隔離，並在系統防火牆中允許 VRCS 進行區域網路通訊。",
           "permissionsTitle": "副螢幕互動權限",
           "readOnlyWithoutAuth": "目前已關閉存取驗證，區域網路副螢幕已自動鎖定為純唯讀字幕模式。",
           "permissions": {

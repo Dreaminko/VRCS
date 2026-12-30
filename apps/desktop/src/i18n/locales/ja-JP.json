@@ -1678,8 +1678,6 @@
           "privateOnlyDescription": "ループバック、プライベート LAN（RFC 1918）、リンクローカル、IPv6 ULA、および 100.64.0.0/10（Tailscale/ZeroTier）のみ許可します。",
           "qrAlt": "LAN サブディスプレイ接続用 QR コード",
           "scanTitle": "QR コードまたはブラウザーで接続",
-          "scanHintAuth": "同じ LAN 上の端末で QR コードを読み取るか、自動ログインリンクを開くと入力なしで接続できます。",
-          "scanHintOpen": "同じ LAN 上の端末で QR コードを読み取るか、下記アドレスをブラウザーに入力して読み取り専用サブ画面を開けます。",
           "selectAddress": "ネットワークインターフェースのアドレスを選択",
           "copyPairingLink": "自動ログインリンクをコピー",
           "copyAddress": "アドレスをコピー",
@@ -1696,7 +1694,6 @@
           "resetSuccess": "アクセスコードをリセットしました。既存の接続は無効化されました。",
           "resetFailed": "アクセスコードをリセットできませんでした。",
           "copyFailed": "クリップボードへのコピーに失敗しました。",
-          "firewallHint": "他の端末から開けない場合は、ルーターのプライバシーセパレーター（AP 分離）がオフであること、ファイアウォールで VRCS の LAN 通信が許可されていることを確認してください。",
           "permissionsTitle": "サブディスプレイの操作権限",
           "readOnlyWithoutAuth": "アクセス認証がオフのため、LAN サブディスプレイは読み取り専用モードに制限されています。",
           "permissions": {
