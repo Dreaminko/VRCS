@@ -283,6 +283,10 @@ fn bearer_credentials_require_https_outside_loopback() {
     );
     config.asr.api_profiles[0].base_url = Some("http://localhost:1234/v1".into());
     assert!(config.validate_settings().is_ok());
+    config.asr.api_profiles[0].base_url = Some("http://192.168.1.10:8080/v1".into());
+    assert!(config.validate_settings().is_ok());
+    config.asr.api_profiles[0].base_url = Some("http://strata.local:8080/v1".into());
+    assert!(config.validate_settings().is_ok());
     config.asr.api_profiles[0].base_url = Some("http://192.0.2.1/v1".into());
     config.asr.api_profiles[0].auth_mode = ApiAuthMode::None;
     assert!(config.validate_settings().is_ok());

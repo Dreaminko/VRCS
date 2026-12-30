@@ -118,6 +118,115 @@ export function parseVrcsLanPairingCode(raw: string): ParsedVrcsLanPairingCode |
   }
 }
 
+function isAllowedLanIpv4(octets: [number, number, number, number]): boolean {
+  const [a, b] = octets;
+  return (
+    a === 127
+    || a === 10
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168)
+    || (a === 169 && b === 254)
+    || (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
+function parseIpv4(host: string): [number, number, number, number] | null {
+  const parts = host.split(".");
+  if (parts.length !== 4) return null;
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const value = Number(part);
+    if (value < 0 || value > 255) return null;
+    octets.push(value);
+  }
+  return [octets[0], octets[1], octets[2], octets[3]];
+}
+
+function parseIpv6(host: string): number[] | null {
+  if (!host.includes(":")) return null;
+  let input = host;
+  let ipv4Tail: [number, number, number, number] | null = null;
+  const lastColon = input.lastIndexOf(":");
+  const tail = input.slice(lastColon + 1);
+  if (tail.includes(".")) {
+    ipv4Tail = parseIpv4(tail);
+    if (!ipv4Tail) return null;
+    input = input.slice(0, lastColon);
+  }
+  const halves = input.split("::");
+  if (halves.length > 2) return null;
+  const parsePart = (part: string): number[] | null => {
+    if (!part) return [];
+    const groups = part.split(":");
+    const result: number[] = [];
+    for (const group of groups) {
+      if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+      result.push(Number.parseInt(group, 16));
+    }
+    return result;
+  };
+  const left = parsePart(halves[0]);
+  const right = halves.length === 2 ? parsePart(halves[1]) : [];
+  if (!left || !right) return null;
+  const tailGroups = ipv4Tail
+    ? [(ipv4Tail[0] << 8) | ipv4Tail[1], (ipv4Tail[2] << 8) | ipv4Tail[3]]
+    : [];
+  const totalProvided = left.length + right.length + tailGroups.length;
+  if (halves.length === 1) {
+    if (totalProvided !== 8) return null;
+    return [...left, ...tailGroups];
+  }
+  if (totalProvided > 7) return null;
+  const zeros = Array.from({ length: 8 - totalProvided }, () => 0);
+  return [...left, ...zeros, ...right, ...tailGroups];
+}
+
+function isAllowedLanIpv6(groups: number[]): boolean {
+  const isLoopback = groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0
+    && groups[4] === 0 && groups[5] === 0 && groups[6] === 0 && groups[7] === 1;
+  if (isLoopback) return true;
+  const isIpv4Mapped = groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0
+    && groups[4] === 0 && groups[5] === 0xffff;
+  if (isIpv4Mapped) {
+    return isAllowedLanIpv4([
+      (groups[6] >> 8) & 0xff,
+      groups[6] & 0xff,
+      (groups[7] >> 8) & 0xff,
+      groups[7] & 0xff,
+    ]);
+  }
+  const first = groups[0];
+  // ULA fc00::/7 or link-local fe80::/10
+  return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80;
+}
+
+export function isLocalOrLanUrl(url: URL): boolean {
+  const rawHost = url.hostname.toLowerCase();
+  if (rawHost.startsWith("[") && rawHost.endsWith("]")) {
+    const groups = parseIpv6(rawHost.slice(1, -1));
+    return groups !== null && isAllowedLanIpv6(groups);
+  }
+  const normalized = rawHost.replace(/\.+$/, "");
+  if (!normalized || normalized.startsWith(".") || normalized.includes("..")) {
+    return false;
+  }
+  const ipv4 = parseIpv4(normalized);
+  if (ipv4) {
+    return isAllowedLanIpv4(ipv4);
+  }
+  const ipv6 = parseIpv6(normalized);
+  if (ipv6) {
+    return isAllowedLanIpv6(ipv6);
+  }
+  return (
+    normalized === "localhost"
+    || normalized.endsWith(".localhost")
+    || normalized.endsWith(".local")
+    || !normalized.includes(".")
+  );
+}
+
 export function apiProfileDraftErrors(
   draft: ApiProfileEditorDraft,
   definition: ProviderDefinition | undefined,
@@ -130,14 +239,12 @@ export function apiProfileDraftErrors(
   if (definition?.connection.base_url.mode === "editable") {
     try {
       const url = new URL(draft.base_url.trim());
-      const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-      const loopback = host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
       if (!url.host || !["http:", "https:"].includes(url.protocol)
         || url.username || url.password || draft.base_url.includes("?") || draft.base_url.includes("#") || draft.base_url.trim().length > 2048) {
         errors.base_url = "baseUrl";
-      } else if (draft.auth_mode === "bearer" && url.protocol === "http:" && !loopback) {
-        errors.base_url = "httpsRequired";
       } else if (draft.provider === "vrcs_lan" && url.protocol !== "https:") {
+        errors.base_url = "lanHttpsRequired";
+      } else if (draft.auth_mode === "bearer" && url.protocol === "http:" && !isLocalOrLanUrl(url)) {
         errors.base_url = "httpsRequired";
       }
     } catch {

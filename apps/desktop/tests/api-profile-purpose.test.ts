@@ -104,6 +104,93 @@ test("profile drafts explain unsafe URLs and invalid custom headers before savin
   assert.equal(errors({ headers: [{ name: "X-Client", value: "injected\r\nheader" }] }).headers, "headerValue");
 });
 
+test("bearer auth allows loopback and LAN/private-network HTTP endpoints while rejecting public HTTP", () => {
+  const definition: ProviderDefinition = {
+    id: "openai_compatible", display_name: "Compatible", category: "custom_protocol",
+    connection: { base_url: { mode: "editable" }, auth_modes: ["bearer", "none"], default_auth_mode: "bearer", fields: [] },
+    services: [], support_levels: { asr: null, translation: null },
+    capabilities: profileView([]).capabilities,
+  };
+  const baseDraft = {
+    ...createApiProfileDraft([definition]),
+    enabled_capabilities: ["text_translation"] as ApiCapability[],
+    auth_mode: "bearer" as const,
+  };
+  const allowedUrls = [
+    "http://localhost:8080/v1",
+    "http://localhost.:8080/v1",
+    "http://api.localhost:8080/v1",
+    "http://127.0.0.1:8080/v1",
+    "http://127.0.1.1:8080/v1",
+    "http://10.0.0.5:8080/v1",
+    "http://172.16.0.1:8080/v1",
+    "http://172.31.255.254:8080/v1",
+    "http://192.168.1.10:8080/v1",
+    "http://169.254.1.2:8080/v1",
+    "http://100.64.0.1:8080/v1",
+    "http://100.127.255.254:8080/v1",
+    "http://[::1]:8080/v1",
+    "http://[fc00::1]:8080/v1",
+    "http://[fd12:3456::1]:8080/v1",
+    "http://[fe80::1]:8080/v1",
+    "http://[::ffff:127.0.0.1]:8080/v1",
+    "http://[::ffff:192.168.1.10]:8080/v1",
+    "http://[::ffff:10.0.0.5]:8080/v1",
+    "http://[::ffff:100.100.100.2]:8080/v1",
+    "http://strata.local:8080/v1",
+    "http://strata.local.:8080/v1",
+    "http://strata:8080/v1",
+    "http://workstation:8080/v1",
+  ];
+  for (const base_url of allowedUrls) {
+    assert.deepEqual(
+      apiProfileDraftErrors({ ...baseDraft, base_url }, definition, false, false),
+      {},
+      `expected allowed LAN/local HTTP URL: ${base_url}`,
+    );
+  }
+
+  const rejectedUrls = [
+    "http://example.com/v1",
+    "http://api.example.com/v1",
+    "http://192.0.2.1/v1",
+    "http://8.8.8.8/v1",
+    "http://1.1.1.1/v1",
+    "http://0.0.0.0:8080/v1",
+    "http://100.63.255.255/v1",
+    "http://100.128.0.1/v1",
+    "http://172.15.255.255/v1",
+    "http://172.32.0.1/v1",
+    "http://134744072/v1",
+    "http://[2001:4860:4860::8888]/v1",
+    "http://[::]:8080/v1",
+    "http://[::ffff:8.8.8.8]/v1",
+    "http://[::ffff:192.0.2.1]/v1",
+    "http://[::ffff:0.0.0.0]/v1",
+  ];
+  for (const base_url of rejectedUrls) {
+    assert.equal(
+      apiProfileDraftErrors({ ...baseDraft, base_url }, definition, false, false).base_url,
+      "httpsRequired",
+      `expected rejected public HTTP URL: ${base_url}`,
+    );
+  }
+
+  // vrcs_lan still requires HTTPS even on LAN IPs.
+  const lanDefinition: ProviderDefinition = {
+    id: "vrcs_lan", display_name: "LAN Server", category: "local_service",
+    connection: { base_url: { mode: "editable", default: "https://192.168.1.10:8769" }, auth_modes: ["bearer"], default_auth_mode: "bearer", fields: [] },
+    services: [], support_levels: { asr: null, translation: null },
+    capabilities: profileView([]).capabilities,
+  };
+  const lanDraft = {
+    ...createApiProfileDraft([lanDefinition], "vrcs_lan"),
+    enabled_capabilities: ["text_translation"] as ApiCapability[],
+    base_url: "http://192.168.1.10:8769",
+  };
+  assert.equal(apiProfileDraftErrors(lanDraft, lanDefinition, false, false).base_url, "lanHttpsRequired");
+});
+
 test("openai_compatible profile drafts default and round-trip thinking_mode", () => {
   const definition: ProviderDefinition = {
     id: "openai_compatible", display_name: "Custom OpenAI Compatible", category: "custom_protocol",
