@@ -374,14 +374,14 @@ At runtime, `/health` exposes `player_audio` counters (`authenticated packets`, 
 
 ### Continuous Integration (`.github/workflows/ci.yml`)
 
-- **`changes`**: Classifies changed paths via `scripts/ci-changes.mjs` (including `packaging/linux/`, `packaging/macos/`, and release scripts) to select required jobs.
-- **`ci-scripts`**: Always runs CI/release script tests and verifies manifest version consistency.
-- **`frontend`**: Runs `npm audit --audit-level=moderate`, `npm run check:i18n`, `npm run check:boundaries`, `node --test scripts/check-frontend-boundaries.test.mjs`, `npm run check:styles`, `node --test scripts/test-check-styles.mjs`, desktop tests, `scripts/dev-vr.test.mjs`, and `npm run build:frontend`.
-- **`rustfmt`**: Checks Rust formatting on Linux.
-- **`cargo-deny`**: Runs `EmbarkStudios/cargo-deny-action@v2` (`check advisories`) against `deny.toml` to enforce dependency advisory policies.
-- **`rust`**: Runs `test-check-rust.ps1`, Clippy, and tests on Windows for both CPU and Vulkan builds.
-- **`linux (x86_64)`**: Runs on `ubuntu-24.04` (`glibc 2.39`), checking CPU/Vulkan Clippy, workspace and Vulkan runtime tests, and preview package verification.
-- **`macos (aarch64)`**: Runs on `macos-15`, checking Clippy, workspace tests, and ad-hoc preview DMG build + `--release-self-test`.
+- **`changes`**: Classifies changed paths via `scripts/ci-changes.mjs` (including `packaging/linux/`, `packaging/macos/`, lockfiles/`deny.toml`, docs-drift files, and release scripts) to select required jobs.
+- **`ci-scripts`**: Always runs fast CI/release script tests (`test-ci-changes.mjs`, `test-release-ci.mjs`, `test-release-metadata.ps1`) and verifies manifest version consistency; installs packaging inspection tools (`squashfs-tools`, `rpm`, `rpm2cpio`, `cpio`) and runs `test-release-metadata.mjs` on pushes, `workflow_call`, or packaging/script changes.
+- **`frontend`**: Runs `npm audit --audit-level=moderate` (when `package-lock.json` or `ci.yml` changes, or on full checks), `npm run check:i18n`, `npm run check:boundaries`, `node --test scripts/check-frontend-boundaries.test.mjs`, `npm run check:styles`, `node --test scripts/test-check-styles.mjs`, desktop tests, `scripts/dev-vr.test.mjs`, and `npm run build:frontend`, uploading `apps/desktop/dist` for Rust jobs so the frontend is built once.
+- **`docs-drift`**: Runs `cargo test -p vrcs-core --locked --lib config::docs_drift_tests::` on `ubuntu-24.04` for documentation-only changes (`docs/CONFIGURATION.md`, `docs/CONTRIBUTING.md`) without triggering full cross-platform Rust builds.
+- **`cargo-deny`**: Runs `EmbarkStudios/cargo-deny-action@v2` (`check advisories`) against `deny.toml` when `Cargo.lock`, `deny.toml`, or `ci.yml` changes (or on full checks); periodic advisory checks run in `security-audit.yml`.
+- **`rust`**: Downloads the built frontend artifact and runs `test-check-rust.ps1`, Clippy, and tests on Windows for both CPU and Vulkan builds.
+- **`linux (x86_64)`**: Runs on `ubuntu-24.04` (`glibc 2.39`), checking Rust formatting (`cargo fmt --all -- --check`), CPU/Vulkan Clippy, and workspace + Vulkan runtime tests using the built frontend artifact; runs preview package verification on pushes, `workflow_call`, or packaging changes.
+- **`macos (aarch64)`**: Runs on `macos-15`, checking Clippy and workspace tests using the built frontend artifact; builds and verifies the ad-hoc preview DMG (`--release-self-test`) on pushes, `workflow_call`, or packaging changes.
 - **`gate`**: Enforces that every required job succeeded. Only pushes to `main` save Rust caches.
 
 ### Preview builds (`.github/workflows/preview.yml`)
