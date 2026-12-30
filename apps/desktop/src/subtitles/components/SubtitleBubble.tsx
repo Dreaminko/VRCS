@@ -34,7 +34,7 @@ import { isAudioTrack, isOtherPlayerSource } from "../player-history";
 import { useAnimatedPresence } from "../../shared/hooks/use-animated-presence";
 import { useBusyMinWidth } from "../../shared/hooks/use-busy-min-width";
 import { SubtitleAnalysisPopover } from "./SubtitleAnalysisPopover";
-import { SubtitleContextMenu } from "./SubtitleContextMenu";
+import { SubtitleContextMenu, type ContextMenuPosition } from "./SubtitleContextMenu";
 import { SubtitleWordTooltip, type TooltipAnchorRect } from "./SubtitleWordTooltip";
 import { useBubbleLongPress } from "./useBubbleLongPress";
 import { MessageSourceIcon } from "./MessageSourceIcon";
@@ -152,7 +152,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   const prevBubbleHeightRef = useRef<number | null>(null);
   const prevTokenLayoutKeyRef = useRef<string | null>(null);
   const heightAnimationRef = useRef<Animation | null>(null);
-  const [menuPosition, setMenuPosition] = useState<ReturnType<typeof subtitleContextMenuPosition> | null>(null);
+  const [menuPosition, setMenuPosition] = useState<ContextMenuPosition | null>(null);
   const [selectedText, setSelectedText] = useState("");
   const [hoveredWord, setHoveredWord] = useState<(InlineHoverTarget & { rect: TooltipAnchorRect }) | null>(null);
   const [selectedSegmentIds, setSelectedSegmentIds] = useState<Set<number>>(() => new Set());
@@ -431,7 +431,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
     }
     setHoveredWord(null);
     setSelectedText(selectedTextWithin(articleRef.current));
-    setMenuPosition(subtitleContextMenuPosition(clientX, clientY));
+    setMenuPosition({ x: clientX, y: clientY });
   };
 
   const wordHoverAnchor = (target: HTMLElement): TooltipAnchorRect => {
@@ -887,16 +887,4 @@ export const SubtitleBubble = memo(function SubtitleBubble({
 
 function selectedTextWithin(root: HTMLElement | null): string {
   return extractSelectionPlainText(window.getSelection(), root);
-}
-
-function subtitleContextMenuPosition(clientX: number, clientY: number) {
-  const width = 236;
-  const expectedHeight = 368;
-  const gap = 4;
-  const side = window.innerHeight - clientY >= expectedHeight ? "below" : "above";
-  return {
-    top: side === "below" ? clientY + gap : clientY - gap,
-    left: Math.max(8, Math.min(clientX + gap, window.innerWidth - width - 8)),
-    side,
-  } as const;
 }

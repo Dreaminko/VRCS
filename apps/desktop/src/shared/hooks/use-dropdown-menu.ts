@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
+import type { Middleware } from "@floating-ui/react";
 
-import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../interface-scale";
-import { placeLookupPopover } from "../lib/popover-placement";
 import { useDropdownMenuMotion } from "./use-dropdown-menu-motion";
+import { useFloatingLayer } from "./use-floating-layer";
 
-export type FloatingMenuPosition = Pick<CSSProperties, "bottom" | "left" | "maxHeight" | "right" | "top" | "width">;
+export type FloatingMenuPosition = Pick<CSSProperties, "bottom" | "left" | "maxHeight" | "right" | "top" | "visibility" | "width">;
 
 const FLOATING_MENU_GAP = 6;
 const FLOATING_MENU_MARGIN = 12;
-const FLOATING_MENU_MAX_HEIGHT = 216;
 
 // Owns the dropdown menu ref/motion plus optional fixed-position placement.
 // Floating menus are portaled by the caller so they can escape ancestor
@@ -27,112 +26,98 @@ export function useDropdownMenu(open: boolean, {
   anchorRef: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
-  const [floatingPosition, setFloatingPosition] = useState<FloatingMenuPosition | null>(null);
-  const [floatingSide, setFloatingSide] = useState<"above" | "below">("below");
-  const { menuRef, mounted: menuMounted } = useDropdownMenuMotion(
-    open,
-    !floating || floatingPosition !== null,
-  );
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
 
-  const updateFloatingPosition = useCallback(() => {
-    if (!floating || !open || !anchorRef.current) return;
-
-    const rect = anchorRef.current.getBoundingClientRect();
-    const boundary = anchorRef.current.closest<HTMLElement>("[data-floating-boundary]");
-    if (boundary) {
+  const boundaryMiddleware = useMemo<Middleware>(() => ({
+    name: "floatingBoundaryCheck",
+    fn() {
+      const anchor = anchorRef.current;
+      if (!anchor) return {};
+      const boundary = anchor.closest<HTMLElement>("[data-floating-boundary]");
+      if (!boundary) return {};
+      const rect = anchor.getBoundingClientRect();
       const boundaryRect = boundary.getBoundingClientRect();
       if (rect.bottom <= boundaryRect.top || rect.top >= boundaryRect.bottom) {
         onCloseRef.current();
-        return;
       }
-    }
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-    const width = Math.min(
-      Math.max(rect.width, floatingWidth ?? 0),
-      viewportWidth - FLOATING_MENU_MARGIN * 2,
-    );
-    const preferredLeft = floatingAlign === "center"
-      ? rect.left + (rect.width - width) / 2
-      : rect.left;
-    const left = Math.min(
-      Math.max(FLOATING_MENU_MARGIN, preferredLeft),
-      viewportWidth - FLOATING_MENU_MARGIN - width,
-    );
-    const menuHeight = menuRef.current
-      ? Math.min(menuRef.current.scrollHeight, FLOATING_MENU_MAX_HEIGHT)
-      : FLOATING_MENU_MAX_HEIGHT;
-    const placement = placeLookupPopover({
-      anchor: {
-        top: rect.top,
-        bottom: rect.bottom,
-        centerX: left + width / 2,
-      },
-      popoverHeight: menuHeight,
-      viewportHeight,
-      gap: FLOATING_MENU_GAP,
-      margin: FLOATING_MENU_MARGIN,
-    });
+      return {};
+    },
+  }), [anchorRef]);
 
-    setFloatingSide(placement.side);
-    const nextPosition: FloatingMenuPosition = {
-      bottom: "auto",
-      left,
-      maxHeight: placement.maxHeight,
-      right: "auto",
-      top: placement.top,
-      width,
-    };
-    setFloatingPosition((current) => (
-      current
-      && current.top === nextPosition.top
-      && current.left === nextPosition.left
-      && current.width === nextPosition.width
-      && current.maxHeight === nextPosition.maxHeight
-        ? current
-        : nextPosition
-    ));
-  }, [anchorRef, floating, floatingAlign, floatingWidth, menuRef, open]);
+  const layer = useFloatingLayer({
+    open: floating && open,
+    anchor: anchorRef,
+    placement: floatingAlign === "center" ? "bottom" : "bottom-start",
+    fallbackPlacements: [floatingAlign === "center" ? "top" : "top-start"],
+    offset: FLOATING_MENU_GAP,
+    margin: FLOATING_MENU_MARGIN,
+    viewportInsets: { top: 40, bottom: 0 },
+    size: true,
+    extraMiddleware: [boundaryMiddleware],
+  });
 
-  useEffect(() => {
-    if (!menuMounted) setFloatingPosition(null);
-  }, [menuMounted]);
+  const { menuRef, mounted: menuMounted } = useDropdownMenuMotion(
+    open,
+    !floating || layer.isPositioned,
+  );
 
   useLayoutEffect(() => {
     if (!floating) {
-      setFloatingPosition(null);
+      layer.refs.setFloating(null);
       return;
     }
-    if (!open) return;
+    layer.refs.setFloating(menuRef.current);
+  }, [floating, layer.refs, menuMounted, menuRef, open]);
 
-    updateFloatingPosition();
-    let frame: number | null = null;
-    const scheduleUpdate = (event: Event) => {
-      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
-      if (frame !== null) return;
-      frame = window.requestAnimationFrame(() => {
-        frame = null;
-        updateFloatingPosition();
-      });
-    };
-    window.addEventListener(INTERFACE_LAYOUT_CHANGE_EVENT, updateFloatingPosition);
-    document.addEventListener("scroll", scheduleUpdate, true);
-    return () => {
-      if (frame !== null) window.cancelAnimationFrame(frame);
-      window.removeEventListener(INTERFACE_LAYOUT_CHANGE_EVENT, updateFloatingPosition);
-      document.removeEventListener("scroll", scheduleUpdate, true);
-    };
-  }, [floating, menuRef, open, updateFloatingPosition]);
+  const [lastPosition, setLastPosition] = useState<FloatingMenuPosition | null>(null);
+  const [lastSide, setLastSide] = useState<"above" | "below">("below");
 
-  const floatingMenuMounted = floatingPosition !== null;
-  useLayoutEffect(() => {
-    if (!floating || !open || !floatingMenuMounted || !menuRef.current) return;
-    updateFloatingPosition();
-  }, [floating, floatingMenuMounted, open, updateFloatingPosition]);
+  const computedPosition = useMemo<FloatingMenuPosition | null>(() => {
+    if (!floating || !open) return null;
+    const viewportWidth = typeof window === "undefined" ? 800 : window.innerWidth;
+    const anchorWidth = anchorRef.current?.getBoundingClientRect().width ?? 0;
+    const width = Math.min(
+      Math.max(anchorWidth, floatingWidth ?? 0),
+      Math.max(0, viewportWidth - FLOATING_MENU_MARGIN * 2),
+    );
+    if (!layer.isPositioned) {
+      return {
+        bottom: "auto",
+        left: 0,
+        right: "auto",
+        top: 0,
+        width,
+        visibility: "hidden",
+      };
+    }
+    return {
+      bottom: "auto",
+      left: Math.round(layer.x),
+      maxHeight: layer.availableSize ? layer.availableSize.height : undefined,
+      right: "auto",
+      top: Math.round(layer.y),
+      width,
+    };
+  }, [anchorRef, floating, floatingWidth, layer.availableSize, layer.isPositioned, layer.x, layer.y, open]);
+
+  const resolvedSide: "above" | "below" = layer.side === "above" ? "above" : "below";
+
+  useEffect(() => {
+    if (floating && open && layer.isPositioned && computedPosition) {
+      setLastPosition(computedPosition);
+      setLastSide(resolvedSide);
+    } else if (!menuMounted) {
+      setLastPosition(null);
+    }
+  }, [computedPosition, floating, layer.isPositioned, menuMounted, open, resolvedSide]);
+
+  const floatingPosition = floating
+    ? (open ? computedPosition : lastPosition)
+    : null;
+  const floatingSide = open ? resolvedSide : lastSide;
 
   return { menuRef, menuMounted, floatingPosition, floatingSide };
 }

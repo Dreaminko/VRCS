@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 
-import type { PopoverPreferredSide } from "../lib/popover-placement";
+import type { PopoverPreferredSide } from "./use-floating-layer";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Popconfirm } from "../ui/Popconfirm";
 

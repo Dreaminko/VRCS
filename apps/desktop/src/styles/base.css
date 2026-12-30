@@ -1,3 +1,15 @@
+@property --floating-inset-top {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 40px;
+}
+
+@property --floating-inset-bottom {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 :root {
   --font-ui-default: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Yu Gothic UI", "Meiryo UI", sans-serif;
   --font-ui-zh-hans-default: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Segoe UI", sans-serif;
@@ -90,6 +102,8 @@
   --bottom-dock-height: 60px;
   --bottom-dock-gap: 12px;
   --bottom-dock-clearance: calc(var(--bottom-dock-inset) + var(--bottom-dock-height) + var(--bottom-dock-gap));
+  --floating-inset-top: 40px;
+  --floating-inset-bottom: 0px;
   --settings-control-height: 40px;
   --settings-control-compact-height: 36px;
   --settings-card-padding: 16px;

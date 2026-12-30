@@ -1,5 +1,12 @@
-import type { LookupAnchor } from "../lib/popover-placement";
 import type { Subtitle } from "./runtime";
+
+export type LookupAnchor = {
+  top: number;
+  bottom: number;
+  centerX: number;
+  left?: number;
+  right?: number;
+};
 
 export interface DictionaryEntry {
   term: string;

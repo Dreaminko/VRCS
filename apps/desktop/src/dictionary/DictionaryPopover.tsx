@@ -8,9 +8,10 @@ import type { AnkiAddState } from "../anki/anki";
 import { contextExcerpt, localizedError } from "../shared/app-utils";
 import type { Lookup } from "../shared/protocol/lookup";
 import { ankiDictionaryContent, definitionGlosses, groupDictionaryEntries } from "./dictionary";
-import { LOOKUP_POPOVER_HEIGHT } from "../shared/lib/popover-placement";
 import { SelectionPopoverSurface } from "../shared/ui/SelectionPopoverSurface";
 import { InlineAlert } from "../shared/ui/InlineAlert";
+
+const LOOKUP_POPOVER_HEIGHT = 360;
 
 export function DictionaryPopover({
   lookup,

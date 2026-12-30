@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -18,12 +18,11 @@ import {
 import { useTranslation } from "react-i18next";
 
 import type { LearningTaskType } from "../../learning/types";
-import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
+import { createPointVirtualElement, useFloatingLayer } from "../../shared/hooks/use-floating-layer";
 
-type ContextMenuPosition = {
-  top: number;
-  left: number;
-  side: "above" | "below";
+export type ContextMenuPosition = {
+  x: number;
+  y: number;
 };
 
 export function SubtitleContextMenu({
@@ -77,19 +76,37 @@ export function SubtitleContextMenu({
   const analyzingSentence = analyzing && analyzingTask !== "word_for_word_breakdown";
   const analyzingBreakdown = analyzing && analyzingTask === "word_for_word_breakdown";
 
-  useDismissibleLayer(!closing, menuRef, onClose);
+  const virtualAnchor = useMemo(
+    () => createPointVirtualElement(position.x, position.y),
+    [position.x, position.y],
+  );
+
+  const floating = useFloatingLayer({
+    open: !closing,
+    onClose,
+    anchor: virtualAnchor,
+    placement: "bottom-start",
+    fallbackPlacements: ["top-start", "bottom-end", "top-end"],
+    offset: 4,
+    margin: 8,
+    viewportInsets: false,
+    dismiss: {
+      enabled: !closing,
+      escapeKey: true,
+      outsidePressEvent: "pointerdown",
+      ancestorScroll: true,
+    },
+    onLayoutChange: onClose,
+  });
+
+  useLayoutEffect(() => {
+    floating.refs.setFloating(menuRef.current);
+  }, [floating.refs]);
 
   useEffect(() => {
     if (closing) return;
     menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-    const closeForViewportChange = () => onClose();
-    window.addEventListener("resize", closeForViewportChange);
-    window.addEventListener("scroll", closeForViewportChange, true);
-    return () => {
-      window.removeEventListener("resize", closeForViewportChange);
-      window.removeEventListener("scroll", closeForViewportChange, true);
-    };
-  }, [closing, onClose]);
+  }, [closing]);
 
   const choose = (action: () => void) => {
     if (closing) return;
@@ -100,13 +117,15 @@ export function SubtitleContextMenu({
   return createPortal(
     <div
       ref={menuRef}
-      className={`subtitle-context-menu ${position.side === "above" ? "above" : ""}${closing ? " closing" : ""}`}
-      role="menu"
-      aria-label={t("live.contextMenu.label")}
-      aria-hidden={closing || undefined}
-      inert={closing || undefined}
-      style={{ top: position.top, left: position.left } as CSSProperties}
-      onKeyDown={moveMenuFocus}
+      {...floating.getFloatingProps({
+        className: `subtitle-context-menu ${floating.side === "above" ? "above" : ""}${closing ? " closing" : ""}`,
+        role: "menu",
+        "aria-label": t("live.contextMenu.label"),
+        "aria-hidden": closing || undefined,
+        inert: closing || undefined,
+        style: floating.positionStyle as CSSProperties,
+        onKeyDown: moveMenuFocus,
+      })}
     >
       {selectionMode && (
         <div className="subtitle-context-menu-summary">

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { safePolygon, useHover, useInteractions } from "@floating-ui/react";
 import {
   ChevronRight,
   Download,
@@ -18,8 +19,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
-import { useDismissibleLayer } from "../shared/hooks/use-dismissible-layer";
-import { useSafeTriangleSubmenu } from "../shared/hooks/use-safe-triangle";
+import { createPointVirtualElement, useFloatingLayer } from "../shared/hooks/use-floating-layer";
 import type { ConversationExportFormat } from "./conversation-export";
 import { CONVERSATION_ICON_KEYS } from "./conversations";
 import type { ConversationIcon, ConversationSummary } from "./conversations";
@@ -27,28 +27,17 @@ import { ConversationIconView } from "./ConversationSidebarItems";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 
 const EXPORT_SUBMENU_CLOSE_DELAY_MS = 140;
-const EXPORT_SUBMENU_WIDTH = 172;
-const EXPORT_SUBMENU_HEIGHT = 96;
 
 export type ConversationActionsPosition = {
-  top: number;
-  left: number;
-  side?: "above" | "below";
+  x: number;
+  y: number;
 };
 
 export function conversationActionsPosition(
   clientX: number,
   clientY: number,
 ): ConversationActionsPosition {
-  const width = 186;
-  const expectedHeight = 380;
-  const gap = 4;
-  const side = window.innerHeight - clientY >= expectedHeight ? "below" : "above";
-  return {
-    top: side === "below" ? clientY + gap : clientY - gap,
-    left: Math.max(8, Math.min(clientX + gap, window.innerWidth - width - 8)),
-    side,
-  };
+  return { x: clientX, y: clientY };
 }
 
 function topLevelButtons(container: HTMLElement): HTMLButtonElement[] {
@@ -120,75 +109,84 @@ export function ConversationActionsPopover({
   const exportAnchorRef = useRef<HTMLDivElement>(null);
   const exportTriggerRef = useRef<HTMLButtonElement>(null);
   const exportSubmenuRef = useRef<HTMLDivElement>(null);
-  const closeSubmenuTimerRef = useRef<number | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [exportSubmenuLayout, setExportSubmenuLayout] = useState<{
-    flipLeft: boolean;
-    alignBottom: boolean;
-  }>({ flipLeft: false, alignBottom: false });
   const generating = conversation.titleStatus === "pending" || conversation.titleStatus === "running";
   const exportDisabled = exporting || conversation.subtitleCount === 0;
-  useDismissibleLayer(!closing, layerRef, () => onClose(true));
+  const exportSubmenuEnabled = !closing && !choosingIcon && Boolean(onExport) && !exportDisabled;
 
-  const clearSubmenuCloseTimer = useCallback(() => {
-    if (closeSubmenuTimerRef.current !== null) {
-      window.clearTimeout(closeSubmenuTimerRef.current);
-      closeSubmenuTimerRef.current = null;
-    }
-  }, []);
+  const virtualAnchor = useMemo(
+    () => createPointVirtualElement(position.x, position.y),
+    [position.x, position.y],
+  );
 
-  const closeExportSubmenuImmediate = useCallback(() => {
-    clearSubmenuCloseTimer();
-    setExportMenuOpen(false);
-  }, [clearSubmenuCloseTimer]);
-
-  const safeTriangle = useSafeTriangleSubmenu({
-    onClose: closeExportSubmenuImmediate,
+  const mainFloating = useFloatingLayer({
+    open: !closing,
+    onClose: () => onClose(true),
+    anchor: virtualAnchor,
+    placement: "bottom-start",
+    fallbackPlacements: ["top-start", "bottom-end", "top-end"],
+    offset: 4,
+    margin: 8,
+    viewportInsets: false,
+    dismiss: !closing,
   });
 
-  const handleSiblingEnter = useCallback((event: { clientX: number; clientY: number }) => {
-    if (!exportMenuOpen) return;
-    safeTriangle.handleSiblingPointerEnter(
-      event.clientX,
-      event.clientY,
-      exportSubmenuRef.current,
-      exportSubmenuLayout.flipLeft,
-    );
-  }, [exportMenuOpen, exportSubmenuLayout.flipLeft, safeTriangle]);
+  useLayoutEffect(() => {
+    mainFloating.refs.setFloating(layerRef.current);
+  }, [mainFloating.refs]);
+
+  const handleExportOpenChange = useCallback((nextOpen: boolean) => {
+    if (!nextOpen) {
+      setExportMenuOpen(false);
+      return;
+    }
+    if (exportSubmenuEnabled) {
+      setExportMenuOpen(true);
+    }
+  }, [exportSubmenuEnabled]);
+
+  const exportSubmenuFloating = useFloatingLayer({
+    open: exportMenuOpen && exportSubmenuEnabled,
+    onOpenChange: handleExportOpenChange,
+    anchor: exportAnchorRef,
+    placement: "right-start",
+    fallbackPlacements: ["left-start", "right-end", "left-end"],
+    offset: { mainAxis: 10, crossAxis: -6 },
+    margin: 8,
+    viewportInsets: false,
+  });
+
+  const exportHover = useHover(exportSubmenuFloating.context, {
+    enabled: exportSubmenuEnabled,
+    delay: { open: 0, close: EXPORT_SUBMENU_CLOSE_DELAY_MS },
+    handleClose: safePolygon({ buffer: 2 }),
+  });
+  const exportInteractions = useInteractions([exportHover]);
+
+  const exportSubmenuPresence = useAnimatedPresence(
+    exportMenuOpen && exportSubmenuEnabled,
+    110,
+  );
+
+  useLayoutEffect(() => {
+    exportSubmenuFloating.refs.setFloating(exportSubmenuPresence.mounted ? exportSubmenuRef.current : null);
+  }, [exportSubmenuFloating.refs, exportSubmenuPresence.mounted]);
 
   const openExportSubmenu = useCallback((focusFirst = false) => {
-    if (closing || choosingIcon || exportDisabled || !onExport) return;
-    clearSubmenuCloseTimer();
-    const rect = exportAnchorRef.current?.getBoundingClientRect();
-    if (rect) {
-      setExportSubmenuLayout({
-        flipLeft: rect.right + EXPORT_SUBMENU_WIDTH + 14 > window.innerWidth,
-        alignBottom: rect.top + EXPORT_SUBMENU_HEIGHT > window.innerHeight - 8,
-      });
-    }
+    if (!exportSubmenuEnabled) return;
     setExportMenuOpen(true);
     if (focusFirst) {
       window.requestAnimationFrame(() => {
         exportSubmenuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
       });
     }
-  }, [choosingIcon, clearSubmenuCloseTimer, closing, exportDisabled, onExport]);
-
-  const scheduleExportSubmenuClose = useCallback(() => {
-    clearSubmenuCloseTimer();
-    closeSubmenuTimerRef.current = window.setTimeout(() => {
-      closeSubmenuTimerRef.current = null;
-      setExportMenuOpen(false);
-    }, EXPORT_SUBMENU_CLOSE_DELAY_MS);
-  }, [clearSubmenuCloseTimer]);
-
-  useEffect(() => () => clearSubmenuCloseTimer(), [clearSubmenuCloseTimer]);
+  }, [exportSubmenuEnabled]);
 
   useEffect(() => {
-    if (closing || choosingIcon || exportDisabled) {
-      closeExportSubmenuImmediate();
+    if (!exportSubmenuEnabled) {
+      setExportMenuOpen(false);
     }
-  }, [choosingIcon, closeExportSubmenuImmediate, closing, exportDisabled]);
+  }, [exportSubmenuEnabled]);
 
   useEffect(() => {
     if (closing) return;
@@ -196,11 +194,6 @@ export function ConversationActionsPopover({
       layerRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     });
   }, [choosingIcon, closing]);
-
-  const exportSubmenuPresence = useAnimatedPresence(
-    exportMenuOpen && !choosingIcon && !closing && Boolean(onExport) && !exportDisabled,
-    110,
-  );
 
   const handleSubmenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
@@ -225,29 +218,28 @@ export function ConversationActionsPopover({
     } else if (event.key === "ArrowLeft") {
       event.preventDefault();
       event.stopPropagation();
-      closeExportSubmenuImmediate();
+      setExportMenuOpen(false);
       exportTriggerRef.current?.focus();
     }
   };
 
+  const submenuFlipLeft = exportSubmenuFloating.side === "left";
+  const submenuAlignBottom = exportSubmenuFloating.placement.endsWith("-end");
+
   return createPortal(
     <div
       ref={layerRef}
-      className={`conversation-actions-popover ${position.side === "above" ? "above" : ""} ${choosingIcon ? "choosing-icon" : ""}${closing ? " closing" : ""}`}
-      role={choosingIcon ? "group" : "menu"}
-      aria-label={
-        choosingIcon
+      {...mainFloating.getFloatingProps({
+        className: `conversation-actions-popover ${mainFloating.side === "above" ? "above" : ""} ${choosingIcon ? "choosing-icon" : ""}${closing ? " closing" : ""}`,
+        role: choosingIcon ? "group" : "menu",
+        "aria-label": choosingIcon
           ? t("conversations.chooseIcon")
-          : t("conversations.manage", { title: conversation.title })
-      }
-      aria-hidden={closing || undefined}
-      inert={closing || undefined}
-      style={{
-        top: position.top,
-        left: position.left,
-      } as CSSProperties}
-      onPointerMove={(event) => safeTriangle.recordPointer(event.clientX, event.clientY)}
-      onKeyDown={(event) => movePopoverFocus(event, choosingIcon)}
+          : t("conversations.manage", { title: conversation.title }),
+        "aria-hidden": closing || undefined,
+        inert: closing || undefined,
+        style: mainFloating.positionStyle as CSSProperties,
+        onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => movePopoverFocus(event, choosingIcon),
+      })}
     >
       {choosingIcon ? (
         <>
@@ -278,16 +270,15 @@ export function ConversationActionsPopover({
         </>
       ) : (
         <>
-          <button type="button" role="menuitem" onPointerEnter={handleSiblingEnter} onClick={onStartRename}><Pencil size={16} />{t("conversations.rename")}</button>
-          <button type="button" role="menuitem" onPointerEnter={handleSiblingEnter} onClick={onShowIconPicker}><Shapes size={16} />{t("conversations.changeIcon")}</button>
+          <button type="button" role="menuitem" onClick={onStartRename}><Pencil size={16} />{t("conversations.rename")}</button>
+          <button type="button" role="menuitem" onClick={onShowIconPicker}><Shapes size={16} />{t("conversations.changeIcon")}</button>
           {conversation.customized && (
-            <button type="button" role="menuitem" onPointerEnter={handleSiblingEnter} onClick={onResetCustomization}><RotateCcw size={16} />{t("conversations.resetCustomization")}</button>
+            <button type="button" role="menuitem" onClick={onResetCustomization}><RotateCcw size={16} />{t("conversations.resetCustomization")}</button>
           )}
           {!conversation.active && conversation.subtitleCount > 0 && <>
             <button type="button" role="menuitem"
               disabled={generating || conversation.hasCustomTitle}
               data-tooltip={conversation.hasCustomTitle ? t("conversations.titleClearCustom") : undefined}
-              onPointerEnter={handleSiblingEnter}
               onClick={titleConfigured ? onGenerateTitle : onOpenTitleSettings}>
               {generating ? <LoaderCircle className="spinning" size={16} /> : <Sparkles size={16} />}
               {t(generating ? "conversations.titleGenerating" : conversation.summaryTitle
@@ -299,19 +290,16 @@ export function ConversationActionsPopover({
                 {t(`errors.${conversation.titleError ?? "conversations.title_service_failed"}`)}
               </InlineAlert>
             )}
-            {(!titleConfigured || conversation.titleStatus === "failed") && <button type="button" role="menuitem" onPointerEnter={handleSiblingEnter} onClick={onOpenTitleSettings}>
+            {(!titleConfigured || conversation.titleStatus === "failed") && <button type="button" role="menuitem" onClick={onOpenTitleSettings}>
               <Settings2 size={16} />{t("conversations.titleSettings")}
             </button>}
           </>}
           {onExport && (
             <div
               ref={exportAnchorRef}
-              className="conversation-action-submenu-anchor"
-              onPointerEnter={() => {
-                safeTriangle.cancelPendingClose();
-                openExportSubmenu(false);
-              }}
-              onPointerLeave={scheduleExportSubmenuClose}
+              {...exportInteractions.getReferenceProps({
+                className: "conversation-action-submenu-anchor",
+              })}
             >
               <button
                 ref={exportTriggerRef}
@@ -345,21 +333,20 @@ export function ConversationActionsPopover({
               {exportSubmenuPresence.mounted && (
                 <div
                   ref={exportSubmenuRef}
-                  className={[
-                    "conversation-export-submenu",
-                    exportSubmenuLayout.flipLeft ? "flip-left" : "",
-                    exportSubmenuLayout.alignBottom ? "align-bottom" : "",
-                    exportSubmenuPresence.closing ? "closing" : "",
-                  ].filter(Boolean).join(" ")}
-                  role="menu"
-                  aria-label={t("conversations.export.chooseFormat")}
-                  aria-hidden={exportSubmenuPresence.closing || undefined}
-                  inert={exportSubmenuPresence.closing || undefined}
-                  onPointerEnter={() => {
-                    clearSubmenuCloseTimer();
-                    safeTriangle.cancelPendingClose();
-                  }}
-                  onKeyDown={handleSubmenuKeyDown}
+                  {...exportInteractions.getFloatingProps({
+                    className: [
+                      "conversation-export-submenu",
+                      submenuFlipLeft ? "flip-left" : "",
+                      submenuAlignBottom ? "align-bottom" : "",
+                      exportSubmenuPresence.closing ? "closing" : "",
+                    ].filter(Boolean).join(" "),
+                    role: "menu",
+                    "aria-label": t("conversations.export.chooseFormat"),
+                    "aria-hidden": exportSubmenuPresence.closing || undefined,
+                    inert: exportSubmenuPresence.closing || undefined,
+                    style: exportSubmenuFloating.positionStyle as CSSProperties,
+                    onKeyDown: handleSubmenuKeyDown,
+                  })}
                 >
                   <button type="button" role="menuitem" disabled={exporting} onClick={() => onExport("txt")}>
                     <FileText size={16} />{t("conversations.export.txt")}
@@ -376,7 +363,6 @@ export function ConversationActionsPopover({
             className="conversation-action-delete"
             type="button"
             role="menuitem"
-            onPointerEnter={handleSiblingEnter}
             onClick={onDelete}
           ><Trash2 size={16} />{t("conversations.delete")}</button>
         </>
