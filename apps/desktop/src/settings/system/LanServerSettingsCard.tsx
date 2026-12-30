@@ -26,6 +26,7 @@ import type { SaveState } from "../settings-types";
 import { CollapsibleServerCardHeader } from "./CollapsibleServerCardHeader";
 import { ServerTokenSection } from "./ServerTokenSection";
 import { deriveRuntimeState } from "./server-card-utils";
+import { useServerPortInput } from "./useServerPortInput";
 import { useServerToken } from "./useServerToken";
 
 export const DEFAULT_LAN_SERVER_SETTINGS: LanServerSettings = {
@@ -100,9 +101,7 @@ export function LanServerSettingsCard({
   const effective = config ?? DEFAULT_LAN_SERVER_SETTINGS;
   const [runtimeStatus, setRuntimeStatus] = useState<LanServerRuntimeStatus | null>(null);
   const [runtimeStatusError, setRuntimeStatusError] = useState(false);
-  const [portText, setPortText] = useState(String(effective.port));
   const [hostError, setHostError] = useState("");
-  const [portError, setPortError] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
   const [copyFeedbackError, setCopyFeedbackError] = useState(false);
   const [copiedKey, setCopiedKey] = useState<"token" | "fingerprint" | "pairing" | "pin" | null>(null);
@@ -121,14 +120,23 @@ export function LanServerSettingsCard({
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   };
 
+  const portInput = useServerPortInput({
+    port: effective.port,
+    invalidPortMessage: t("settings.osc.invalidPort"),
+    validateConflict: (port) => (
+      port === serverPort
+      || (externalApiEnabled && port === externalApiPort)
+      || (mcpEnabled && port === mcpPort)
+      || (lanDisplayEnabled && port === lanDisplayPort)
+        ? t("settings.system.lanServer.portConflict")
+        : ""
+    ),
+    onCommit: (port) => onChange({ port }),
+  });
+
   useEffect(() => {
     setHostError("");
   }, [effective.host]);
-
-  useEffect(() => {
-    setPortText(String(effective.port));
-    setPortError("");
-  }, [effective.port]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -279,25 +287,6 @@ export function LanServerSettingsCard({
     }
   };
 
-  const commitPort = () => {
-    const port = Number(portText);
-    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-      setPortError(t("settings.osc.invalidPort"));
-      return;
-    }
-    if (
-      port === serverPort
-      || (externalApiEnabled && port === externalApiPort)
-      || (mcpEnabled && port === mcpPort)
-      || (lanDisplayEnabled && port === lanDisplayPort)
-    ) {
-      setPortError(t("settings.system.lanServer.portConflict"));
-      return;
-    }
-    setPortError("");
-    if (port !== effective.port) onChange({ port });
-  };
-
   const generatePairPin = async () => {
     setPairPinBusy(true);
     setPairPinError("");
@@ -425,27 +414,14 @@ export function LanServerSettingsCard({
                     }
                   }}
                 />
-                {hostError && <small className="error" role="alert">{hostError}</small>}
               </label>
               <label className="field">
                 <span>{t("settings.system.lanServer.port")}</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={portText}
-                  aria-invalid={Boolean(portError)}
-                  onChange={(event) => setPortText(event.target.value.replace(/\D/g, "").slice(0, 5))}
-                  onBlur={commitPort}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      event.currentTarget.blur();
-                    }
-                  }}
-                />
-                {portError && <small role="alert">{portError}</small>}
+                <input {...portInput.inputProps} />
               </label>
             </div>
+            {hostError && <small className="error" role="alert">{hostError}</small>}
+            {portInput.portError && <small className="error" role="alert">{portInput.portError}</small>}
             <label className="field cloud-text-field">
               <span>{t("settings.system.lanServer.nodeName")}</span>
               <input

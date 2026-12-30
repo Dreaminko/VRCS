@@ -33,6 +33,7 @@ import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import type { SaveState } from "../settings-types";
 import { CollapsibleServerCardHeader } from "./CollapsibleServerCardHeader";
 import { deriveRuntimeState } from "./server-card-utils";
+import { useServerPortInput } from "./useServerPortInput";
 
 export const DEFAULT_LAN_DISPLAY_SETTINGS: LanDisplaySettings = {
   enabled: false,
@@ -109,9 +110,7 @@ export function LanDisplaySettingsCard({
   const [runtimeStatus, setRuntimeStatus] = useState<LanDisplayRuntimeStatus | null>(null);
   const [runtimeStatusError, setRuntimeStatusError] = useState(false);
   const [selectedIp, setSelectedIp] = useState<string>("");
-  const [portText, setPortText] = useState(String(effective.port));
   const [hostError, setHostError] = useState("");
-  const [portError, setPortError] = useState("");
   const [copiedKey, setCopiedKey] = useState<"url" | "pin" | null>(null);
   const [feedback, setFeedback] = useState("");
   const [feedbackError, setFeedbackError] = useState(false);
@@ -121,14 +120,23 @@ export function LanDisplaySettingsCard({
   const wsClientsSeqRef = useRef(0);
   const latestWsClientsRef = useRef(0);
 
+  const portInput = useServerPortInput({
+    port: effective.port,
+    invalidPortMessage: t("settings.osc.invalidPort"),
+    validateConflict: (port) => (
+      port === serverPort
+      || (externalApiEnabled && port === externalApiPort)
+      || (mcpEnabled && port === mcpPort)
+      || (lanServerEnabled && port === lanServerPort)
+        ? t("settings.system.lanDisplay.portConflict")
+        : ""
+    ),
+    onCommit: (port) => onChange({ port }),
+  });
+
   useEffect(() => {
     setHostError("");
   }, [effective.host]);
-
-  useEffect(() => {
-    setPortText(String(effective.port));
-    setPortError("");
-  }, [effective.port]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -255,25 +263,6 @@ export function LanDisplaySettingsCard({
     } finally {
       if (mountedRef.current) setResetBusy(false);
     }
-  };
-
-  const commitPort = () => {
-    const port = Number(portText);
-    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-      setPortError(t("settings.osc.invalidPort"));
-      return;
-    }
-    if (
-      port === serverPort
-      || (externalApiEnabled && port === externalApiPort)
-      || (mcpEnabled && port === mcpPort)
-      || (lanServerEnabled && port === lanServerPort)
-    ) {
-      setPortError(t("settings.system.lanDisplay.portConflict"));
-      return;
-    }
-    setPortError("");
-    if (port !== effective.port) onChange({ port });
   };
 
   const runtimeState = deriveRuntimeState(effective.enabled, runtimeStatus, runtimeStatusError);
@@ -481,27 +470,11 @@ export function LanDisplaySettingsCard({
               </label>
               <label className="field">
                 <span>{t("settings.system.lanDisplay.port")}</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={portText}
-                  aria-invalid={Boolean(portError)}
-                  onChange={(event) => {
-                    setPortText(event.target.value.replace(/\D/g, "").slice(0, 5));
-                    if (portError) setPortError("");
-                  }}
-                  onBlur={commitPort}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      event.currentTarget.blur();
-                    }
-                  }}
-                />
+                <input {...portInput.inputProps} />
               </label>
             </div>
             {hostError && <small className="error" role="alert">{hostError}</small>}
-            {portError && <small className="error" role="alert">{portError}</small>}
+            {portInput.portError && <small className="error" role="alert">{portInput.portError}</small>}
           </div>
 
           <div className="settings-toggle-list settings-toggle-grid">

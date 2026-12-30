@@ -50,6 +50,13 @@
 }
 .external-api-panel > .settings-toggle-row { min-height: 40px; padding: 6px var(--settings-card-padding); }
 .external-api-address-row { display: grid; gap: 12px; padding: var(--settings-card-padding); }
+.external-api-address-row > small[role="alert"],
+.external-api-address-row > small.error {
+  color: var(--error);
+  font-size: var(--settings-text-caption);
+  line-height: var(--settings-leading-copy);
+  overflow-wrap: anywhere;
+}
 .external-api-address-grid { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 12px; }
 .external-api-address-grid input,
 .external-api-token-input input {

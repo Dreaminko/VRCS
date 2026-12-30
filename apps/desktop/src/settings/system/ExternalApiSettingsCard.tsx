@@ -14,6 +14,7 @@ import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { CollapsibleServerCardHeader } from "./CollapsibleServerCardHeader";
 import { ServerTokenSection } from "./ServerTokenSection";
 import { deriveRuntimeState, isLoopbackAddress } from "./server-card-utils";
+import { useServerPortInput } from "./useServerPortInput";
 import { useServerToken } from "./useServerToken";
 
 export function ExternalApiSettingsCard({ config, saveState, collapsed = false, onToggleCollapse, onChange }: {
@@ -28,7 +29,6 @@ export function ExternalApiSettingsCard({ config, saveState, collapsed = false, 
   const [runtimeStatus, setRuntimeStatus] = useState<ExternalApiRuntimeStatus | null>(null);
   const [runtimeStatusError, setRuntimeStatusError] = useState(false);
   const [hostError, setHostError] = useState("");
-  const [portError, setPortError] = useState("");
 
   const refreshRuntimeStatus = () => {
     void integrationsApi.externalApiRuntimeStatus().then(
@@ -50,13 +50,15 @@ export function ExternalApiSettingsCard({ config, saveState, collapsed = false, 
     onTokenDeleted: refreshRuntimeStatus,
   });
 
+  const portInput = useServerPortInput({
+    port: config.port,
+    invalidPortMessage: t("settings.osc.invalidPort"),
+    onCommit: (port) => onChange({ port }),
+  });
+
   useEffect(() => {
     setHostError("");
   }, [config.host]);
-
-  useEffect(() => {
-    setPortError("");
-  }, [config.port]);
 
   useEffect(() => {
     let cancelled = false;
@@ -154,30 +156,11 @@ export function ExternalApiSettingsCard({ config, saveState, collapsed = false, 
               </label>
               <label className="field">
                 <span>{t("settings.system.externalApi.port")}</span>
-                <input
-                  key={config.port}
-                  type="text"
-                  inputMode="numeric"
-                  defaultValue={config.port}
-                  aria-invalid={Boolean(portError)}
-                  onChange={() => {
-                    if (portError) setPortError("");
-                  }}
-                  onBlur={(event) => {
-                    const raw = event.currentTarget.value.trim();
-                    const port = Number(raw);
-                    if (!raw || !Number.isInteger(port) || port < 1 || port > 65535) {
-                      setPortError(t("settings.osc.invalidPort"));
-                      return;
-                    }
-                    setPortError("");
-                    if (port !== config.port) onChange({ port });
-                  }}
-                />
+                <input {...portInput.inputProps} />
               </label>
             </div>
             {hostError && <small className="error" role="alert">{hostError}</small>}
-            {portError && <small className="error" role="alert">{portError}</small>}
+            {portInput.portError && <small className="error" role="alert">{portInput.portError}</small>}
           </div>
           <PreferenceToggle
             title={t("settings.system.externalApi.requireToken")}
