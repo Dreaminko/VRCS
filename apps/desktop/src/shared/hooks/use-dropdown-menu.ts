@@ -59,10 +59,11 @@ export function useDropdownMenu(open: boolean, {
     extraMiddleware: [boundaryMiddleware],
   });
 
-  const { menuRef, mounted: menuMounted } = useDropdownMenuMotion(
-    open,
-    !floating || layer.isPositioned,
-  );
+  const [lastPosition, setLastPosition] = useState<FloatingMenuPosition | null>(null);
+  const [lastSide, setLastSide] = useState<"above" | "below">("below");
+
+  const ready = !floating || layer.isPositioned || lastPosition !== null;
+  const { menuRef, mounted: menuMounted } = useDropdownMenuMotion(open, ready);
 
   useLayoutEffect(() => {
     if (!floating) {
@@ -71,9 +72,6 @@ export function useDropdownMenu(open: boolean, {
     }
     layer.refs.setFloating(menuRef.current);
   }, [floating, layer.refs, menuMounted, menuRef, open]);
-
-  const [lastPosition, setLastPosition] = useState<FloatingMenuPosition | null>(null);
-  const [lastSide, setLastSide] = useState<"above" | "below">("below");
 
   const computedPosition = useMemo<FloatingMenuPosition | null>(() => {
     if (!floating || !open) return null;
@@ -109,15 +107,15 @@ export function useDropdownMenu(open: boolean, {
     if (floating && open && layer.isPositioned && computedPosition) {
       setLastPosition(computedPosition);
       setLastSide(resolvedSide);
-    } else if (!menuMounted) {
+    } else if (!menuMounted || !floating) {
       setLastPosition(null);
     }
   }, [computedPosition, floating, layer.isPositioned, menuMounted, open, resolvedSide]);
 
   const floatingPosition = floating
-    ? (open ? computedPosition : lastPosition)
+    ? (open ? (layer.isPositioned ? computedPosition : (lastPosition ?? computedPosition)) : lastPosition)
     : null;
-  const floatingSide = open ? resolvedSide : lastSide;
+  const floatingSide = open && layer.isPositioned ? resolvedSide : lastSide;
 
   return { menuRef, menuMounted, floatingPosition, floatingSide };
 }
