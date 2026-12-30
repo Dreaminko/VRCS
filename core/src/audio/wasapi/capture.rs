@@ -291,9 +291,11 @@ fn open_stream(
                 .get_device_format()
                 .map_err(|error| err(error).at_stage("read_device_format"))?;
             let native = NativeFormat::from_wave_format(&wave_format)?;
-            let client = AudioClient::new_application_loopback_client(*process_id, true).map_err(
-                |error| map_capture_error(error, true).at_stage("activate_process_client"),
-            )?;
+            let client = AudioClient::new_application_loopback_client(*process_id, true)
+                .join()
+                .map_err(|error| {
+                    map_capture_error(error, true).at_stage("activate_process_client")
+                })?;
             let device = AudioDevice {
                 id: -1,
                 device_key: None,
@@ -313,9 +315,11 @@ fn open_stream(
             let (client, timing) = initialize_shared_client(
                 client,
                 || {
-                    AudioClient::new_application_loopback_client(*process_id, true).map_err(
-                        |error| map_capture_error(error, true).at_stage("activate_process_client"),
-                    )
+                    AudioClient::new_application_loopback_client(*process_id, true)
+                        .join()
+                        .map_err(|error| {
+                            map_capture_error(error, true).at_stage("activate_process_client")
+                        })
                 },
                 &wave_format,
                 false,

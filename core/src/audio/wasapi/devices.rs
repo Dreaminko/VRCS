@@ -1,4 +1,5 @@
-use ::wasapi::{Device, DeviceEnumerator, Direction, deinitialize, initialize_mta};
+use ::wasapi::{Device, DeviceEnumerator, Direction};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
 use crate::models::AudioDevice;
 
@@ -53,14 +54,16 @@ pub(super) struct ComApartment(std::marker::PhantomData<std::rc::Rc<()>>);
 
 impl Drop for ComApartment {
     fn drop(&mut self) {
-        // SAFETY: `ComApartment` is only constructed after a balanced `initialize_mta`
+        // SAFETY: `ComApartment` is only constructed after a balanced `CoInitializeEx`
         // success on the current thread and is declared before all COM objects it guards.
-        unsafe { deinitialize() };
+        unsafe { CoUninitialize() };
     }
 }
 
 pub(super) fn init_com() -> Result<ComApartment, AudioError> {
-    let result = initialize_mta();
+    // SAFETY: Initializes COM as multithreaded on the current thread; balanced by
+    // `CoUninitialize` in `ComApartment::drop` when `result.is_ok()`.
+    let result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     if result.is_ok() {
         Ok(ComApartment(std::marker::PhantomData))
     } else {
@@ -319,6 +322,7 @@ mod tests {
         AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_RESOURCES_INVALIDATED,
         AUDCLNT_E_SERVICE_NOT_RUNNING, AUDCLNT_E_UNSUPPORTED_FORMAT,
     };
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
     #[test]
     fn com_apartment_is_uninitialized_when_guard_drops() {
@@ -326,15 +330,16 @@ mod tests {
             let apartment = init_com().unwrap();
             drop(apartment);
 
-            let second = ::wasapi::initialize_mta();
+            // SAFETY: Probes the current thread's COM apartment state; balanced below if `second.is_ok()`.
+            let second = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             if second.is_ok() {
-                // SAFETY: Balances the `initialize_mta()` call above; no WASAPI objects exist on this thread.
-                unsafe { ::wasapi::deinitialize() };
+                // SAFETY: Balances the `CoInitializeEx` call above; no WASAPI objects exist on this thread.
+                unsafe { CoUninitialize() };
             }
             let balanced = second.0 == 0;
             if second.0 == 1 {
-                // SAFETY: Balances `S_FALSE` from `initialize_mta()` if COM remained initialized.
-                unsafe { ::wasapi::deinitialize() };
+                // SAFETY: Balances `S_FALSE` from `CoInitializeEx` if COM remained initialized.
+                unsafe { CoUninitialize() };
             }
             assert!(balanced, "COM remained initialized after the guard dropped");
         })
@@ -344,9 +349,7 @@ mod tests {
 
     #[test]
     fn file_not_found_is_retryable_during_audio_startup() {
-        let windows_error = windows_core::Error::from_hresult(windows_core::HRESULT(
-            ERROR_FILE_NOT_FOUND.to_hresult().0,
-        ));
+        let windows_error = windows::core::Error::from_hresult(ERROR_FILE_NOT_FOUND.to_hresult());
         let error = err(::wasapi::WasapiError::Windows(windows_error));
 
         assert!(error.is_retryable());
@@ -378,7 +381,7 @@ mod tests {
                 false,
             ),
         ] {
-            let windows_error = windows_core::Error::from_hresult(windows_core::HRESULT(hresult.0));
+            let windows_error = windows::core::Error::from_hresult(hresult);
             let error = err(::wasapi::WasapiError::Windows(windows_error));
             assert_eq!(error.code(), expected_code);
             assert_eq!(error.is_retryable(), retryable);
@@ -397,14 +400,12 @@ mod tests {
             AUDCLNT_E_DEVICE_INVALIDATED,
             AUDCLNT_E_RESOURCES_INVALIDATED,
         ] {
-            let error = ::wasapi::WasapiError::Windows(windows_core::Error::from_hresult(
-                windows_core::HRESULT(hresult.0),
-            ));
+            let error = ::wasapi::WasapiError::Windows(windows::core::Error::from_hresult(hresult));
             assert!(is_endpoint_invalidation(&error));
         }
 
-        let other = ::wasapi::WasapiError::Windows(windows_core::Error::from_hresult(
-            windows_core::HRESULT(AUDCLNT_E_DEVICE_IN_USE.0),
+        let other = ::wasapi::WasapiError::Windows(windows::core::Error::from_hresult(
+            AUDCLNT_E_DEVICE_IN_USE,
         ));
         assert!(!is_endpoint_invalidation(&other));
     }
