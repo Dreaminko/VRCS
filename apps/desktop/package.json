@@ -7,10 +7,11 @@
   "scripts": {
     "dev": "vite",
     "prepare:qwen": "powershell -NoProfile -ExecutionPolicy Bypass -File ../../scripts/prepare-qwen-runtime.ps1",
-    "build": "tsc && vite build && npm run build:lan-display",
+    "build": "tsc -b tsconfig.json && vite build && npm run build:lan-display",
     "build:lan-display": "vite build --config vite.lan-display.config.ts",
-    "typecheck:tests": "tsc -p tsconfig.tests.json",
+    "typecheck:tests": "tsc -b tsconfig.tests.json",
     "test": "npm run typecheck:tests && node --test tests/*.test.ts",
+    "test:browser": "node tests/run-browser-tests.mjs",
     "tauri": "node ../../scripts/run-tauri.mjs"
   },
   "dependencies": {

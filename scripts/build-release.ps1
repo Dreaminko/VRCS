@@ -224,12 +224,10 @@ try {
     }
 
     if (-not $SkipTests) {
-        & (Join-Path $repoRoot 'scripts/test-core.ps1') -Vulkan
-        if ($LASTEXITCODE -ne 0) { throw "Rust Core tests failed" }
+        & (Join-Path $repoRoot 'scripts/check-rust.ps1') -Check test -Vulkan
+        if ($LASTEXITCODE -ne 0) { throw "Rust tests failed" }
         & npm --workspace apps/desktop test
         if ($LASTEXITCODE -ne 0) { throw "Frontend tests failed" }
-        & cargo test --manifest-path $cargoManifestPath --features vulkan
-        if ($LASTEXITCODE -ne 0) { throw "Desktop Rust tests failed" }
     }
 
     $releaseBuilds = @(Invoke-ReleaseBuild -Label "standard" -Features @("vulkan"))

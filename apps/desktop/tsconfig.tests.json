@@ -1,7 +1,15 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "emitDeclarationOnly": false,
+    "noEmit": true,
+    "incremental": true,
+    "rootDir": ".",
+    "tsBuildInfoFile": "node_modules/.tmp/tsconfig.tests.tsbuildinfo",
     "types": ["node"]
   },
-  "include": ["src", "tests"]
+  "include": ["tests"],
+  "references": [{ "path": "./tsconfig.json" }]
 }

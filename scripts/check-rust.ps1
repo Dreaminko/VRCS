@@ -8,6 +8,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
+    Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+}
 if ($Ci -and ($Vulkan -or $CiVulkanOnly)) {
     throw "Ci cannot be combined with -Vulkan or -CiVulkanOnly"
 }
