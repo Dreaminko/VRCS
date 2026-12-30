@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import jsQR from "jsqr";
 
 import { encodeQrMatrix, encodeQrSvgPath } from "../src/shared/lib/qr-svg.ts";
 
@@ -15,6 +16,67 @@ function assertFinderPattern(matrix: boolean[][], top: number, left: number) {
       );
     }
   }
+}
+
+function decodeRgbaGrid(grid: boolean[][], scale = 4): string {
+  const size = grid.length;
+  const pixelSize = size * scale;
+  const rgba = new Uint8ClampedArray(pixelSize * pixelSize * 4);
+  rgba.fill(255);
+
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      if (!grid[r]![c]) continue;
+      for (let dy = 0; dy < scale; dy += 1) {
+        for (let dx = 0; dx < scale; dx += 1) {
+          const offset = ((r * scale + dy) * pixelSize + (c * scale + dx)) * 4;
+          rgba[offset] = 0;
+          rgba[offset + 1] = 0;
+          rgba[offset + 2] = 0;
+          rgba[offset + 3] = 255;
+        }
+      }
+    }
+  }
+
+  const decoded = jsQR(rgba, pixelSize, pixelSize);
+  assert.ok(decoded, "expected QR code to decode cleanly");
+  return decoded.data;
+}
+
+function decodeQrMatrix(matrix: boolean[][], quietZone = 4): string {
+  const n = matrix.length;
+  const size = n + quietZone * 2;
+  const padded: boolean[][] = Array.from({ length: size }, () => Array<boolean>(size).fill(false));
+  for (let r = 0; r < n; r += 1) {
+    for (let c = 0; c < n; c += 1) {
+      padded[r + quietZone]![c + quietZone] = matrix[r]![c]!;
+    }
+  }
+  return decodeRgbaGrid(padded);
+}
+
+function decodeQrSvg(size: number, path: string, quietZone: number): string {
+  const grid: boolean[][] = Array.from({ length: size }, () => Array<boolean>(size).fill(false));
+  const segmentPattern = /M(\d+) (\d+)h(\d+)v1h-(\d+)z/g;
+  let matchedLength = 0;
+
+  for (const match of path.matchAll(segmentPattern)) {
+    matchedLength += match[0].length;
+    const x = Number(match[1]);
+    const y = Number(match[2]);
+    const width = Number(match[3]);
+    const backWidth = Number(match[4]);
+    assert.equal(width, backWidth, "horizontal run width must match closing segment");
+    assert.ok(x >= quietZone && x + width <= size - quietZone, `x range [${x}, ${x + width}] outside quiet zone`);
+    assert.ok(y >= quietZone && y < size - quietZone, `y=${y} outside quiet zone`);
+    for (let dx = 0; dx < width; dx += 1) {
+      grid[y]![x + dx] = true;
+    }
+  }
+
+  assert.equal(matchedLength, path.length, "SVG path must consist solely of horizontal run-length segments");
+  return decodeRgbaGrid(grid);
 }
 
 test("encodeQrMatrix builds valid ISO/IEC 18004 structure across single-block and multi-block versions", () => {
@@ -55,4 +117,45 @@ test("encodeQrSvgPath wraps matrix in quiet zone and emits horizontal run-length
   assert.match(path, /^(M\d+ \d+h\d+v1h-\d+z)+$/);
   // Top-left finder top bar starts at (4, 4) with width 7
   assert.ok(path.startsWith("M4 4h7v1h-7z"));
+});
+
+test("encodeQrMatrix and encodeQrSvgPath round-trip decode for IPv4, IPv6, UTF-8, and >230-byte payloads", () => {
+  const payloads = [
+    "http://192.168.1.10:8770/",
+    "http://192.168.1.42:8770/#key=0123456789abcdef0123456789abcdef",
+    "http://[fe80::1ff:fe23:4567:890a]:8770/#key=0123456789abcdef0123456789abcdef",
+    "http://[2001:db8:85a3::8a2e:370:7334]:8770/",
+    `http://lan-display.local:8770/room/${"x".repeat(220)}#key=0123456789abcdef0123456789abcdef`,
+    "http://192.168.1.42:8770/?room=日本語テスト#key=0123456789abcdef0123456789abcdef",
+  ];
+
+  for (const payload of payloads) {
+    const matrix = encodeQrMatrix(payload);
+    assert.equal(matrix.length, matrix[0]?.length, "matrix must be square");
+    assert.equal(decodeQrMatrix(matrix), payload);
+
+    const { size, path } = encodeQrSvgPath(payload, 4);
+    assert.equal(size, matrix.length + 8);
+    assert.equal(decodeQrSvg(size, path, 4), payload);
+  }
+});
+
+test("encodeQrMatrix supports payloads exceeding the legacy 230-byte Version 9 limit", () => {
+  const payload = `http://example.internal:8770/session/${"z".repeat(240)}`;
+  assert.ok(new TextEncoder().encode(payload).length > 230);
+
+  const matrix = encodeQrMatrix(payload);
+  // Version 9 is 53x53; Version 10+ is >= 57x57
+  assert.ok(matrix.length >= 57, `expected Version 10+ (>=57), got ${matrix.length}`);
+  assert.equal(decodeQrMatrix(matrix), payload);
+});
+
+test("encodeQrMatrix and encodeQrSvgPath throw on empty or oversized payloads", () => {
+  assert.throws(() => encodeQrMatrix(""), /empty/i);
+  assert.throws(() => encodeQrSvgPath(""), /empty/i);
+
+  // Version 40 Level L byte capacity is 2953 bytes
+  const oversized = "a".repeat(3000);
+  assert.throws(() => encodeQrMatrix(oversized));
+  assert.throws(() => encodeQrSvgPath(oversized));
 });
