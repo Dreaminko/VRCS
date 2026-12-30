@@ -22,7 +22,10 @@ export function useDropdownMenuMotion(open: boolean, ready = true) {
     const current = style ? { opacity: style.opacity, transform: style.transform } : null;
     previous?.cancel();
     animationRef.current = null;
-    if (!menu || !ready) return;
+    if (!menu || !ready) {
+      if (!open) setRetained(false);
+      return;
+    }
 
     if (!menu.animate || prefersReducedMotion()) {
       if (!open) setRetained(false);
