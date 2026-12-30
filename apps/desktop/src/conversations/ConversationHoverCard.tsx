@@ -133,7 +133,7 @@ export function ConversationHoverCard({
   useLayoutEffect(() => {
     prevAnchorRef.current = { id: conversation.id, top: anchorRect.top };
     floating.update();
-  }, [anchorRect, conversation.id, conversation.summaryStatus, conversation.summaryText, floating, loading, playersExpanded, preview, worldsExpanded]);
+  }, [anchorRect, conversation.id, conversation.summaryStatus, conversation.summaryText, floating.update, loading, playersExpanded, preview, worldsExpanded]);
 
   const maxHeight = Math.max(
     180,

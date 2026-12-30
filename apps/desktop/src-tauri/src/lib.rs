@@ -1,5 +1,4 @@
 mod app_updates;
-pub mod cli_host;
 mod compact_lock;
 mod core_runtime;
 mod custom_font;

@@ -17,7 +17,6 @@ use super::{
 pub(super) fn core_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/health", get(health::health))
-        .route("/api/diagnostics/logs", get(health::diagnostic_logs))
         .route("/api/capabilities", get(capabilities::get))
         .route(
             "/api/settings",
@@ -169,14 +168,6 @@ pub(super) fn cloud_and_models_routes() -> Router<Arc<AppState>> {
         )
         .route("/api/ocr/models/download", post(ocr::model_download))
         .route("/api/ocr/runtime", get(ocr::runtime_status))
-        .route(
-            "/api/ocr/recognize",
-            post(ocr::recognize).layer(DefaultBodyLimit::max(ocr::MAX_IMAGE_BODY_BYTES)),
-        )
-        .route(
-            "/api/vision/ask/stream",
-            post(ocr::vision_ask_stream).layer(DefaultBodyLimit::max(ocr::MAX_IMAGE_BODY_BYTES)),
-        )
         .route("/api/ruby/annotate", post(ruby::annotate))
         .route("/api/ruby/assets", get(ruby::assets_list))
         .route("/api/ruby/assets/{id}/download", post(ruby::asset_download))
