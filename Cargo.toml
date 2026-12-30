@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "core",
+    "apps/cli",
     "apps/desktop/src-tauri",
     "crates/player-audio-scan",
 ]
