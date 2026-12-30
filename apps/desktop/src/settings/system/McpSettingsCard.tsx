@@ -14,6 +14,7 @@ import type { SaveState } from "../settings-types";
 import { CollapsibleServerCardHeader } from "./CollapsibleServerCardHeader";
 import { ServerTokenSection } from "./ServerTokenSection";
 import { deriveRuntimeState, isLoopbackAddress } from "./server-card-utils";
+import { useServerPortInput } from "./useServerPortInput";
 import { useServerToken } from "./useServerToken";
 
 export const DEFAULT_MCP_SETTINGS: McpSettings = {
@@ -91,7 +92,6 @@ export function McpSettingsCard({
   const [runtimeStatus, setRuntimeStatus] = useState<McpRuntimeStatus | null>(null);
   const [runtimeStatusError, setRuntimeStatusError] = useState(false);
   const [hostError, setHostError] = useState("");
-  const [portError, setPortError] = useState("");
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [snippetFeedback, setSnippetFeedback] = useState("");
   const [snippetFeedbackError, setSnippetFeedbackError] = useState(false);
@@ -114,6 +114,17 @@ export function McpSettingsCard({
     confirmAction,
     onTokenSaved: refreshRuntimeStatus,
     onTokenDeleted: refreshRuntimeStatus,
+  });
+
+  const portInput = useServerPortInput({
+    port: effective.port,
+    invalidPortMessage: t("settings.osc.invalidPort"),
+    validateConflict: (port) => (
+      port === serverPort || (externalApiEnabled && port === externalApiPort)
+        ? t("settings.system.mcp.portConflict")
+        : ""
+    ),
+    onCommit: (port) => onChange({ port }),
   });
 
   useEffect(() => {
@@ -276,33 +287,19 @@ export function McpSettingsCard({
               </label>
               <label className="field">
                 <span>{t("settings.system.mcp.port")}</span>
-                <input
-                  key={effective.port}
-                  type="text"
-                  inputMode="numeric"
-                  defaultValue={effective.port}
-                  aria-invalid={Boolean(portError)}
-                  onChange={() => {
-                    if (portError) setPortError("");
-                  }}
-                  onBlur={(event) => {
-                    const port = Number.parseInt(event.currentTarget.value, 10);
-                    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-                      setPortError(t("settings.osc.invalidPort"));
-                      return;
-                    }
-                    if (port === serverPort || (externalApiEnabled && port === externalApiPort)) {
-                      setPortError(t("settings.system.mcp.portConflict"));
-                      return;
-                    }
-                    setPortError("");
-                    if (port !== effective.port) onChange({ port });
-                  }}
-                />
+                <input {...portInput.inputProps} />
               </label>
             </div>
-            {hostError && <small className="error" role="alert">{hostError}</small>}
-            {portError && <small className="error" role="alert">{portError}</small>}
+            {hostError && (
+              <InlineAlert tone="error" compact>
+                {hostError}
+              </InlineAlert>
+            )}
+            {portInput.portError && (
+              <InlineAlert tone="error" compact>
+                {portInput.portError}
+              </InlineAlert>
+            )}
           </div>
           <PreferenceToggle
             title={t("settings.system.mcp.requireToken")}
