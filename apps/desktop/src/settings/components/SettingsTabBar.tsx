@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   AudioLines,
@@ -16,6 +15,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { useFloatingLayer } from "../../shared/hooks/use-floating-layer";
 import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../../shared/interface-scale";
 import type { SettingsCategory } from "../settings-types";
 import { useSettingsTabReorder } from "../hooks/useSettingsTabReorder";
@@ -31,43 +31,39 @@ export function SettingsTabBar({
 }) {
   const { t } = useTranslation();
   const reorder = useSettingsTabReorder();
-  const [tooltip, setTooltip] = useState<{ label: string; top: number; left: number; keyboard: boolean } | null>(null);
+  const [tooltip, setTooltip] = useState<{ anchor: HTMLButtonElement; label: string; keyboard: boolean } | null>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
-  const hideTooltip = () => setTooltip(null);
+  const hideTooltip = useCallback(() => setTooltip(null), []);
   const showTooltip = (target: HTMLButtonElement, label: string, keyboard = false) => {
     if (reorder.editing) return;
-    const rect = target.getBoundingClientRect();
-    setTooltip({
-      label,
-      top: rect.bottom + 13,
-      left: rect.left + rect.width / 2,
-      keyboard,
-    });
+    setTooltip({ anchor: target, label, keyboard });
   };
 
   useEffect(() => {
     if (reorder.editing) hideTooltip();
-  }, [reorder.editing]);
+  }, [hideTooltip, reorder.editing]);
+
+  const tooltipFloating = useFloatingLayer({
+    open: Boolean(tooltip),
+    onClose: hideTooltip,
+    anchor: tooltip?.anchor ?? null,
+    placement: "bottom",
+    fallbackPlacements: ["top"],
+    offset: 13,
+    margin: 12,
+    viewportInsets: false,
+    dismiss: {
+      enabled: Boolean(tooltip),
+      ancestorScroll: true,
+      escapeKey: true,
+      outsidePress: false,
+    },
+    onLayoutChange: hideTooltip,
+  });
 
   useLayoutEffect(() => {
-    const element = tooltipRef.current;
-    if (!tooltip || !element) return;
-    const width = element.offsetWidth;
-    const left = Math.max(12, Math.min(tooltip.left - width / 2, window.innerWidth - width - 12));
-    element.style.left = `${left}px`;
-    element.style.setProperty("--tooltip-arrow-left", `${tooltip.left - left}px`);
-  }, [tooltip]);
-
-  useEffect(() => {
-    document.addEventListener("scroll", hideTooltip, true);
-    window.addEventListener("resize", hideTooltip);
-    window.addEventListener(INTERFACE_LAYOUT_CHANGE_EVENT, hideTooltip);
-    return () => {
-      document.removeEventListener("scroll", hideTooltip, true);
-      window.removeEventListener("resize", hideTooltip);
-      window.removeEventListener(INTERFACE_LAYOUT_CHANGE_EVENT, hideTooltip);
-    };
-  }, []);
+    tooltipFloating.refs.setFloating(tooltip ? tooltipRef.current : null);
+  }, [tooltip, tooltipFloating.refs]);
 
   const categories = [
     { id: "system", label: t("settings.categories.system"), icon: <SlidersHorizontal size={18} /> },
@@ -198,18 +194,33 @@ export function SettingsTabBar({
           })}
         </div>
       </div>
-      {tooltip && createPortal(
-        <div
-          ref={tooltipRef}
-          className={`settings-tab-tooltip${tooltip.keyboard ? " keyboard" : ""}`}
-          role="tooltip"
-          aria-hidden="true"
-          style={{ top: tooltip.top, left: tooltip.left, maxWidth: Math.min(220, window.innerWidth - 24) }}
-        >
-          {tooltip.label}
-        </div>,
-        document.body,
-      )}
+      {tooltip && (() => {
+        const anchorRect = tooltip.anchor.getBoundingClientRect();
+        const anchorCenterX = anchorRect.left + anchorRect.width / 2;
+        const tooltipWidth = tooltipRef.current?.offsetWidth ?? 0;
+        const rawArrowLeft = tooltipFloating.isPositioned ? anchorCenterX - tooltipFloating.x : tooltipWidth / 2;
+        const arrowLeft = tooltipWidth > 0
+          ? Math.max(12, Math.min(rawArrowLeft, tooltipWidth - 12))
+          : rawArrowLeft;
+        return createPortal(
+          <div
+            ref={tooltipRef}
+            {...tooltipFloating.getFloatingProps({
+              className: `settings-tab-tooltip${tooltip.keyboard ? " keyboard" : ""}`,
+              role: "tooltip",
+              "aria-hidden": true,
+              style: {
+                ...tooltipFloating.positionStyle,
+                maxWidth: Math.min(220, (typeof window === "undefined" ? 800 : window.innerWidth) - 24),
+                "--tooltip-arrow-left": `${Math.round(arrowLeft)}px`,
+              } as CSSProperties,
+            })}
+          >
+            {tooltip.label}
+          </div>,
+          document.body,
+        );
+      })()}
     </div>
   );
 }

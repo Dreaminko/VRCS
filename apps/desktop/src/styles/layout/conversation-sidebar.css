@@ -373,7 +373,6 @@
 .conversation-actions-popover { display: grid; width: 186px; gap: 2px; padding: 6px; }
 .conversation-actions-popover.choosing-icon { width: 186px; }
 .conversation-actions-popover.above {
-  transform: translateY(-100%);
   transform-origin: bottom right;
   animation-name: vrcs-menu-pop-in-above;
 }
@@ -427,10 +426,8 @@
 .conversation-action-submenu.submenu-open .conversation-action-chevron { color: var(--primary-ink); }
 .conversation-actions-separator { height: 1px; margin: 3px 6px; background: var(--border); }
 .conversation-export-submenu {
-  position: absolute;
-  top: -6px;
-  left: calc(100% + 10px);
-  z-index: 1;
+  position: fixed;
+  z-index: calc(var(--z-floating-menu) + 1);
   display: grid;
   width: 172px;
   gap: 2px;
@@ -451,8 +448,6 @@
   width: 16px;
 }
 .conversation-export-submenu.flip-left {
-  right: calc(100% + 10px);
-  left: auto;
   transform-origin: top right;
   animation-name: vrcs-submenu-pop-in-left;
 }
@@ -461,8 +456,6 @@
   left: auto;
 }
 .conversation-export-submenu.align-bottom {
-  top: auto;
-  bottom: -6px;
   transform-origin: bottom left;
 }
 .conversation-export-submenu.flip-left.align-bottom { transform-origin: bottom right; }

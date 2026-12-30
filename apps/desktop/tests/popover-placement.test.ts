@@ -1,158 +1,202 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { computePosition, flip, hide, offset, shift, size } from "@floating-ui/react";
+
 import {
-  isLookupAnchorVisible,
-  LOOKUP_POPOVER_HEIGHT,
-  lookupAnchorFromRect,
-  placeAnchoredPopover,
-  placeLookupPopover,
-  placeLookupPopoverHorizontally,
-} from "../src/shared/lib/popover-placement.ts";
+  buildCollisionPadding,
+  createPointVirtualElement,
+  createRangeVirtualElement,
+  createRectVirtualElement,
+  parseCssLengthPx,
+  readFloatingViewportInsets,
+  resolveFloatingSide,
+  toFloatingPlacement,
+} from "../src/shared/hooks/use-floating-layer.ts";
 
-test("places the popover below when there is enough space", () => {
-  const result = placeLookupPopover({
-    anchor: { top: 100, bottom: 120, centerX: 200 },
-    popoverHeight: 200,
-    viewportHeight: 600,
-  });
+const desktopDirectory = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-  assert.equal(result.side, "below");
-  assert.equal(result.top, 130);
+function createMockPlatform(viewportWidth: number, viewportHeight: number) {
+  return {
+    getElementRects: async ({
+      reference,
+      floating,
+    }: {
+      reference: { getBoundingClientRect: () => DOMRect };
+      floating: { width: number; height: number };
+    }) => {
+      const refRect = reference.getBoundingClientRect();
+      return {
+        reference: {
+          x: refRect.left,
+          y: refRect.top,
+          width: refRect.width,
+          height: refRect.height,
+        },
+        floating: {
+          x: 0,
+          y: 0,
+          width: floating.width,
+          height: floating.height,
+        },
+      };
+    },
+    getClippingRect: async () => ({
+      x: 0,
+      y: 0,
+      width: viewportWidth,
+      height: viewportHeight,
+    }),
+    getDimensions: async (element: { width: number; height: number }) => ({
+      width: element.width,
+      height: element.height,
+    }),
+    getDocumentElement: () => ({}),
+    getOffsetParent: async () => null,
+    getScale: async () => ({ x: 1, y: 1 }),
+    convertOffsetParentRelativeRectToViewportRelativeRect: async ({ rect }: { rect: unknown }) => rect,
+    isElement: () => true,
+    isRTL: async () => false,
+  };
+}
+
+test("resolveFloatingSide and toFloatingPlacement map preferred and resolved sides consistently", () => {
+  assert.equal(toFloatingPlacement("auto"), "bottom");
+  assert.equal(toFloatingPlacement("below"), "bottom");
+  assert.equal(toFloatingPlacement("above"), "top");
+  assert.equal(toFloatingPlacement("left"), "left-start");
+  assert.equal(toFloatingPlacement("right"), "right-start");
+
+  assert.equal(resolveFloatingSide("bottom"), "below");
+  assert.equal(resolveFloatingSide("bottom-start"), "below");
+  assert.equal(resolveFloatingSide("top"), "above");
+  assert.equal(resolveFloatingSide("top-end"), "above");
+  assert.equal(resolveFloatingSide("left-start"), "left");
+  assert.equal(resolveFloatingSide("right-start"), "right");
 });
 
-test("places the popover above when the lower space is insufficient", () => {
-  const result = placeLookupPopover({
-    anchor: { top: 500, bottom: 520, centerX: 200 },
-    popoverHeight: 200,
-    viewportHeight: 600,
-  });
-
-  assert.equal(result.side, "above");
-  assert.equal(result.top, 290);
+test("parseCssLengthPx parses resolved pixels and calc sums safely", () => {
+  assert.equal(parseCssLengthPx("54px", 40), 54);
+  assert.equal(parseCssLengthPx(" 96.4px ", 0), 96);
+  assert.equal(parseCssLengthPx("calc(24px + 60px + 12px)", 0), 96);
+  assert.equal(parseCssLengthPx("-10px", 0), 0);
+  assert.equal(parseCssLengthPx("", 40), 40);
+  assert.equal(parseCssLengthPx(null, 40), 40);
 });
 
-test("constrains the popover without overlapping the selection", () => {
-  const anchor = { top: 214, bottom: 235, centerX: 86 };
-  const popoverHeight = 218;
-  const result = placeLookupPopover({ anchor, popoverHeight, viewportHeight: 400 });
-  const visibleHeight = Math.min(popoverHeight, result.maxHeight);
+test("virtual element builders wrap points, rects, and fallback anchors as DOMRects", () => {
+  const point = createPointVirtualElement(120, 240);
+  const pointRect = point.getBoundingClientRect();
+  assert.equal(pointRect.left, 120);
+  assert.equal(pointRect.top, 240);
+  assert.equal(pointRect.width, 0);
+  assert.equal(pointRect.height, 0);
 
-  assert.equal(result.side, "above");
-  assert.equal(result.top + visibleHeight, anchor.top - 10);
+  const rectEl = createRectVirtualElement({ top: 100, bottom: 130, left: 20, right: 220 });
+  const rect = rectEl.getBoundingClientRect();
+  assert.equal(rect.top, 100);
+  assert.equal(rect.bottom, 130);
+  assert.equal(rect.width, 200);
+  assert.equal(rect.height, 30);
+
+  const fallback = createRangeVirtualElement(null, { top: 200, bottom: 224, centerX: 350, left: 320, right: 380 });
+  assert.ok(fallback);
+  const fallbackRect = fallback.getBoundingClientRect();
+  assert.equal(fallbackRect.left, 320);
+  assert.equal(fallbackRect.top, 200);
+  assert.equal(fallbackRect.width, 60);
+  assert.equal(fallbackRect.height, 24);
 });
 
-test("uses a stable popover height when the viewport has enough space", () => {
-  const result = placeLookupPopover({
-    anchor: { top: 80, bottom: 100, centerX: 200 },
-    popoverHeight: LOOKUP_POPOVER_HEIGHT,
-    viewportHeight: 800,
-  });
+test("Floating UI middleware flips above when bottom inset leaves insufficient room below", async () => {
+  const anchor = createRectVirtualElement({ top: 650, bottom: 682, left: 360, right: 480 });
+  const floatingEl = { width: 300, height: 160 } as unknown as HTMLElement;
 
-  assert.equal(result.height, LOOKUP_POPOVER_HEIGHT);
+  const withoutBottomInset = await computePosition(anchor, floatingEl, {
+    platform: createMockPlatform(1024, 880) as never,
+    placement: "bottom",
+    middleware: [
+      offset(10),
+      flip({ padding: buildCollisionPadding(12, { top: 44, bottom: 0 }) }),
+      shift({ padding: buildCollisionPadding(12, { top: 44, bottom: 0 }) }),
+    ],
+  });
+  assert.equal(resolveFloatingSide(withoutBottomInset.placement), "below");
+
+  const withBottomInset = await computePosition(anchor, floatingEl, {
+    platform: createMockPlatform(1024, 880) as never,
+    placement: "bottom",
+    middleware: [
+      offset(10),
+      flip({ padding: buildCollisionPadding(12, { top: 44, bottom: 84 }) }),
+      shift({ padding: buildCollisionPadding(12, { top: 44, bottom: 84 }) }),
+    ],
+  });
+  assert.equal(resolveFloatingSide(withBottomInset.placement), "above");
 });
 
-test("shrinks the fixed popover only when the viewport space is limited", () => {
-  const result = placeLookupPopover({
-    anchor: { top: 220, bottom: 240, centerX: 200 },
-    popoverHeight: LOOKUP_POPOVER_HEIGHT,
-    viewportHeight: 420,
+test("Floating UI middleware shifts inside viewport edges and reports available size and anchor hiding", async () => {
+  const anchor = createRectVirtualElement({ top: 260, bottom: 284, left: 320, right: 380 });
+  const floatingEl = { width: 360, height: 180 } as unknown as HTMLElement;
+  const padding = buildCollisionPadding(12, { top: 40, bottom: 0 });
+  let measuredAvailable = { width: 0, height: 0 };
+
+  const result = await computePosition(anchor, floatingEl, {
+    platform: createMockPlatform(400, 420) as never,
+    placement: "bottom",
+    middleware: [
+      offset(10),
+      flip({ padding }),
+      shift({ padding }),
+      size({
+        padding,
+        apply({ availableWidth, availableHeight }) {
+          measuredAvailable = {
+            width: Math.floor(availableWidth),
+            height: Math.floor(availableHeight),
+          };
+        },
+      }),
+      hide({ padding: { top: 40, bottom: 0, left: 0, right: 0 } }),
+    ],
   });
 
-  assert.equal(result.height, result.maxHeight);
-  assert.ok(result.height < LOOKUP_POPOVER_HEIGHT);
+  assert.equal(resolveFloatingSide(result.placement), "above");
+  assert.ok(result.x >= 12);
+  assert.ok(result.x + 360 <= 400 - 12);
+  assert.equal(measuredAvailable.width, 376);
+  assert.equal(result.middlewareData.hide?.referenceHidden, false);
+
+  const hiddenAnchor = createRectVirtualElement({ top: 10, bottom: 38, left: 100, right: 150 });
+  const hiddenResult = await computePosition(hiddenAnchor, floatingEl, {
+    platform: createMockPlatform(800, 600) as never,
+    placement: "bottom",
+    middleware: [
+      hide({ padding: { top: 40, bottom: 0, left: 0, right: 0 } }),
+    ],
+  });
+  assert.equal(hiddenResult.middlewareData.hide?.referenceHidden, true);
 });
 
-test("keeps a partially visible lookup anchor open", () => {
-  assert.equal(isLookupAnchorVisible(
-    { top: 35, bottom: 55, left: 100, right: 150, width: 50, height: 20 },
-    800,
-    600,
-    40,
-  ), true);
-});
+test("use-floating-layer.ts reads CSS custom properties without scraping chrome DOM selectors", () => {
+  const hookSource = readFileSync(
+    join(desktopDirectory, "src", "shared", "hooks", "use-floating-layer.ts"),
+    "utf8",
+  );
+  assert.doesNotMatch(hookSource, /document\.querySelector/);
+  assert.doesNotMatch(hookSource, /\.window-chrome\.window-chrome-has-center|\.bottom-dock|\.chatbox-composer/);
+  assert.match(hookSource, /--floating-inset-top/);
+  assert.match(hookSource, /--floating-inset-bottom/);
 
-test("hides the lookup when its anchor leaves the viewport", () => {
-  const above = { top: 10, bottom: 40, left: 100, right: 150, width: 50, height: 30 };
-  const below = { top: 600, bottom: 620, left: 100, right: 150, width: 50, height: 20 };
-  const left = { top: 100, bottom: 120, left: -60, right: 0, width: 60, height: 20 };
-  const right = { top: 100, bottom: 120, left: 800, right: 850, width: 50, height: 20 };
+  const baseCss = readFileSync(
+    join(desktopDirectory, "src", "styles", "base.css"),
+    "utf8",
+  );
+  assert.match(baseCss, /--floating-inset-top:\s*40px;/);
+  assert.match(baseCss, /--floating-inset-bottom:\s*0px;/);
 
-  assert.equal(isLookupAnchorVisible(above, 800, 600, 40), false);
-  assert.equal(isLookupAnchorVisible(below, 800, 600, 40), false);
-  assert.equal(isLookupAnchorVisible(left, 800, 600, 40), false);
-  assert.equal(isLookupAnchorVisible(right, 800, 600, 40), false);
-});
-
-test("keeps preferred width and centers panel and arrow when viewport has space", () => {
-  const result = placeLookupPopoverHorizontally({
-    anchorCenterX: 500,
-    popoverWidth: 440,
-    viewportWidth: 1000,
-  });
-
-  assert.equal(result.width, 440);
-  assert.equal(result.left, 280);
-  assert.equal(result.arrowLeft, 212);
-});
-
-test("clamps panel left and arrow inside left and right viewport edges", () => {
-  const nearLeft = placeLookupPopoverHorizontally({
-    anchorCenterX: 18,
-    popoverWidth: 340,
-    viewportWidth: 900,
-  });
-  assert.equal(nearLeft.width, 340);
-  assert.equal(nearLeft.left, 12);
-  assert.equal(nearLeft.arrowLeft, 22);
-
-  const nearRight = placeLookupPopoverHorizontally({
-    anchorCenterX: 890,
-    popoverWidth: 440,
-    viewportWidth: 900,
-  });
-  assert.equal(nearRight.width, 440);
-  assert.equal(nearRight.left, 900 - 440 - 12);
-  assert.equal(nearRight.arrowLeft, 440 - 38);
-});
-
-test("re-clamps width, height, position, and arrow as viewport shrinks around a stationary anchor", () => {
-  const rect = { top: 260, bottom: 284, left: 320, right: 380, width: 60, height: 24 };
-  const anchor = lookupAnchorFromRect(rect);
-
-  const wide = placeAnchoredPopover({
-    anchor,
-    popoverWidth: 440,
-    popoverHeight: 460,
-    viewportWidth: 1200,
-    viewportHeight: 900,
-    viewportTop: 40,
-  });
-  assert.equal(wide.width, 440);
-  assert.equal(wide.height, 460);
-  assert.equal(wide.side, "below");
-  assert.equal(wide.left, 130);
-  assert.equal(wide.top, 294);
-  assert.equal(wide.arrowLeft, 212);
-
-  const shrunk = placeAnchoredPopover({
-    anchor,
-    popoverWidth: 440,
-    popoverHeight: 460,
-    viewportWidth: 400,
-    viewportHeight: 420,
-    viewportTop: 40,
-  });
-  assert.equal(shrunk.width, 376);
-  assert.equal(shrunk.left, 12);
-  assert.ok(shrunk.left + shrunk.width <= 400 - 12);
-  assert.equal(shrunk.arrowLeft, 330);
-  assert.equal(shrunk.side, "above");
-  assert.equal(shrunk.height, 198);
-  assert.equal(shrunk.top, 52);
-  assert.ok(shrunk.top >= 40 + 12);
-  assert.equal(isLookupAnchorVisible(rect, 400, 420, 40), true);
-
-  // Shrinking further past the stationary anchor marks it invisible so the popover closes
-  assert.equal(isLookupAnchorVisible(rect, 320, 420, 40), false);
-  assert.equal(isLookupAnchorVisible(rect, 400, 260, 40), false);
+  const defaults = readFloatingViewportInsets(null);
+  assert.deepEqual(defaults, { top: 40, bottom: 0 });
 });

@@ -18,6 +18,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { conversationTime, timestamp } from "../shared/app-utils";
+import { createRectVirtualElement, useFloatingLayer } from "../shared/hooks/use-floating-layer";
 import { useTimeFormat } from "../shared/useTimeFormat";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import { useSpeakerIdentities } from "../subtitles/speaker-state";
@@ -100,6 +101,7 @@ export function ConversationHoverCard({
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
   const { timeFormatPreference } = useTimeFormat();
+  const cardRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const prevAnchorRef = useRef<{ id: string; top: number } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -107,21 +109,47 @@ export function ConversationHoverCard({
   const [playersExpanded, setPlayersExpanded] = useState(false);
   const [visible, setVisible] = useState(false);
   const [settled, setSettled] = useState(false);
-  const [layout, setLayout] = useState<{
-    top: number;
-    left: number;
-    width: number;
-    height: number | null;
-    maxHeight: number;
-    arrowTop: number;
-  }>(() => ({
-    top: Math.max(VIEWPORT_MARGIN, anchorRect.top),
-    left: anchorRect.right + CARD_GAP,
-    width: CARD_WIDTH,
-    height: null,
-    maxHeight: Math.max(200, window.innerHeight - VIEWPORT_MARGIN * 2),
-    arrowTop: Math.max(18, anchorRect.height / 2),
-  }));
+
+  const virtualAnchor = useMemo(
+    () => createRectVirtualElement(anchorRect),
+    [anchorRect],
+  );
+
+  const floating = useFloatingLayer({
+    open: !closing,
+    anchor: virtualAnchor,
+    placement: "right",
+    flip: false,
+    offset: CARD_GAP,
+    margin: VIEWPORT_MARGIN,
+    viewportInsets: false,
+    size: true,
+  });
+
+  useLayoutEffect(() => {
+    floating.refs.setFloating(cardRef.current);
+  }, [floating.refs]);
+
+  useLayoutEffect(() => {
+    prevAnchorRef.current = { id: conversation.id, top: anchorRect.top };
+    floating.update();
+  }, [anchorRect, conversation.id, conversation.summaryStatus, conversation.summaryText, floating, loading, playersExpanded, preview, worldsExpanded]);
+
+  const maxHeight = Math.max(
+    180,
+    floating.availableSize?.height ?? (typeof window === "undefined" ? 576 : window.innerHeight - VIEWPORT_MARGIN * 2),
+  );
+  const width = Math.min(
+    CARD_WIDTH,
+    Math.max(240, floating.availableSize?.width ?? CARD_WIDTH),
+  );
+  const naturalHeight = bodyRef.current?.offsetHeight ?? 0;
+  const measuredHeight = naturalHeight > 0
+    ? Math.min(naturalHeight, maxHeight)
+    : Math.min(240, maxHeight);
+  const clipHeight = naturalHeight > 0 ? measuredHeight : undefined;
+  const anchorCenterY = anchorRect.top + anchorRect.height / 2;
+  const arrowTop = Math.max(18, Math.min(anchorCenterY - (floating.isPositioned ? floating.y : anchorRect.top), measuredHeight - 18));
 
   const switchShift = prevAnchorRef.current && prevAnchorRef.current.id !== conversation.id
     ? (anchorRect.top > prevAnchorRef.current.top + 4
@@ -172,51 +200,6 @@ export function ConversationHoverCard({
     [liveSpeakers],
   );
 
-  const updatePositionRef = useRef<() => void>(() => {});
-  updatePositionRef.current = () => {
-    const body = bodyRef.current;
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-    const width = Math.min(CARD_WIDTH, Math.max(240, viewportWidth - anchorRect.right - CARD_GAP - VIEWPORT_MARGIN));
-    const left = Math.min(anchorRect.right + CARD_GAP, viewportWidth - width - VIEWPORT_MARGIN);
-    const maxHeight = Math.max(180, viewportHeight - VIEWPORT_MARGIN * 2);
-    const naturalHeight = body?.offsetHeight ?? 0;
-    const measuredHeight = naturalHeight > 0
-      ? Math.min(naturalHeight, maxHeight)
-      : Math.min(240, maxHeight);
-    const nextHeight = naturalHeight > 0 ? measuredHeight : null;
-    const anchorCenterY = anchorRect.top + anchorRect.height / 2;
-    const idealTop = anchorCenterY - Math.min(measuredHeight * 0.35, 96);
-    const top = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(idealTop, viewportHeight - measuredHeight - VIEWPORT_MARGIN),
-    );
-    const arrowTop = Math.max(18, Math.min(anchorCenterY - top, measuredHeight - 18));
-    setLayout((current) => (
-      current.top === top
-      && current.left === left
-      && current.width === width
-      && current.height === nextHeight
-      && current.maxHeight === maxHeight
-      && current.arrowTop === arrowTop
-        ? current
-        : { top, left, width, height: nextHeight, maxHeight, arrowTop }
-    ));
-  };
-
-  useLayoutEffect(() => {
-    prevAnchorRef.current = { id: conversation.id, top: anchorRect.top };
-    updatePositionRef.current();
-  }, [anchorRect, conversation.id, conversation.summaryText, conversation.summaryStatus, loading, playersExpanded, preview, worldsExpanded]);
-
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    if (!body || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => updatePositionRef.current());
-    observer.observe(body);
-    return () => observer.disconnect();
-  }, []);
-
   const startTimeText = conversationTime(
     conversation.startedAt,
     locale,
@@ -261,6 +244,7 @@ export function ConversationHoverCard({
 
   return createPortal(
     <div
+      ref={cardRef}
       className={[
         "conversation-hover-card",
         visible ? "visible" : "",
@@ -270,10 +254,9 @@ export function ConversationHoverCard({
       role="region"
       aria-label={conversation.title}
       style={{
-        top: layout.top,
-        left: layout.left,
-        width: layout.width,
-        "--hover-card-arrow-top": `${layout.arrowTop}px`,
+        ...floating.positionStyle,
+        width,
+        "--hover-card-arrow-top": `${Math.round(arrowTop)}px`,
       } as CSSProperties}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
@@ -282,14 +265,14 @@ export function ConversationHoverCard({
       <div
         className="conversation-hover-clip"
         style={{
-          height: layout.height ?? undefined,
-          maxHeight: layout.maxHeight,
+          height: clipHeight,
+          maxHeight,
         }}
       >
         <div
           ref={bodyRef}
           className="conversation-hover-body"
-          style={{ maxHeight: layout.maxHeight }}
+          style={{ maxHeight }}
         >
           <div
             key={conversation.id}

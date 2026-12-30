@@ -23,6 +23,7 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 }
 .app-shell:has(.window-chrome-has-center) {
   --window-chrome-height: 54px;
+  --floating-inset-top: var(--window-chrome-height, 54px);
   grid-template-rows: minmax(0, 1fr);
 }
 .app-shell[hidden] {
@@ -232,6 +233,10 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
   scrollbar-gutter: stable;
 }
 
+.app-shell:not([hidden]):has(.bottom-dock) .app-scroll-region {
+  --floating-inset-bottom: var(--live-dock-clearance, var(--bottom-dock-clearance));
+}
+
 .app-scroll-region-live {
   --live-bottom-clearance: calc(var(--live-dock-clearance, var(--bottom-dock-clearance)) + var(--chatbox-clearance, 0px) + 16px);
   scroll-padding-top: var(--live-top-clearance, 76px);
@@ -279,6 +284,7 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 }
 .workspace-frame:has(> .live-chatbox-slot > .chatbox-composer:not(.closing)) .app-scroll-region-live {
   --chatbox-clearance: calc(var(--chatbox-composer-height, 0px) + 8px);
+  --floating-inset-bottom: calc(var(--live-dock-clearance, var(--bottom-dock-clearance)) + var(--chatbox-clearance, 0px));
 }
 .workspace-frame:has(> .live-chatbox-slot > .chatbox-composer:not(.closing)) .workspace-live {
   transition: padding-bottom var(--motion-duration-normal) var(--motion-ease-enter);

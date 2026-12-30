@@ -187,11 +187,31 @@ async function bundleOcrCard(
       setup(builder) {
         builder.onResolve(
           {
-            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|\/useOcrModels$|\/core-client\/transport$|\/core-client\/capabilities$|\/ocr\/api$|\/local-gpu$|\/UndoToast$|\/TranslationRouteList$|\/ShortcutField$|\/SettingsDisclosure$|\/ModelSelectionField$|\/LanguagePicker$/,
+            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@floating-ui\/react)$|\/useOcrModels$|\/core-client\/transport$|\/core-client\/capabilities$|\/ocr\/api$|\/local-gpu$|\/UndoToast$|\/TranslationRouteList$|\/ShortcutField$|\/SettingsDisclosure$|\/ModelSelectionField$|\/LanguagePicker$/,
           },
           (args) => ({ path: args.path, namespace: "mock" }),
         );
         builder.onLoad({ filter: /.*/, namespace: "mock" }, (args) => {
+          if (args.path === "@floating-ui/react") {
+            return {
+              contents: `
+                const noop = () => ({});
+                export const arrow = noop;
+                export const autoUpdate = () => () => {};
+                export const flip = noop;
+                export const hide = noop;
+                export const offset = noop;
+                export const shift = noop;
+                export const size = noop;
+                export const safePolygon = noop;
+                export const FloatingFocusManager = ({ children }) => children;
+                export const useDismiss = noop;
+                export const useHover = noop;
+                export const useInteractions = () => ({ getReferenceProps: (p = {}) => p, getFloatingProps: (p = {}) => p });
+                export const useFloating = () => ({ refs: { setReference: () => {}, setFloating: () => {} }, context: {}, x: 0, y: 0, strategy: "fixed", placement: "bottom", isPositioned: false, middlewareData: {}, update: () => {} });
+              `,
+            };
+          }
           if (args.path === "react") {
             return { contents: `export const { useState, useReducer, useRef, useMemo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useId } = globalThis.${key}.hooks;` };
           }

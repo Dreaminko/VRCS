@@ -1,12 +1,10 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { CSSProperties, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { BookOpenText, LoaderCircle, RefreshCw, Sparkles, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { placeAnchoredPopover } from "../../shared/lib/popover-placement";
-import { detectStickyViewportInsets, useAnchoredPopover } from "../../shared/hooks/use-anchored-popover";
-import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
+import { useFloatingLayer } from "../../shared/hooks/use-floating-layer";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { hasPartialLearningAnalysisContent } from "../../learning/analysis-format";
 import { LearningAnalysisView } from "../../learning/components/LearningAnalysisView";
@@ -14,7 +12,9 @@ import { useStreamingLearningAnalysis } from "../../learning/learning-store";
 import type { LearningTaskType, StreamingLearningAnalysis } from "../../learning/types";
 import type { SubtitleQuickAnalysis } from "../subtitle-actions";
 
+const ANALYSIS_POPOVER_WIDTH = 440;
 const ANALYSIS_POPOVER_HEIGHT = 520;
+const DETACHED_HEIGHT_THRESHOLD = 260;
 
 export function SubtitleAnalysisPopover({
   anchorRef,
@@ -41,53 +41,52 @@ export function SubtitleAnalysisPopover({
   );
   const streaming = streamingProp ?? storeStreaming;
   const popoverRef = useRef<HTMLDivElement>(null);
-  const stickyInsets = detectStickyViewportInsets(anchorRef.current);
-  const { anchor, viewport } = useAnchoredPopover({
-    enabled: !closing,
-    anchorSource: anchorRef,
-    popoverRef,
-    viewportTop: stickyInsets.viewportTop,
-    viewportBottomInset: stickyInsets.viewportBottomInset,
+  const arrowRef = useRef<HTMLElement>(null);
+
+  const floating = useFloatingLayer({
+    open: !closing,
     onClose,
-  });
-  const placement = placeAnchoredPopover({
-    anchor,
-    popoverWidth: 440,
-    popoverHeight: ANALYSIS_POPOVER_HEIGHT,
-    viewportWidth: viewport.width,
-    viewportHeight: viewport.height,
-    viewportTop: stickyInsets.viewportTop,
-    viewportBottomInset: stickyInsets.viewportBottomInset,
+    anchor: anchorRef,
+    placement: "bottom",
+    fallbackPlacements: ["top"],
+    offset: 10,
     margin: 16,
+    viewportInsets: "auto",
+    size: true,
+    arrowRef,
+    arrowPadding: 22,
+    hideWhenAnchorHidden: true,
+    dismiss: !closing,
   });
-  const detached = placement.maxHeight < 260;
+
+  useLayoutEffect(() => {
+    floating.refs.setFloating(popoverRef.current);
+  }, [floating.refs]);
+
+  const viewportHeight = typeof window === "undefined" ? 600 : window.innerHeight;
+  const availableHeight = floating.availableSize?.height ?? ANALYSIS_POPOVER_HEIGHT;
+  const detached = floating.availableSize !== null && availableHeight < DETACHED_HEIGHT_THRESHOLD;
+  const width = floating.availableSize
+    ? Math.min(ANALYSIS_POPOVER_WIDTH, floating.availableSize.width)
+    : ANALYSIS_POPOVER_WIDTH;
   const maxHeight = detached
-    ? Math.min(ANALYSIS_POPOVER_HEIGHT, Math.max(200, viewport.height - 64))
-    : placement.height;
+    ? Math.min(ANALYSIS_POPOVER_HEIGHT, Math.max(200, viewportHeight - 64))
+    : Math.min(ANALYSIS_POPOVER_HEIGHT, availableHeight);
+
   const positionStyle: CSSProperties = detached
     ? {
-        top: Math.max(48, Math.round((viewport.height - maxHeight) / 2)),
-        left: placement.left,
-        width: placement.width,
+        position: "fixed",
+        top: Math.max(48, Math.round((viewportHeight - maxHeight) / 2)),
+        left: floating.isPositioned ? Math.round(floating.x) : 16,
+        width,
         maxHeight,
       }
-    : placement.side === "below"
-      ? {
-          top: anchor.bottom + 10,
-          left: placement.left,
-          width: placement.width,
-          maxHeight,
-          "--arrow-left": `${placement.arrowLeft}px`,
-        } as CSSProperties
-      : {
-          bottom: viewport.height - (anchor.top - 10),
-          left: placement.left,
-          width: placement.width,
-          maxHeight,
-          "--arrow-left": `${placement.arrowLeft}px`,
-        } as CSSProperties;
-
-  useDismissibleLayer(!closing, popoverRef, onClose);
+    : {
+        ...floating.positionStyle,
+        width,
+        maxHeight,
+        "--arrow-left": `${Math.round(floating.arrowX ?? 22)}px`,
+      } as CSSProperties;
 
   const analyzing = entry.status === "analyzing";
   const stageKey = streaming?.stage === "repairing" ? "learning.ai.repairing" : "learning.ai.analyzing";
@@ -100,7 +99,8 @@ export function SubtitleAnalysisPopover({
   return createPortal(
     <div
       ref={popoverRef}
-      className={`subtitle-analysis-popover ${detached ? "popover-detached" : `popover-${placement.side}`}${closing ? " closing" : ""}`}
+      {...floating.getFloatingProps()}
+      className={`subtitle-analysis-popover ${detached ? "popover-detached" : `popover-${floating.side}`}${closing ? " closing" : ""}`}
       role="dialog"
       aria-label={t("live.contextMenu.quickAnalysisTitle")}
       aria-hidden={closing || undefined}
@@ -165,7 +165,7 @@ export function SubtitleAnalysisPopover({
           )}
         </footer>
       )}
-      <i className="popover-arrow" aria-hidden="true" />
+      <i ref={arrowRef} className="popover-arrow" aria-hidden="true" />
     </div>,
     document.body,
   );

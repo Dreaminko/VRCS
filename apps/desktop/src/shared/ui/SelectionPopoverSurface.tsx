@@ -1,11 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 import type { SelectionTarget } from "../protocol/lookup";
-import { placeAnchoredPopover } from "../lib/popover-placement";
 import { isImeComposingEvent } from "../lib/ime";
-import { detectStickyViewportInsets, useAnchoredPopover } from "../hooks/use-anchored-popover";
-import { useDismissibleLayer } from "../hooks/use-dismissible-layer";
+import { createRangeVirtualElement, useFloatingLayer } from "../hooks/use-floating-layer";
 
 export function SelectionPopoverSurface({
   target,
@@ -29,38 +27,35 @@ export function SelectionPopoverSurface({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const arrowRef = useRef<HTMLElement>(null);
   const anchorRegion = target.inScrollRegion !== undefined
     ? target.inScrollRegion
     : (target.range ? target.range.commonAncestorContainer : null);
-  const stickyInsets = compact ? { viewportTop: 40, viewportBottomInset: 0 } : detectStickyViewportInsets(anchorRegion);
-  const { anchor, viewport } = useAnchoredPopover({
-    enabled: !compact && !closing,
-    anchorSource: target.range ?? null,
-    initialAnchor: target.anchor,
-    popoverRef: ref,
-    viewportTop: stickyInsets.viewportTop,
-    viewportBottomInset: stickyInsets.viewportBottomInset,
-    onClose,
-  });
-  const placement = placeAnchoredPopover({
-    anchor,
-    popoverWidth: width,
-    popoverHeight: height,
-    viewportWidth: viewport.width,
-    viewportHeight: viewport.height,
-    viewportTop: stickyInsets.viewportTop,
-    viewportBottomInset: stickyInsets.viewportBottomInset,
-    margin: 16,
-  });
-  const style = compact ? undefined : {
-    left: placement.left,
-    top: placement.top,
-    width: placement.width,
-    height: placement.height,
-    "--arrow-left": `${placement.arrowLeft}px`,
-  };
+  const virtualAnchor = useMemo(
+    () => createRangeVirtualElement(target.range, target.anchor),
+    [target.anchor, target.range],
+  );
 
-  useDismissibleLayer(!compact && !closing, ref, onClose);
+  const floating = useFloatingLayer({
+    open: !compact && !closing,
+    onClose,
+    anchor: virtualAnchor,
+    placement: "bottom",
+    fallbackPlacements: ["top"],
+    offset: 10,
+    margin: 16,
+    viewportInsets: compact ? { top: 40, bottom: 0 } : "auto",
+    insetsAnchor: anchorRegion,
+    size: true,
+    arrowRef,
+    arrowPadding: 22,
+    hideWhenAnchorHidden: true,
+    dismiss: !compact && !closing,
+  });
+
+  useLayoutEffect(() => {
+    floating.refs.setFloating(compact ? null : ref.current);
+  }, [compact, floating.refs]);
 
   useEffect(() => {
     if (!compact || closing) return;
@@ -72,10 +67,25 @@ export function SelectionPopoverSurface({
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [closing, compact, onClose]);
 
+  const resolvedWidth = floating.availableSize
+    ? Math.min(width, floating.availableSize.width)
+    : width;
+  const resolvedHeight = floating.availableSize
+    ? Math.min(height, floating.availableSize.height)
+    : height;
+
+  const style = compact ? undefined : {
+    ...floating.positionStyle,
+    width: resolvedWidth,
+    height: resolvedHeight,
+    "--arrow-left": `${Math.round(floating.arrowX ?? 22)}px`,
+  };
+
   return (
     <div
       ref={ref}
-      className={`selection-popover-surface ${className} ${compact ? "compact-inline-selection" : `popover-${placement.side}`}${closing ? " closing" : ""}`}
+      {...(compact ? {} : floating.getFloatingProps())}
+      className={`selection-popover-surface ${className} ${compact ? "compact-inline-selection" : `popover-${floating.side}`}${closing ? " closing" : ""}`}
       style={style as CSSProperties}
       role="dialog"
       aria-label={label}
@@ -83,7 +93,7 @@ export function SelectionPopoverSurface({
       inert={closing || undefined}
     >
       {children}
-      {!compact && <i className="popover-arrow" aria-hidden="true" />}
+      {!compact && <i ref={arrowRef} className="popover-arrow" aria-hidden="true" />}
     </div>
   );
 }

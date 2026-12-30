@@ -272,7 +272,7 @@ async function bundleCardModule<TModule>(
       name: "card-recovery-test-boundaries",
       setup(builder) {
         builder.onResolve(
-          { filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core)$/ },
+          { filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core|@floating-ui\/react)$/ },
           (args) => ({ path: args.path, namespace: "test-boundary" }),
         );
         builder.onResolve({ filter: /\/integrations\/api$/ }, () => ({
@@ -292,6 +292,26 @@ async function bundleCardModule<TModule>(
           namespace: "test-boundary",
         }));
         builder.onLoad({ filter: /.*/, namespace: "test-boundary" }, (args) => {
+          if (args.path === "@floating-ui/react") {
+            return {
+              contents: `
+                const noop = () => ({});
+                export const arrow = noop;
+                export const autoUpdate = () => () => {};
+                export const flip = noop;
+                export const hide = noop;
+                export const offset = noop;
+                export const shift = noop;
+                export const size = noop;
+                export const safePolygon = noop;
+                export const FloatingFocusManager = ({ children }) => children;
+                export const useDismiss = noop;
+                export const useHover = noop;
+                export const useInteractions = () => ({ getReferenceProps: (p = {}) => p, getFloatingProps: (p = {}) => p });
+                export const useFloating = () => ({ refs: { setReference: () => {}, setFloating: () => {} }, context: {}, x: 0, y: 0, strategy: "fixed", placement: "bottom", isPositioned: false, middlewareData: {}, update: () => {} });
+              `,
+            };
+          }
           if (args.path === "react") {
             return {
               contents: `

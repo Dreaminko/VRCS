@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { FloatingFocusManager, type Placement } from "@floating-ui/react";
 import { useTranslation } from "react-i18next";
 
-import { detectStickyViewportInsets, useAnchoredPopover } from "../hooks/use-anchored-popover";
 import { useAnimatedPresence } from "../hooks/use-animated-presence";
 import { useBusyMinWidth } from "../hooks/use-busy-min-width";
-import { isImeComposingEvent } from "../lib/ime";
-import { placeAnchoredPopover, type PopoverPreferredSide } from "../lib/popover-placement";
+import {
+  toFloatingPlacement,
+  useFloatingLayer,
+  type PopoverPreferredSide,
+} from "../hooks/use-floating-layer";
 
 const POPCONFIRM_CLOSE_MS = 120;
 const POPCONFIRM_WIDTH = 304;
-const POPCONFIRM_FALLBACK_HEIGHT = 148;
 
 export interface PopconfirmProps {
   open: boolean;
@@ -81,6 +83,21 @@ export function Popconfirm({
   );
 }
 
+function getPopconfirmFallbackPlacements(preferredSide: PopoverPreferredSide): Placement[] {
+  switch (preferredSide) {
+    case "right":
+      return ["left-start", "bottom", "top"];
+    case "left":
+      return ["right-start", "bottom", "top"];
+    case "above":
+      return ["bottom"];
+    case "below":
+    case "auto":
+    default:
+      return ["top"];
+  }
+}
+
 function PopconfirmSurface({
   closing,
   anchorRef,
@@ -98,188 +115,135 @@ function PopconfirmSurface({
 }: Omit<PopconfirmProps, "open"> & { closing: boolean }) {
   const { t } = useTranslation();
   const surfaceRef = useRef<HTMLElement>(null);
+  const arrowRef = useRef<HTMLElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const confirmButtonLock = useBusyMinWidth(busy);
-  const [measuredHeight, setMeasuredHeight] = useState(POPCONFIRM_FALLBACK_HEIGHT);
   const inDialog = Boolean(anchorRef.current?.closest('[role="dialog"]'));
-  const stickyInsets = inDialog
-    ? { viewportTop: 16, viewportBottomInset: 16 }
-    : detectStickyViewportInsets(anchorRef.current);
+  const isHorizontalPreference = preferredSide === "right" || preferredSide === "left";
 
   const requestClose = useCallback(() => {
     if (busy || closing) return;
     onClose();
   }, [busy, closing, onClose]);
 
-  const { anchor, viewport } = useAnchoredPopover({
-    enabled: !closing,
-    anchorSource: anchorRef,
-    popoverRef: surfaceRef,
-    viewportTop: stickyInsets.viewportTop,
-    viewportBottomInset: stickyInsets.viewportBottomInset,
+  const fallbackPlacements = useMemo(
+    () => getPopconfirmFallbackPlacements(preferredSide),
+    [preferredSide],
+  );
+
+  const floating = useFloatingLayer({
+    open: !closing,
     onClose: requestClose,
-  });
-
-  useEffect(() => {
-    const el = surfaceRef.current;
-    if (!el) return;
-    const h = el.offsetHeight;
-    if (h > 0 && Math.abs(h - measuredHeight) > 1) {
-      setMeasuredHeight(h);
-    }
-  });
-
-  useEffect(() => {
-    if (closing) return;
-    const frame = window.requestAnimationFrame(() => {
-      cancelButtonRef.current?.focus({ preventScroll: true });
-    });
-
-    const onPointerDown = (event: PointerEvent) => {
-      if (busy) return;
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (surfaceRef.current?.contains(target)) return;
-      if (inDialog && target instanceof Element && target.classList.contains("api-profile-dialog-backdrop")) {
-        const swallowBackdropMouseDown = (mouseEvent: MouseEvent) => {
-          mouseEvent.preventDefault();
-          mouseEvent.stopPropagation();
-        };
-        window.addEventListener("mousedown", swallowBackdropMouseDown, { capture: true, once: true });
-        window.setTimeout(() => {
-          window.removeEventListener("mousedown", swallowBackdropMouseDown, true);
-        }, 0);
-      }
-      onClose();
-    };
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (isImeComposingEvent(event)) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!busy) onClose();
-        return;
-      }
-      if (event.key !== "Tab" || !surfaceRef.current) return;
-      event.stopPropagation();
-      const focusable = Array.from(
-        surfaceRef.current.querySelectorAll<HTMLElement>("button:not(:disabled)"),
-      );
-      if (focusable.length === 0) {
-        event.preventDefault();
-        return;
-      }
-      const currentIndex = focusable.indexOf(document.activeElement as HTMLElement);
-      event.preventDefault();
-      if (currentIndex === -1) {
-        (event.shiftKey ? focusable[focusable.length - 1] : focusable[0]).focus();
-      } else {
-        const nextIndex = (currentIndex + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length;
-        focusable[nextIndex].focus();
-      }
-    };
-
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("keydown", onKeyDown, true);
-      const targetFocus = returnFocusRef?.current ?? anchorRef.current;
-      const active = document.activeElement;
-      if (!active || active === document.body || surfaceRef.current?.contains(active)) {
-        targetFocus?.focus({ preventScroll: true });
-      }
-    };
-  }, [anchorRef, busy, closing, onClose, returnFocusRef]);
-
-  const isHorizontalPreference = preferredSide === "right" || preferredSide === "left";
-  const resolvedPlacement = placeAnchoredPopover({
-    anchor,
-    popoverWidth: POPCONFIRM_WIDTH,
-    popoverHeight: measuredHeight,
-    viewportWidth: viewport.width,
-    viewportHeight: viewport.height,
-    viewportTop: stickyInsets.viewportTop,
-    viewportBottomInset: stickyInsets.viewportBottomInset,
+    anchor: anchorRef,
+    placement: toFloatingPlacement(preferredSide),
+    fallbackPlacements,
+    offset: isHorizontalPreference ? 10 : 8,
     margin: 16,
-    gap: isHorizontalPreference ? 10 : 8,
-    preferredSide,
-    arrowInset: isHorizontalPreference ? 16 : 18,
-    arrowSize: 10,
+    viewportInsets: inDialog ? { top: 16, bottom: 16 } : "auto",
+    arrowRef,
+    arrowPadding: isHorizontalPreference ? 16 : 18,
+    size: true,
+    hideWhenAnchorHidden: true,
+    dismiss: {
+      enabled: !closing && !busy,
+      escapeKey: true,
+      outsidePressEvent: "pointerdown",
+      outsidePress: (event) => {
+        if (busy) return false;
+        const target = event.target as Node | null;
+        if (inDialog && target instanceof Element && target.classList.contains("api-profile-dialog-backdrop")) {
+          const swallowBackdropMouseDown = (mouseEvent: MouseEvent) => {
+            mouseEvent.preventDefault();
+            mouseEvent.stopPropagation();
+          };
+          window.addEventListener("mousedown", swallowBackdropMouseDown, { capture: true, once: true });
+          window.setTimeout(() => {
+            window.removeEventListener("mousedown", swallowBackdropMouseDown, true);
+          }, 0);
+        }
+        return true;
+      },
+    },
   });
 
-  const style: CSSProperties = resolvedPlacement.side === "right" || resolvedPlacement.side === "left"
-    ? {
-        top: resolvedPlacement.top,
-        left: resolvedPlacement.left,
-        width: resolvedPlacement.width,
-        "--arrow-top": `${resolvedPlacement.arrowTop}px`,
-      } as CSSProperties
-    : resolvedPlacement.side === "below"
-      ? {
-          top: anchor.bottom + 8,
-          left: resolvedPlacement.left,
-          width: resolvedPlacement.width,
-          "--arrow-left": `${resolvedPlacement.arrowLeft}px`,
-        } as CSSProperties
-      : {
-          bottom: viewport.height - (anchor.top - 8),
-          left: resolvedPlacement.left,
-          width: resolvedPlacement.width,
-          "--arrow-left": `${resolvedPlacement.arrowLeft}px`,
-        } as CSSProperties;
+  useLayoutEffect(() => {
+    floating.refs.setFloating(surfaceRef.current);
+  }, [floating.refs]);
+
+  const width = floating.availableSize
+    ? Math.min(POPCONFIRM_WIDTH, Math.max(220, floating.availableSize.width))
+    : POPCONFIRM_WIDTH;
+
+  const isHorizontalSide = floating.side === "right" || floating.side === "left";
+  const style: CSSProperties = {
+    ...floating.positionStyle,
+    width,
+    ...(isHorizontalSide
+      ? { "--arrow-top": `${Math.round(floating.arrowY ?? 16)}px` }
+      : { "--arrow-left": `${Math.round(floating.arrowX ?? 18)}px` }),
+  } as CSSProperties;
 
   const confirmText = confirmLabel ?? t("common.delete");
+  const focusReturnTarget = returnFocusRef?.current ? returnFocusRef : anchorRef;
 
   return createPortal(
-    <section
-      ref={surfaceRef}
-      className={[
-        "popconfirm-surface",
-        `popover-${resolvedPlacement.side}`,
-        tone === "primary" ? "is-primary" : "is-danger",
-        inDialog ? "popconfirm-in-dialog" : "",
-        closing ? "closing" : "",
-      ].filter(Boolean).join(" ")}
-      style={style}
-      role="alertdialog"
-      aria-modal="false"
-      aria-label={title}
-      aria-hidden={closing || undefined}
-      inert={closing || undefined}
+    <FloatingFocusManager
+      context={floating.context}
+      modal={false}
+      disabled={closing}
+      initialFocus={cancelButtonRef}
+      returnFocus={focusReturnTarget}
+      closeOnFocusOut={false}
     >
-      <div className={`popconfirm-body${icon ? "" : " no-icon"}`}>
-        {icon && <span className="popconfirm-icon" aria-hidden="true">{icon}</span>}
-        <div className="popconfirm-copy">
-          <strong>{title}</strong>
-          <p>{message}</p>
+      <section
+        ref={surfaceRef}
+        {...floating.getFloatingProps({
+          className: [
+            "popconfirm-surface",
+            `popover-${floating.side}`,
+            tone === "primary" ? "is-primary" : "is-danger",
+            inDialog ? "popconfirm-in-dialog" : "",
+            closing ? "closing" : "",
+          ].filter(Boolean).join(" "),
+          style,
+          role: "alertdialog",
+          "aria-modal": false,
+          "aria-label": title,
+          "aria-hidden": closing || undefined,
+          inert: closing || undefined,
+        })}
+      >
+        <div className={`popconfirm-body${icon ? "" : " no-icon"}`}>
+          {icon && <span className="popconfirm-icon" aria-hidden="true">{icon}</span>}
+          <div className="popconfirm-copy">
+            <strong>{title}</strong>
+            <p>{message}</p>
+          </div>
         </div>
-      </div>
-      <div className="popconfirm-actions">
-        <button
-          ref={cancelButtonRef}
-          className="secondary-button"
-          type="button"
-          disabled={busy}
-          onClick={requestClose}
-        >
-          {t("common.cancel")}
-        </button>
-        <button
-          ref={confirmButtonLock.ref}
-          style={confirmButtonLock.minWidthStyle}
-          className={tone === "primary" ? "primary-button" : "secondary-button popconfirm-danger-button"}
-          type="button"
-          disabled={busy}
-          onClick={() => void onConfirm()}
-        >
-          {busy ? busyLabel ?? t("common.loading") : confirmText}
-        </button>
-      </div>
-      <i className="popconfirm-arrow" aria-hidden="true" />
-    </section>,
+        <div className="popconfirm-actions">
+          <button
+            ref={cancelButtonRef}
+            className="secondary-button"
+            type="button"
+            disabled={busy}
+            onClick={requestClose}
+          >
+            {t("common.cancel")}
+          </button>
+          <button
+            ref={confirmButtonLock.ref}
+            style={confirmButtonLock.minWidthStyle}
+            className={tone === "primary" ? "primary-button" : "secondary-button popconfirm-danger-button"}
+            type="button"
+            disabled={busy}
+            onClick={() => void onConfirm()}
+          >
+            {busy ? busyLabel ?? t("common.loading") : confirmText}
+          </button>
+        </div>
+        <i ref={arrowRef} className="popconfirm-arrow" aria-hidden="true" />
+      </section>
+    </FloatingFocusManager>,
     document.body,
   );
 }

@@ -13,7 +13,6 @@
   transform-origin: top left;
 }
 .subtitle-context-menu.above {
-  transform: translateY(-100%);
   transform-origin: bottom left;
   animation-name: vrcs-menu-pop-in-above;
 }
