@@ -13,31 +13,25 @@ import type {
   TranslationStateSnapshot,
   VisibleTranslation,
 } from "./types.ts";
+import {
+  languageSearchText,
+  localizedLanguageName,
+  translationLanguage,
+} from "../shared/lib/language-catalog.ts";
 import { computeLanSubtitleRubyHint } from "./ruby.ts";
 
-export const LANG_NAMES: Readonly<Record<string, string>> = {
-  "zh-Hans": "简体中文",
-  "zh-Hant": "繁體中文",
-  zh: "中文",
-  en: "English",
-  ja: "日本語",
-  ko: "한국어",
-  ru: "Русский",
-  fr: "Français",
-  de: "Deutsch",
-  es: "Español",
-  "pt-BR": "Português (BR)",
-  pt: "Português",
-  it: "Italiano",
-  th: "ไทย",
-  vi: "Tiếng Việt",
-  id: "Bahasa Indonesia",
-  ar: "العربية",
-  tr: "Türkçe",
-};
+export function langLabel(code: string, locale = "en-US"): string {
+  return localizedLanguageName(code, locale);
+}
 
-export function langLabel(code: string): string {
-  return LANG_NAMES[code] || code;
+export function langSearchText(code: string, locale = "en-US"): string {
+  const trimmed = code.trim();
+  if (!trimmed) return "";
+  const language = translationLanguage(trimmed);
+  if (language) return languageSearchText(language, locale);
+  const localized = localizedLanguageName(trimmed, locale);
+  const english = localizedLanguageName(trimmed, "en-US");
+  return english !== localized ? `${localized} ${english} ${trimmed}` : `${localized} ${trimmed}`;
 }
 
 export function contentLanguageTag(code?: string | null): string {

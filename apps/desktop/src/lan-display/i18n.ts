@@ -7,40 +7,6 @@ import zhCN from "../i18n/locales/zh-CN.json";
 import zhHant from "../i18n/locales/zh-Hant.json";
 import type { LanLocale } from "./types.ts";
 
-export const LANG_NAMES: Readonly<Record<string, string>> = {
-  "zh-Hans": "简体中文",
-  "zh-Hant": "繁體中文",
-  zh: "中文",
-  en: "English",
-  ja: "日本語",
-  ko: "한국어",
-  ru: "Русский",
-  fr: "Français",
-  de: "Deutsch",
-  es: "Español",
-  "pt-BR": "Português (BR)",
-  pt: "Português",
-  it: "Italiano",
-  th: "ไทย",
-  vi: "Tiếng Việt",
-  id: "Bahasa Indonesia",
-  ar: "العربية",
-  tr: "Türkçe",
-};
-
-export function langLabel(code: string): string {
-  return LANG_NAMES[code] || code;
-}
-
-export function contentLanguageTag(code: string | null | undefined): string | undefined {
-  if (!code) return undefined;
-  const trimmed = String(code).trim();
-  if (!trimmed || ["auto", "und", "unknown"].includes(trimmed.toLowerCase())) {
-    return undefined;
-  }
-  return trimmed.replaceAll("_", "-");
-}
-
 function pickCompanionBundle(doc: {
   translation: {
     lanDisplay: Record<string, string>;

@@ -1,9 +1,9 @@
 import { useTranslation } from "react-i18next";
-import { Loader2, X } from "lucide-react";
+import { Cpu, Languages, Loader2, Trash2, X } from "lucide-react";
 
 import { DropdownField } from "../../shared/ui/DropdownField.tsx";
 import type { DropdownOption } from "../../shared/ui/DropdownField.tsx";
-import { langLabel } from "../helpers.ts";
+import { langLabel, langSearchText } from "../helpers.ts";
 import type {
   TranslationDraftState,
   TranslationMode,
@@ -34,7 +34,8 @@ export function TranslationPanel({
   onUpdateDraft,
   onCommit,
 }: TranslationPanelProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage || i18n.language || "en-US";
 
   const activeKind = translationState.language_session?.kind;
   const activePresetId =
@@ -186,8 +187,8 @@ export function TranslationPanel({
 
       const langOptions: DropdownOption[] = allowedLangs.map((code) => ({
         value: code,
-        label: langLabel(code),
-        description: code,
+        label: langLabel(code, locale),
+        searchText: langSearchText(code, locale),
       }));
       const routeOptions: DropdownOption[] = [
         { value: "__default__", label: t("lanDisplay.defaultRoute") },
@@ -203,7 +204,7 @@ export function TranslationPanel({
 
       return (
         <div key={`${groupKey}-${idx}`} className="target-row">
-          <div className="target-row-controls">
+          <div className="target-row-head">
             <DropdownField
               label={
                 groupKey === "speaker_targets"
@@ -212,6 +213,7 @@ export function TranslationPanel({
               }
               value={target.target_language}
               options={langOptions}
+              icon={<Languages size={14} />}
               floating
               floatingLayer="dialog"
               searchable={langOptions.length > 8}
@@ -219,10 +221,27 @@ export function TranslationPanel({
               emptyLabel={t("lanDisplay.searchEmpty")}
               onChange={(val) => handleChangeTargetLang(groupKey, idx, val)}
             />
+            {targets.length > 1 && (
+              <button
+                type="button"
+                className="target-remove-btn"
+                data-action="remove-target"
+                data-group={groupKey}
+                data-idx={idx}
+                aria-label={t("lanDisplay.removeTarget")}
+                title={t("lanDisplay.removeTarget")}
+                onClick={() => handleRemoveTarget(groupKey, idx)}
+              >
+                <Trash2 size={15} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <div className="target-row-controls">
             <DropdownField
               label={t("lanDisplay.defaultRoute")}
               value={routeValue}
               options={routeOptions}
+              icon={<Cpu size={14} />}
               floating
               floatingLayer="dialog"
               searchable={routeOptions.length > 8}
@@ -240,18 +259,6 @@ export function TranslationPanel({
               />
             )}
           </div>
-          {targets.length > 1 && (
-            <button
-              type="button"
-              className="secondary-btn compact"
-              data-action="remove-target"
-              data-group={groupKey}
-              data-idx={idx}
-              onClick={() => handleRemoveTarget(groupKey, idx)}
-            >
-              {t("lanDisplay.removeTarget")}
-            </button>
-          )}
         </div>
       );
     });
@@ -313,10 +320,10 @@ export function TranslationPanel({
               </button>
               {presets.map((p) => {
                 const spkSummary = (p.speaker_targets || [])
-                  .map((x) => langLabel(x.target_language))
+                  .map((x) => langLabel(x.target_language, locale))
                   .join(", ");
                 const micSummary = (p.microphone_targets || [])
-                  .map((x) => langLabel(x.target_language))
+                  .map((x) => langLabel(x.target_language, locale))
                   .join(", ");
                 return (
                   <button

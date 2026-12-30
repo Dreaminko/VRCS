@@ -10,10 +10,13 @@ import {
 } from "../src/settings/connections-collapse.ts";
 import { DEFAULT_RUBY_SETTINGS, normalizeRubySettings } from "../src/shared/protocol/ruby.ts";
 import { parseSubtitleStreamMessage } from "../src/subtitles/subtitle-stream.ts";
+import { translationLanguage } from "../src/shared/lib/language-catalog.ts";
 import {
   collectSubtitleTranslations,
   computeComposerSendState,
   isChatTranslationStale,
+  langLabel,
+  langSearchText,
 } from "../src/lan-display/helpers.ts";
 import { defaultPrefs, parsePrefsJson } from "../src/lan-display/prefs.ts";
 import { fitRecentCompactGroups } from "../src/lan-display/scroll-guards.ts";
@@ -151,6 +154,53 @@ test("LAN display helpers handle grouped translations, stale chatbox translation
 
   assert.equal(fitRecentCompactGroups([40, 50, 60], 130, 14), 2);
   assert.equal(fitRecentCompactGroups([200], 100, 14), 1);
+});
+
+test("LAN display language catalog lookup, localized labels, and multilingual search handle lowercase PLaMo codes", () => {
+  assert.equal(translationLanguage("zh-hans")?.code, "zh-Hans");
+  assert.equal(translationLanguage("ZH-HANT")?.code, "zh-Hant");
+  assert.equal(translationLanguage("pt-br")?.code, "pt-BR");
+
+  assert.equal(langLabel("zh-hans", "zh-CN"), langLabel("zh-Hans", "zh-CN"));
+  assert.notEqual(langLabel("zh-hans", "zh-CN"), "zh-hans");
+  assert.notEqual(langLabel("zh-hant", "en-US"), "zh-hant");
+  assert.notEqual(langLabel("ja", "zh-CN"), "ja");
+  assert.notEqual(langLabel("sw", "zh-CN"), "sw");
+  assert.equal(langLabel("  ", "en-US"), "");
+
+  const zhHansSearch = langSearchText("zh-hans", "en-US");
+  assert.ok(zhHansSearch.includes("简体中文"));
+  assert.ok(zhHansSearch.includes("Chinese (Simplified)"));
+  assert.ok(zhHansSearch.includes("zh-Hans"));
+
+  const swSearch = langSearchText("sw", "zh-CN");
+  assert.ok(swSearch.includes("Swahili"));
+  assert.ok(swSearch.includes("sw"));
+});
+
+test("LAN display language selectors, landscape dropdowns, and UI language switcher follow expected invariants", () => {
+  const translationPanel = fs.readFileSync(
+    path.join(LAN_DISPLAY_SRC, "components/TranslationPanel.tsx"),
+    "utf8",
+  );
+  const chatboxComposer = fs.readFileSync(
+    path.join(LAN_DISPLAY_SRC, "components/ChatboxComposer.tsx"),
+    "utf8",
+  );
+  const viewSettings = fs.readFileSync(
+    path.join(LAN_DISPLAY_SRC, "components/ViewSettingsPanel.tsx"),
+    "utf8",
+  );
+  const lanI18n = fs.readFileSync(path.join(LAN_DISPLAY_SRC, "i18n.ts"), "utf8");
+
+  assert.doesNotMatch(translationPanel, /description:\s*code/);
+  assert.doesNotMatch(chatboxComposer, /description:\s*(?:code|prefTarget)/);
+  assert.ok(chatboxComposer.includes("floating={!landscapeMode}"));
+  assert.ok(viewSettings.includes('"简体中文"'));
+  assert.ok(viewSettings.includes('"繁體中文"'));
+  assert.ok(viewSettings.includes('"日本語"'));
+  assert.ok(viewSettings.includes('"English"'));
+  assert.equal(lanI18n.includes("LANG_NAMES"), false);
 });
 
 test("LAN display Vite entry, styles, locales, and built bundle uphold CSP, viewport, and 4-locale parity", () => {

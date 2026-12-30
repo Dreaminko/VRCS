@@ -2002,6 +2002,7 @@ export function LanDisplayApp() {
         <ChatboxComposer
           visible={composerVisible}
           detailsOpen={composerDetailsOpen}
+          landscapeMode={landscapeMode}
           shellRef={composerShellRef}
           inputRef={composerInputRef}
           chatDraft={chatDraft}

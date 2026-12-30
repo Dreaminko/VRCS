@@ -84,7 +84,8 @@ function BubbleContent({
   rubyEnabled: boolean;
   rubyScript: JaRubyScript;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage || i18n.language || "en-US";
 
   const origRuby = resolveRubyClassName(
     originalText,
@@ -116,7 +117,7 @@ function BubbleContent({
               </small>
             )}
             {showLangTag && (
-              <span className="trans-lang-tag">{langLabel(tr.target_language)}</span>
+              <span className="trans-lang-tag">{langLabel(tr.target_language, locale)}</span>
             )}
             <RubyRuns text={tr.text} runs={r.runs} streaming={tr.streaming} />
           </div>
