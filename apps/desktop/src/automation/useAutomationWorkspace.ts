@@ -11,19 +11,57 @@ import type {
   AutomationUndoInfo,
 } from "./types";
 
+interface AutomationWorkspaceCache {
+  rules: AutomationRule[];
+  paused: boolean;
+  undo: AutomationUndoInfo | null;
+  context: AutomationContext | null;
+  loaded: boolean;
+}
+
+let cachedWorkspace: AutomationWorkspaceCache | null = null;
+let workspaceVersion = 0;
+
+export function resetAutomationWorkspaceCache(): void {
+  cachedWorkspace = null;
+  workspaceVersion += 1;
+}
+
+function updateCachedWorkspace(patch: Partial<AutomationWorkspaceCache>): void {
+  workspaceVersion += 1;
+  cachedWorkspace = {
+    rules: cachedWorkspace?.rules ?? [],
+    paused: cachedWorkspace?.paused ?? false,
+    undo: cachedWorkspace?.undo ?? null,
+    context: cachedWorkspace?.context ?? null,
+    loaded: cachedWorkspace?.loaded ?? false,
+    ...patch,
+  };
+}
+
 function formatError(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
 }
 
 export function useAutomationWorkspace(active: boolean) {
-  const [rules, setRules] = useState<AutomationRule[]>([]);
-  const [paused, setPaused] = useState(false);
-  const [undo, setUndo] = useState<AutomationUndoInfo | null>(null);
-  const [context, setContext] = useState<AutomationContext | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [rules, setRules] = useState<AutomationRule[]>(() => cachedWorkspace?.rules ?? []);
+  const [paused, setPaused] = useState(() => cachedWorkspace?.paused ?? false);
+  const [undo, setUndo] = useState<AutomationUndoInfo | null>(() => cachedWorkspace?.undo ?? null);
+  const [context, setContext] = useState<AutomationContext | null>(() => cachedWorkspace?.context ?? null);
+  const [loaded, setLoaded] = useState(() => cachedWorkspace?.loaded ?? false);
+  const [loading, setLoading] = useState(() => active && !(cachedWorkspace?.loaded ?? false));
   const [error, setError] = useState<string | null>(null);
   const rulesRef = useRef(rules);
   rulesRef.current = rules;
+  const mountedRef = useRef(true);
+  const refreshSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const clearError = useCallback(() => {
     setError(null);
@@ -34,18 +72,34 @@ export function useAutomationWorkspace(active: boolean) {
   }, []);
 
   const refresh = useCallback(async () => {
+    const requestSeq = ++refreshSeqRef.current;
+    const requestVersion = ++workspaceVersion;
     try {
       setLoading(true);
       const data = await automationApi.list();
-      setRules(data.automations);
-      setPaused(data.paused);
-      setUndo(data.undo);
-      setContext(data.context);
+      if (requestVersion !== workspaceVersion) return;
+      const nextCache: AutomationWorkspaceCache = {
+        rules: data.automations,
+        paused: data.paused,
+        undo: data.undo,
+        context: data.context,
+        loaded: true,
+      };
+      cachedWorkspace = nextCache;
+      if (!mountedRef.current) return;
+      setRules(nextCache.rules);
+      setPaused(nextCache.paused);
+      setUndo(nextCache.undo);
+      setContext(nextCache.context);
+      setLoaded(true);
       setError(null);
     } catch (reason) {
+      if (!mountedRef.current || requestSeq !== refreshSeqRef.current) return;
       setError(formatError(reason));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && requestSeq === refreshSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -65,7 +119,11 @@ export function useAutomationWorkspace(active: boolean) {
     setError(null);
     try {
       const created = await automationApi.create(input);
-      setRules((prev) => [...prev, created]);
+      setRules((prev) => {
+        const next = [...prev, created];
+        updateCachedWorkspace({ rules: next });
+        return next;
+      });
       return created;
     } catch (reason) {
       setError(formatError(reason));
@@ -77,7 +135,11 @@ export function useAutomationWorkspace(active: boolean) {
     setError(null);
     try {
       const updated = await automationApi.update(id, input);
-      setRules((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      setRules((prev) => {
+        const next = prev.map((item) => (item.id === id ? updated : item));
+        updateCachedWorkspace({ rules: next });
+        return next;
+      });
       return updated;
     } catch (reason) {
       setError(formatError(reason));
@@ -87,11 +149,19 @@ export function useAutomationWorkspace(active: boolean) {
 
   const toggleRule = useCallback(async (id: string, enabled: boolean) => {
     setError(null);
-    setRules((prev) => prev.map((item) => (item.id === id ? { ...item, enabled } : item)));
+    setRules((prev) => {
+      const next = prev.map((item) => (item.id === id ? { ...item, enabled } : item));
+      updateCachedWorkspace({ rules: next });
+      return next;
+    });
     try {
       await automationApi.setEnabled(id, enabled);
     } catch (reason) {
-      setRules((prev) => prev.map((item) => (item.id === id ? { ...item, enabled: !enabled } : item)));
+      setRules((prev) => {
+        const next = prev.map((item) => (item.id === id ? { ...item, enabled: !enabled } : item));
+        updateCachedWorkspace({ rules: next });
+        return next;
+      });
       setError(formatError(reason));
       throw reason;
     }
@@ -101,7 +171,11 @@ export function useAutomationWorkspace(active: boolean) {
     setError(null);
     try {
       await automationApi.delete(id);
-      setRules((prev) => prev.filter((item) => item.id !== id));
+      setRules((prev) => {
+        const next = prev.filter((item) => item.id !== id);
+        updateCachedWorkspace({ rules: next });
+        return next;
+      });
     } catch (reason) {
       setError(formatError(reason));
       throw reason;
@@ -114,16 +188,19 @@ export function useAutomationWorkspace(active: boolean) {
     setRules((prev) => {
       previousRules = prev;
       const byId = new Map(prev.map((rule) => [rule.id, rule]));
-      return ids
+      const next = ids
         .map((id, index) => {
           const rule = byId.get(id);
           return rule ? { ...rule, sort_order: index } : null;
         })
         .filter((rule): rule is AutomationRule => rule !== null);
+      updateCachedWorkspace({ rules: next });
+      return next;
     });
     try {
       await automationApi.reorder(ids);
     } catch (reason) {
+      updateCachedWorkspace({ rules: previousRules });
       setRules(previousRules);
       setError(formatError(reason));
       throw reason;
@@ -134,6 +211,7 @@ export function useAutomationWorkspace(active: boolean) {
     setError(null);
     try {
       const res = await automationApi.setPaused(nextPaused);
+      updateCachedWorkspace({ paused: res.paused });
       setPaused(res.paused);
     } catch (reason) {
       setError(formatError(reason));
@@ -145,6 +223,7 @@ export function useAutomationWorkspace(active: boolean) {
     setError(null);
     try {
       const res = await automationApi.runNow(id);
+      updateCachedWorkspace({ undo: res.undo });
       setUndo(res.undo);
       return res.run;
     } catch (reason) {
@@ -161,7 +240,10 @@ export function useAutomationWorkspace(active: boolean) {
     setError(null);
     try {
       const res = await automationApi.undo();
-      if (res.undone) setUndo(null);
+      if (res.undone) {
+        updateCachedWorkspace({ undo: null });
+        setUndo(null);
+      }
       return res;
     } catch (reason) {
       setError(formatError(reason));
@@ -178,6 +260,7 @@ export function useAutomationWorkspace(active: boolean) {
     paused,
     undo,
     context,
+    loaded,
     loading,
     error,
     clearError,
