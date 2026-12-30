@@ -33,7 +33,9 @@ pub(crate) use spec::{
     BudgetWireStyle, EffortWireStyle, HttpErrorClassification, LlmHooks, ThinkingControl,
     check_max_serialized_body,
 };
-pub(crate) use validation::{ProfileValidationError, validate_profile, validate_profile_fields};
+pub(crate) use validation::{
+    ProfileValidationError, is_allowed_lan_ip, validate_profile, validate_profile_fields,
+};
 
 pub(crate) fn llm_hooks(provider: &str) -> &'static LlmHooks {
     endpoint(provider).map_or(&LlmHooks::DEFAULT, |spec| spec.llm)

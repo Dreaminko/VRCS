@@ -17,33 +17,7 @@ pub struct DiscoveredLanServer {
     pub caps: Vec<String>,
 }
 
-/// Allows loopback, RFC 1918 private ranges, link-local, IPv6 ULA, and
-/// CGNAT `100.64.0.0/10` (Tailscale / ZeroTier virtual LANs).
-pub(crate) fn is_allowed_lan_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_allowed_lan_ipv4(v4),
-        IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return is_allowed_lan_ipv4(mapped);
-            }
-            if v6.is_loopback() {
-                return true;
-            }
-            let first = v6.segments()[0];
-            // ULA fc00::/7 or link-local fe80::/10
-            (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
-        }
-    }
-}
-
-fn is_allowed_lan_ipv4(v4: Ipv4Addr) -> bool {
-    let o = v4.octets();
-    v4.is_loopback()
-        || v4.is_private()
-        || v4.is_link_local()
-        // 100.64.0.0/10 (RFC 6598 CGNAT — Tailscale / ZeroTier)
-        || (o[0] == 100 && (64..=127).contains(&o[1]))
-}
+pub(crate) use crate::providers::is_allowed_lan_ip;
 
 fn is_benchmark_or_fake_ip(v4: Ipv4Addr) -> bool {
     let o = v4.octets();
