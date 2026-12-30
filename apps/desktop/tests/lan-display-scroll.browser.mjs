@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
-const webDir = join(testDirectory, "../../../core/src/lan_display/web");
+const webDir = join(testDirectory, "../dist/lan-display");
 
 const browser = [
   "/usr/bin/google-chrome",
@@ -87,9 +87,9 @@ test("LAN display stage and compact scroll mode stay pinned at bottom across bur
 
   const [indexHtml, appCss, appJs, iconSvg] = await Promise.all([
     readFile(join(webDir, "index.html")),
-    readFile(join(webDir, "app.css")),
-    readFile(join(webDir, "app.js")),
-    readFile(join(webDir, "icon.svg")),
+    readFile(join(webDir, "assets/app.css")),
+    readFile(join(webDir, "assets/app.js")),
+    readFile(join(webDir, "assets/icon.svg")),
   ]);
 
   try {
@@ -404,6 +404,7 @@ test("LAN display stage and compact scroll mode stay pinned at bottom across bur
 
         // Restore md scale
         document.querySelector('[data-action="open-panel"][data-panel="view"]').click();
+        await new Promise((r) => setTimeout(r, 30));
         document.querySelector('[data-action="set-pref"][data-key="scale"][data-val="md"]').click();
         document.querySelector('[data-action="close-panel"]').click();
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));

@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -219,7 +219,25 @@ export function validateLocalization(repositoryRoot = defaultRepositoryRoot) {
     }
   }
 
-  for (const sourceFile of sourceFilesWithTranslationKeys) {
+  function collectSourceFiles(directory, output = []) {
+    if (!existsSync(directory)) return output;
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const fullPath = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        collectSourceFiles(fullPath, output);
+      } else if (/\.(?:ts|tsx)$/.test(entry.name) && !entry.name.endsWith(".d.ts")) {
+        output.push(relative(repositoryRoot, fullPath).replaceAll("\\", "/"));
+      }
+    }
+    return output;
+  }
+
+  const allSourceFiles = [
+    ...sourceFilesWithTranslationKeys,
+    ...collectSourceFiles(join(repositoryRoot, "apps", "desktop", "src", "lan-display")).sort(),
+  ];
+
+  for (const sourceFile of allSourceFiles) {
     const path = join(repositoryRoot, ...sourceFile.split("/"));
     const source = readFileSync(path, "utf8");
     for (const match of source.matchAll(/\b(?:t|translate)\("([^"]+)"/g)) {

@@ -37,6 +37,9 @@ test("allows token definitions in base.css :root blocks and flags literals outsi
   --surface: #2f343e;
   --surface-subtle: #353b47;
 }
+:root[data-theme="oled"] {
+  --surface: #0e1116;
+}
 #root {
   background: var(--surface);
 }
@@ -48,7 +51,7 @@ button:focus-visible {
     (root) => {
       const result = validateStyles(root);
       assert.equal(result.errors.length, 1);
-      assert.match(result.errors[0], /base\.css:14/);
+      assert.match(result.errors[0], /base\.css:17/);
       assert.match(result.errors[0], /rgba\(116, 214, 255, 0\.58\)/);
     },
   );

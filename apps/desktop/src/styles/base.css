@@ -227,6 +227,68 @@
   --brand-plate-surface: #e4e9f0;
 }
 
+:root[data-theme="oled"] {
+  color-scheme: dark;
+  --canvas: #000000;
+  --surface: #0e1116;
+  --surface-subtle: #151a22;
+  --surface-elevated: #1b212b;
+  --surface-fill-block: #13171f;
+  --surface-fill-block-hover: #1b212b;
+  --text: #e7ebf0;
+  --text-secondary: #9fa7b5;
+  --text-quiet: #737b8a;
+  --border: #1d232d;
+  --border-strong: #2c3442;
+  --primary: #3fb9ec;
+  --primary-hover: #2ba6db;
+  --primary-ink: #7fd8ff;
+  --on-primary: #0d2532;
+  --primary-soft: rgba(63, 185, 236, 0.15);
+  --primary-softer: rgba(63, 185, 236, 0.08);
+  --primary-ring: rgba(63, 185, 236, 0.28);
+  --primary-ring-soft: rgba(63, 185, 236, 0.20);
+  --primary-ring-subtle: rgba(63, 185, 236, 0.18);
+  --primary-border: rgba(63, 185, 236, 0.52);
+  --primary-border-subtle: rgba(63, 185, 236, 0.40);
+  --primary-selection: rgba(63, 185, 236, 0.18);
+  --neutral-ring: rgba(115, 123, 138, 0.18);
+  --success: #a1c181;
+  --success-soft: rgba(161, 193, 129, 0.14);
+  --error: #e7878c;
+  --error-soft: rgba(231, 135, 140, 0.13);
+  --error-border: #6d3c40;
+  --error-ring: rgba(231, 135, 140, 0.22);
+  --warning: #dec184;
+  --warning-soft: rgba(222, 193, 132, 0.13);
+  --warning-border: #5d4c2f;
+  --warning-ring: rgba(222, 193, 132, 0.2);
+  --overlay-shadow: 0 16px 48px rgba(0, 0, 0, 0.72);
+  --control-shadow: none;
+  --control-focus-shadow: 0 0 0 3px rgba(63, 185, 236, 0.28);
+  --shadow-subtle: 0 1px 3px rgba(0, 0, 0, 0.55);
+  --shadow-surface: 0 16px 44px rgba(0, 0, 0, 0.72);
+  --shadow-floating-ambient: 0 12px 32px rgba(0, 0, 0, 0.75);
+  --shadow-floating: var(--shadow-floating-ambient);
+  --shadow-tooltip: 0 12px 32px rgba(0, 0, 0, 0.78), 0 1px 3px rgba(0, 0, 0, 0.48);
+  --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.6);
+  --scrim: rgba(0, 0, 0, 0.72);
+  --scrim-subtle: rgba(0, 0, 0, 0.52);
+  --focus-ring: rgba(63, 185, 236, 0.28);
+  --focus-outline: rgba(63, 185, 236, 0.62);
+  --scrollbar-thumb-rest: rgba(63, 185, 236, 0.20);
+  --scrollbar-thumb: rgba(63, 185, 236, 0.42);
+  --scrollbar-thumb-hover: rgba(63, 185, 236, 0.64);
+  --scrollbar-thumb-active: rgba(63, 185, 236, 0.82);
+  --scrollbar-thumb-subtle: rgba(63, 185, 236, 0.30);
+  --scrollbar-thumb-subtle-hover: rgba(63, 185, 236, 0.50);
+  --selection-background: #273244;
+  --surface-hover: rgba(255, 255, 255, 0.08);
+  --surface-selected: #252d3b;
+  --brand-plate-text: #1d2834;
+  --brand-plate-surface: #e4e9f0;
+}
+
 :lang(zh-CN),
 :lang(zh-SG),
 :lang(zh-Hans) {
