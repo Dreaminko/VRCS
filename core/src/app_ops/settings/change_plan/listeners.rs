@@ -1,11 +1,16 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use ring::rand::{SecureRandom, SystemRandom};
+
 use crate::app_ops::chatbox::osc_inbound_callback;
 use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult};
-use crate::config::{AppConfig, ExternalApiConfig, LanServerConfig, McpConfig, OscConfig};
+use crate::config::{
+    AppConfig, ExternalApiConfig, LanDisplayConfig, LanServerConfig, McpConfig, OscConfig,
+};
 use crate::credentials;
 use crate::external_api::ExternalApiRuntimeStatus;
+use crate::lan_display::LanDisplayRuntimeStatus;
 use crate::lan_server::LanServerRuntimeStatus;
 use crate::runtime::{AppState, McpRuntimeStatus};
 
@@ -15,14 +20,16 @@ enum ListenerKind {
     Mcp,
     LanServer,
     OscInbound,
+    LanDisplay,
 }
 
 impl ListenerKind {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::ExternalApi,
         Self::Mcp,
         Self::LanServer,
         Self::OscInbound,
+        Self::LanDisplay,
     ];
 
     fn index(self) -> usize {
@@ -31,6 +38,7 @@ impl ListenerKind {
             Self::Mcp => 1,
             Self::LanServer => 2,
             Self::OscInbound => 3,
+            Self::LanDisplay => 4,
         }
     }
 
@@ -43,6 +51,7 @@ impl ListenerKind {
                 current.osc.inbound != candidate.osc.inbound
                     || (candidate.osc.inbound.enabled && current.osc.port != candidate.osc.port)
             }
+            Self::LanDisplay => current.lan_display != candidate.lan_display,
         }
     }
 
@@ -52,6 +61,7 @@ impl ListenerKind {
             Self::Mcp => "settings.mcp_reload_failed",
             Self::LanServer => "settings.lan_server_reload_failed",
             Self::OscInbound => "settings.osc_inbound_reload_failed",
+            Self::LanDisplay => "settings.lan_display_reload_failed",
         }
     }
 
@@ -72,7 +82,7 @@ impl ListenerKind {
                 reader: credentials::read_lan_server_token,
                 fallback_code: "lan_server.token_status_failed",
             }),
-            Self::OscInbound => None,
+            Self::OscInbound | Self::LanDisplay => None,
         }
     }
 
@@ -109,6 +119,10 @@ impl ListenerKind {
             Self::Mcp => reload_mcp_runtime(state, &config.mcp, token).await,
             Self::LanServer => reload_lan_server_runtime(state, &config.lan_server, token).await,
             Self::OscInbound => reload_osc_inbound_runtime(state, &config.osc).await,
+            Self::LanDisplay => {
+                let (secret, env_override) = resolve_lan_display_secret(&config.lan_display).await;
+                reload_lan_display_runtime(state, &config.lan_display, secret, env_override).await
+            }
         }
     }
 }
@@ -336,15 +350,83 @@ async fn reload_osc_inbound_runtime(
     .await
 }
 
+pub(crate) async fn resolve_lan_display_secret(
+    config: &LanDisplayConfig,
+) -> (Option<String>, bool) {
+    if !config.enabled || !config.require_auth {
+        return (None, false);
+    }
+    let env_override = credentials::blocking(credentials::lan_display_secret_status)
+        .await
+        .is_ok_and(|status| status.environment_override);
+    if let Ok(Some(existing)) = credentials::blocking(credentials::read_lan_display_secret).await {
+        return (Some(existing), env_override);
+    }
+    let generated = generate_random_secret();
+    let to_store = generated.clone();
+    if let Err(error) =
+        credentials::blocking(move || credentials::write_lan_display_secret(&to_store)).await
+    {
+        tracing::warn!(%error, "LAN display secret could not be persisted in keyring; using session secret");
+    }
+    (Some(generated), false)
+}
+
+pub(crate) fn generate_random_secret() -> String {
+    let mut bytes = [0u8; 32];
+    if SystemRandom::new().fill(&mut bytes).is_err() {
+        let fallback = uuid::Uuid::new_v4();
+        let fallback2 = uuid::Uuid::new_v4();
+        bytes[..16].copy_from_slice(fallback.as_bytes());
+        bytes[16..].copy_from_slice(fallback2.as_bytes());
+    }
+    crate::hex_lower(bytes)
+}
+
+async fn reload_lan_display_runtime(
+    state: &Arc<AppState>,
+    config: &LanDisplayConfig,
+    secret: Option<String>,
+    environment_override: bool,
+) -> Result<(), String> {
+    let mut server = state.integrations.lan_display_server.lock().await;
+    let result = crate::lan_display::reconfigure(
+        &mut server,
+        config,
+        Arc::clone(state),
+        secret,
+        environment_override,
+        state.integrations.shutdown.clone(),
+    )
+    .await;
+    let status = match server.as_ref() {
+        Some(server) => server.status(),
+        None if config.enabled => LanDisplayRuntimeStatus::failed(
+            result
+                .as_ref()
+                .err()
+                .cloned()
+                .unwrap_or_else(|| "LAN display listener is unavailable".into()),
+        ),
+        None => LanDisplayRuntimeStatus::disabled(),
+    };
+    *state
+        .integrations
+        .lan_display_status
+        .write()
+        .expect("LAN display status lock") = status;
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn reload_flags(changes: &ListenerChanges) -> [bool; 4] {
+    fn reload_flags(changes: &ListenerChanges) -> [bool; ListenerKind::ALL.len()] {
         changes.states.map(|entry| entry.reload)
     }
 
-    fn applied_flags(changes: &ListenerChanges) -> [bool; 4] {
+    fn applied_flags(changes: &ListenerChanges) -> [bool; ListenerKind::ALL.len()] {
         changes.states.map(|entry| entry.applied)
     }
 
@@ -353,35 +435,42 @@ mod tests {
         let current = AppConfig::default();
         assert_eq!(
             reload_flags(&ListenerChanges::between(&current, &current)),
-            [false, false, false, false]
+            [false, false, false, false, false]
         );
 
         let mut external_changed = current.clone();
         external_changed.external_api.enabled = !current.external_api.enabled;
         assert_eq!(
             reload_flags(&ListenerChanges::between(&current, &external_changed)),
-            [true, false, false, false]
+            [true, false, false, false, false]
         );
 
         let mut mcp_changed = current.clone();
         mcp_changed.mcp.enabled = !current.mcp.enabled;
         assert_eq!(
             reload_flags(&ListenerChanges::between(&current, &mcp_changed)),
-            [false, true, false, false]
+            [false, true, false, false, false]
         );
 
         let mut lan_changed = current.clone();
         lan_changed.lan_server.enabled = !current.lan_server.enabled;
         assert_eq!(
             reload_flags(&ListenerChanges::between(&current, &lan_changed)),
-            [false, false, true, false]
+            [false, false, true, false, false]
         );
 
         let mut osc_inbound_changed = current.clone();
         osc_inbound_changed.osc.inbound.enabled = !current.osc.inbound.enabled;
         assert_eq!(
             reload_flags(&ListenerChanges::between(&current, &osc_inbound_changed)),
-            [false, false, false, true]
+            [false, false, false, true, false]
+        );
+
+        let mut lan_display_changed = current.clone();
+        lan_display_changed.lan_display.enabled = !current.lan_display.enabled;
+        assert_eq!(
+            reload_flags(&ListenerChanges::between(&current, &lan_display_changed)),
+            [false, false, false, false, true]
         );
 
         // Changing osc.port while inbound is disabled does not reload osc_inbound.
@@ -394,7 +483,7 @@ mod tests {
                 &osc_port_disabled,
                 &osc_port_disabled_next
             )),
-            [false, false, false, false]
+            [false, false, false, false, false]
         );
 
         // Changing osc.port while inbound is enabled reloads osc_inbound.
@@ -407,7 +496,7 @@ mod tests {
                 &osc_port_enabled,
                 &osc_port_enabled_next
             )),
-            [false, false, false, true]
+            [false, false, false, true, false]
         );
     }
 
@@ -417,7 +506,7 @@ mod tests {
             states: [ListenerState {
                 reload: true,
                 applied: false,
-            }; 4],
+            }; ListenerKind::ALL.len()],
         };
 
         let mut apply_order = Vec::new();
@@ -435,9 +524,10 @@ mod tests {
                 ListenerKind::Mcp,
                 ListenerKind::LanServer,
                 ListenerKind::OscInbound,
+                ListenerKind::LanDisplay,
             ]
         );
-        assert_eq!(applied_flags(&changes), [true, true, true, true]);
+        assert_eq!(applied_flags(&changes), [true, true, true, true, true]);
 
         let mut rollback_order = Vec::new();
         changes
@@ -450,13 +540,14 @@ mod tests {
         assert_eq!(
             rollback_order,
             vec![
+                ListenerKind::LanDisplay,
                 ListenerKind::OscInbound,
                 ListenerKind::LanServer,
                 ListenerKind::Mcp,
                 ListenerKind::ExternalApi,
             ]
         );
-        assert_eq!(applied_flags(&changes), [false, false, false, false]);
+        assert_eq!(applied_flags(&changes), [false, false, false, false, false]);
     }
 
     #[tokio::test]
@@ -465,7 +556,7 @@ mod tests {
             states: [ListenerState {
                 reload: true,
                 applied: false,
-            }; 4],
+            }; ListenerKind::ALL.len()],
         };
 
         let mut apply_order = Vec::new();
@@ -496,7 +587,7 @@ mod tests {
                 ListenerKind::LanServer,
             ]
         );
-        assert_eq!(applied_flags(&changes), [true, true, false, false]);
+        assert_eq!(applied_flags(&changes), [true, true, false, false, false]);
 
         let mut rollback_order = Vec::new();
         let rollback_err = changes
@@ -521,10 +612,10 @@ mod tests {
             "mcp rollback failed; external_api rollback failed"
         );
         // Failed rollbacks keep their applied flag set so callers know they were not restored.
-        assert_eq!(applied_flags(&changes), [true, true, false, false]);
+        assert_eq!(applied_flags(&changes), [true, true, false, false, false]);
 
         // A subsequent successful rollback clears the applied flags.
         changes.rollback_with(|_| async { Ok(()) }).await.unwrap();
-        assert_eq!(applied_flags(&changes), [false, false, false, false]);
+        assert_eq!(applied_flags(&changes), [false, false, false, false, false]);
     }
 }

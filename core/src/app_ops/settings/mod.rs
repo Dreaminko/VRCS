@@ -11,12 +11,10 @@ use super::{AppOpError, AppOpErrorKind, AppOpResult};
 
 mod change_plan;
 
-pub(crate) use change_plan::lan_display::{
-    generate_random_secret as generate_lan_display_secret, resolve_lan_display_secret,
-};
 pub(crate) use change_plan::{
-    SettingsChangePlan, SettingsCommitResult, reload_external_api_runtime,
-    reload_lan_server_runtime, reload_mcp_runtime,
+    SettingsChangePlan, SettingsCommitResult,
+    generate_random_secret as generate_lan_display_secret, reload_external_api_runtime,
+    reload_lan_server_runtime, reload_mcp_runtime, resolve_lan_display_secret,
 };
 
 pub(crate) fn config_from_update(update: SettingsUpdate) -> AppConfig {

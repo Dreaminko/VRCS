@@ -19,14 +19,13 @@ use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
+use serde::Serialize;
 use serde_json::json;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::config::{LanDisplayConfig, apply_feature_gates};
-use crate::runtime::{
-    AppState, LanDisplayBoxFuture, LanDisplayRuntimeStatus, LanDisplayServerHandle,
-};
+use crate::runtime::AppState;
 
 use security::AuthManager;
 
@@ -101,6 +100,46 @@ pub(in crate::lan_display) fn map_op_error(error: crate::app_ops::AppOpError) ->
     LanDisplayError::new(status, error.code, error.detail)
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct LanDisplayRuntimeStatus {
+    pub state: &'static str,
+    pub address: Option<String>,
+    pub lan_addresses: Vec<String>,
+    pub connected_clients: usize,
+    pub access_pin: Option<String>,
+    pub qr_token: Option<String>,
+    pub environment_override: bool,
+    pub error: Option<String>,
+}
+
+impl LanDisplayRuntimeStatus {
+    pub fn disabled() -> Self {
+        Self {
+            state: "disabled",
+            address: None,
+            lan_addresses: Vec::new(),
+            connected_clients: 0,
+            access_pin: None,
+            qr_token: None,
+            environment_override: false,
+            error: None,
+        }
+    }
+
+    pub fn failed(error: String) -> Self {
+        Self {
+            state: "failed",
+            address: None,
+            lan_addresses: Vec::new(),
+            connected_clients: 0,
+            access_pin: None,
+            qr_token: None,
+            environment_override: false,
+            error: Some(error),
+        }
+    }
+}
+
 pub(crate) struct LanDisplayServer {
     pub(crate) address: SocketAddr,
     state: Arc<LanDisplayState>,
@@ -109,12 +148,12 @@ pub(crate) struct LanDisplayServer {
 }
 
 impl LanDisplayServer {
-    pub(crate) async fn stop_inner(self) {
+    pub(crate) async fn stop(self) {
         let _ = self.stop_tx.send(true);
         let _ = tokio::time::timeout(STOP_TIMEOUT, self.task).await;
     }
 
-    pub(crate) fn current_status(&self) -> LanDisplayRuntimeStatus {
+    pub(crate) fn status(&self) -> LanDisplayRuntimeStatus {
         let cfg = self.state.effective_lan_display_config();
         let (access_pin, qr_token, environment_override) =
             self.state.auth.summary(cfg.require_auth);
@@ -129,32 +168,25 @@ impl LanDisplayServer {
             error: None,
         }
     }
-}
 
-impl LanDisplayServerHandle for LanDisplayServer {
-    fn address(&self) -> SocketAddr {
-        self.address
-    }
-
-    fn status(&self) -> LanDisplayRuntimeStatus {
-        self.current_status()
-    }
-
-    fn rotate_secret(&self, secret: String, environment_override: bool) -> LanDisplayRuntimeStatus {
+    pub(crate) fn rotate_secret(
+        &self,
+        secret: String,
+        environment_override: bool,
+    ) -> LanDisplayRuntimeStatus {
         self.state.auth.rotate(secret, environment_override);
-        self.current_status()
+        self.status()
     }
 
-    fn sync_auth(&self, secret: Option<String>, environment_override: bool, require_auth: bool) {
+    pub(crate) fn sync_auth(
+        &self,
+        secret: Option<String>,
+        environment_override: bool,
+        require_auth: bool,
+    ) {
         self.state
             .auth
             .sync(secret, environment_override, require_auth);
-    }
-
-    fn stop(self: Box<Self>) -> LanDisplayBoxFuture<'static, ()> {
-        Box::pin(async move {
-            (*self).stop_inner().await;
-        })
     }
 }
 
@@ -280,43 +312,41 @@ fn build_router(state: Arc<LanDisplayState>) -> Router {
         .with_state(state)
 }
 
-pub(crate) fn reconfigure_handle<'a>(
-    server: &'a mut Option<Box<dyn LanDisplayServerHandle>>,
-    config: &'a LanDisplayConfig,
+pub(crate) async fn reconfigure(
+    server: &mut Option<LanDisplayServer>,
+    config: &LanDisplayConfig,
     app: Arc<AppState>,
     secret: Option<String>,
     environment_override: bool,
     shutdown: watch::Receiver<bool>,
-) -> LanDisplayBoxFuture<'a, Result<(), String>> {
-    Box::pin(async move {
-        if !config.enabled {
-            if let Some(previous) = server.take() {
-                previous.stop().await;
-            }
-            return Ok(());
+) -> Result<(), String> {
+    if !config.enabled {
+        if let Some(previous) = server.take() {
+            previous.stop().await;
         }
+        return Ok(());
+    }
 
-        let same_bind = server.as_ref().is_some_and(|current| {
-            config
-                .host
-                .parse::<IpAddr>()
-                .is_ok_and(|ip| SocketAddr::new(ip, config.port) == current.address())
-        });
+    let same_bind = server.as_ref().is_some_and(|current| {
+        config
+            .host
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| SocketAddr::new(ip, config.port) == current.address)
+    });
 
-        if !same_bind {
-            let candidate = start(config, app, secret, environment_override, shutdown)
-                .await?
-                .expect("enabled LAN display returns a server");
-            if let Some(previous) = server.replace(Box::new(candidate)) {
-                previous.stop().await;
-            }
-            return Ok(());
+    if !same_bind {
+        let candidate = start(config, app, secret, environment_override, shutdown)
+            .await?
+            .expect("enabled LAN display returns a server");
+        if let Some(previous) = server.replace(candidate) {
+            previous.stop().await;
         }
+        return Ok(());
+    }
 
-        // Same bind address: keep listener running with zero downtime and sync auth state.
-        if let Some(current) = server.as_ref() {
-            current.sync_auth(secret, environment_override, config.require_auth);
-        }
-        Ok(())
-    })
+    // Same bind address: keep listener running with zero downtime and sync auth state.
+    if let Some(current) = server.as_ref() {
+        current.sync_auth(secret, environment_override, config.require_auth);
+    }
+    Ok(())
 }
