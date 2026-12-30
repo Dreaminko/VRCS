@@ -9,6 +9,7 @@ case "${1:-}" in
     if [ -f /usr/bin/vrcs-desktop ]; then
       chown root:root /usr/bin/vrcs-desktop
       chmod 0755 /usr/bin/vrcs-desktop
+      ln -sf vrcs-desktop /usr/bin/vrcs
     fi
     if [ -f /usr/share/polkit-1/actions/app.vrcs.network-capture.policy ]; then
       chown root:root /usr/share/polkit-1/actions/app.vrcs.network-capture.policy

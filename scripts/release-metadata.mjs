@@ -29,6 +29,7 @@ export function checkProjectVersion(version, root = ".") {
   const manifests = [
     ["apps/desktop/src-tauri/tauri.conf.json", (data) => JSON.parse(data).version],
     ["core/Cargo.toml", tomlVersion],
+    ["apps/cli/Cargo.toml", tomlVersion],
     ["apps/desktop/src-tauri/Cargo.toml", tomlVersion],
     ["apps/desktop/package.json", (data) => JSON.parse(data).version],
   ];
