@@ -43,6 +43,7 @@ export type UseAsyncSearchDomainOptions<TItem, TResult = TItem[]> = {
   fetcher: (signal: AbortSignal) => Promise<TResult>;
   selectItems?: (result: TResult) => TItem[];
   onSuccess?: (result: TResult) => void;
+  onError?: () => void;
   onReset?: () => void;
   onScopeChange?: () => void;
   onBeforeFetch?: () => void;
@@ -76,6 +77,7 @@ export function useAsyncSearchDomain<TItem, TResult = TItem[]>({
   fetcher,
   selectItems,
   onSuccess,
+  onError,
   onReset,
   onScopeChange,
   onBeforeFetch,
@@ -101,6 +103,7 @@ export function useAsyncSearchDomain<TItem, TResult = TItem[]>({
     fetcher,
     selectItems,
     onSuccess,
+    onError,
     onReset,
     onScopeChange,
     onBeforeFetch,
@@ -114,6 +117,7 @@ export function useAsyncSearchDomain<TItem, TResult = TItem[]>({
     fetcher,
     selectItems,
     onSuccess,
+    onError,
     onReset,
     onScopeChange,
     onBeforeFetch,
@@ -160,7 +164,12 @@ export function useAsyncSearchDomain<TItem, TResult = TItem[]>({
       })
       .catch(() => {
         if (requestController.signal.aborted || requestVersion !== versionRef.current) return;
-        setState((prev) => (prev.failed ? prev : { ...prev, failed: true }));
+        latestRef.current.onError?.();
+        setState((prev) => {
+          const nextItems = latestRef.current.emptyItems;
+          if (prev.failed && prev.items === nextItems) return prev;
+          return { ...prev, items: nextItems, failed: true };
+        });
       })
       .finally(() => {
         if (requestVersion === versionRef.current) {
@@ -204,12 +213,34 @@ export function useAsyncSearchDomain<TItem, TResult = TItem[]>({
       };
     }
 
-    if (fetchKeyRef.current !== scopeKey) {
+    const scopeChanged = fetchKeyRef.current !== scopeKey;
+    if (scopeChanged) {
       fetchKeyRef.current = null;
       latestRef.current.onScopeChange?.();
     }
 
-    setState((prev) => (!prev.loading ? prev : { ...prev, loading: false }));
+    const clearInactiveStaleState = !active && scopeChanged;
+    setState((prev) => {
+      const nextItems = clearInactiveStaleState && prev.items.length
+        ? latestRef.current.emptyItems
+        : prev.items;
+      const nextSettledKey = clearInactiveStaleState ? null : prev.settledKey;
+      const nextFailed = scopeChanged ? false : prev.failed;
+      if (
+        prev.items === nextItems
+        && prev.settledKey === nextSettledKey
+        && !prev.loading
+        && prev.failed === nextFailed
+      ) {
+        return prev;
+      }
+      return {
+        items: nextItems,
+        settledKey: nextSettledKey,
+        loading: false,
+        failed: nextFailed,
+      };
+    });
 
     const shouldFetch = active && fetchKeyRef.current !== scopeKey;
     if (shouldFetch) {

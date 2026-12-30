@@ -431,6 +431,181 @@ test("beginExternalRequest aborts and invalidates pagination when domain scope c
   }
 });
 
+test("useAsyncSearchDomain clears stale items on failure, invokes onError, and clears failed state on scope change", async () => {
+  const emptyItems: string[] = [];
+  const manual = createManualTimers();
+  const requests: Array<{ scope: string; signal: AbortSignal; deferred: Deferred<string[]> }> = [];
+  let errorCount = 0;
+  let beforeFetchCount = 0;
+  let scopeChangeCount = 0;
+  const harness = await createAsyncDomainHarness<string>();
+
+  try {
+    const syncScope = (scopeKey: string, active = true) => {
+      harness.render({
+        enabled: true,
+        active,
+        scopeKey,
+        emptyItems,
+        delayMs: 200,
+        fetcher: (signal) => {
+          const deferred = createDeferred<string[]>();
+          requests.push({ scope: scopeKey, signal, deferred });
+          return deferred.promise;
+        },
+        onError: () => {
+          errorCount += 1;
+        },
+        onBeforeFetch: () => {
+          beforeFetchCount += 1;
+        },
+        onScopeChange: () => {
+          scopeChangeCount += 1;
+        },
+      });
+    };
+
+    // Initial query succeeds and populates items.
+    syncScope("first");
+    manual.flushAll();
+    requests[0]!.deferred.resolve(["first-hit"]);
+    await flushMicrotasks();
+
+    assert.deepEqual(harness.current().items, ["first-hit"]);
+    assert.equal(harness.current().failed, false);
+    assert.equal(errorCount, 0);
+
+    // Changing scope while active keeps stale-while-revalidate items during debounce.
+    syncScope("second");
+    assert.deepEqual(harness.current().items, ["first-hit"]);
+    assert.equal(harness.current().pending, true);
+    assert.equal(harness.current().failed, false);
+
+    // Failing the fetch clears stale items back to emptyItems and invokes onError.
+    manual.flushAll();
+    requests[1]!.deferred.reject(new Error("search failed"));
+    await flushMicrotasks();
+
+    assert.equal(harness.current().items, emptyItems);
+    assert.equal(harness.current().failed, true);
+    assert.equal(harness.current().loading, false);
+    assert.equal(harness.current().settledKey, "second");
+    assert.equal(errorCount, 1);
+
+    // Retry transitions cleanly from failed to loading/pending without stale items.
+    const beforeFetchPrior = beforeFetchCount;
+    harness.current().retry();
+    assert.equal(beforeFetchCount, beforeFetchPrior + 1);
+    assert.equal(harness.current().failed, false);
+    assert.equal(harness.current().loading, true);
+    assert.equal(harness.current().pending, true);
+    assert.equal(harness.current().settledKey, null);
+    assert.equal(harness.current().items, emptyItems);
+
+    // Fail the retry as well so failed is true again.
+    requests[2]!.deferred.reject(new Error("still failing"));
+    await flushMicrotasks();
+    assert.equal(harness.current().failed, true);
+    assert.equal(errorCount, 2);
+
+    // Changing scope clears failed immediately even before the debounce timer fires.
+    const scopeChangesPrior = scopeChangeCount;
+    syncScope("third");
+    assert.equal(scopeChangeCount, scopeChangesPrior + 1);
+    assert.equal(harness.current().failed, false);
+    assert.equal(harness.current().pending, true);
+    assert.equal(harness.current().items, emptyItems);
+
+    // Cancelling an in-flight request before rejection must not invoke onError.
+    manual.flushAll();
+    harness.current().cancel();
+    requests[3]!.deferred.reject(new Error("aborted"));
+    await flushMicrotasks();
+    assert.equal(errorCount, 2);
+    assert.equal(harness.current().failed, false);
+  } finally {
+    harness.unmount();
+    manual.restore();
+  }
+});
+
+test("useAsyncSearchDomain clears stale items and settledKey on inactive scope changes and mid-debounce tab switches", async () => {
+  const emptyItems: string[] = [];
+  const manual = createManualTimers();
+  const requests: Array<{ scope: string; signal: AbortSignal; deferred: Deferred<string[]> }> = [];
+  const harness = await createAsyncDomainHarness<string>();
+
+  try {
+    const syncScope = (scopeKey: string, active: boolean) => {
+      harness.render({
+        enabled: true,
+        active,
+        scopeKey,
+        emptyItems,
+        delayMs: 200,
+        fetcher: (signal) => {
+          const deferred = createDeferred<string[]>();
+          requests.push({ scope: scopeKey, signal, deferred });
+          return deferred.promise;
+        },
+      });
+    };
+
+    // Settle initial query on active tab.
+    syncScope("alpha", true);
+    manual.flushAll();
+    requests[0]!.deferred.resolve(["alpha-hit"]);
+    await flushMicrotasks();
+    assert.deepEqual(harness.current().items, ["alpha-hit"]);
+    assert.equal(harness.current().settledKey, "alpha");
+
+    // Switching away with the same scope keeps settled items intact.
+    syncScope("alpha", false);
+    assert.deepEqual(harness.current().items, ["alpha-hit"]);
+    assert.equal(harness.current().settledKey, "alpha");
+
+    // Changing scope while inactive clears stale items and settledKey immediately.
+    syncScope("beta", false);
+    assert.equal(harness.current().items, emptyItems);
+    assert.equal(harness.current().settledKey, null);
+    assert.equal(manual.pendingCount(), 0);
+
+    // Returning to the tab starts in empty-loading (pending) state and fetches the new scope.
+    syncScope("beta", true);
+    assert.equal(harness.current().items, emptyItems);
+    assert.equal(harness.current().pending, true);
+    assert.equal(manual.pendingCount(), 1);
+    manual.flushAll();
+    requests[1]!.deferred.resolve(["beta-hit"]);
+    await flushMicrotasks();
+    assert.deepEqual(harness.current().items, ["beta-hit"]);
+    assert.equal(harness.current().settledKey, "beta");
+
+    // Change scope while active (stale-while-revalidate during debounce), then switch away mid-debounce.
+    syncScope("gamma", true);
+    assert.deepEqual(harness.current().items, ["beta-hit"]);
+    assert.equal(harness.current().pending, true);
+    assert.equal(manual.pendingCount(), 1);
+
+    syncScope("gamma", false);
+    assert.equal(harness.current().items, emptyItems);
+    assert.equal(harness.current().settledKey, null);
+    assert.equal(manual.pendingCount(), 0);
+
+    // Returning to the tab shows empty-loading state instead of prior-query items.
+    syncScope("gamma", true);
+    assert.equal(harness.current().items, emptyItems);
+    assert.equal(harness.current().pending, true);
+    assert.equal(
+      isEmptyAsyncDomainLoading(true, harness.current().items.length, harness.current()),
+      true,
+    );
+  } finally {
+    harness.unmount();
+    manual.restore();
+  }
+});
+
 test("shared async domain loading helpers compute busy and empty-loading flags consistently", () => {
   assert.equal(isAsyncDomainBusy({ pending: false, loading: false }), false);
   assert.equal(isAsyncDomainBusy({ pending: true, loading: false }), true);

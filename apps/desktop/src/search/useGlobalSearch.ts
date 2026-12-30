@@ -111,7 +111,10 @@ function useSubtitleSearchPagination({
   filters: GlobalSearchSubtitleFilters;
   hasSubtitleFilter: boolean;
   selectedConversationId: string | undefined;
-  domain: Pick<UseAsyncSearchDomainResult<SubtitleSearchHit>, "items" | "loading" | "setItems" | "beginExternalRequest">;
+  domain: Pick<
+    UseAsyncSearchDomainResult<SubtitleSearchHit>,
+    "items" | "pending" | "loading" | "failed" | "setItems" | "beginExternalRequest"
+  >;
 }) {
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -123,14 +126,9 @@ function useSubtitleSearchPagination({
     setLoadMoreFailed(false);
   }, []);
 
-  const clearLoadMoreState = useCallback(() => {
-    setLoadingMore(false);
-    setLoadMoreFailed(false);
-  }, []);
-
   const loadMoreSubtitles = useCallback(async () => {
     const trimmedQuery = query.trim();
-    if (!open || !coreReady || domain.loading || loadingMore || !hasMore) return;
+    if (!open || !coreReady || domain.pending || domain.loading || domain.failed || loadingMore || !hasMore) return;
     if (!trimmedQuery && !hasSubtitleFilter) return;
 
     const request = domain.beginExternalRequest();
@@ -182,7 +180,6 @@ function useSubtitleSearchPagination({
     loadingMore,
     loadMoreFailed,
     resetPagination,
-    clearLoadMoreState,
     loadMoreSubtitles,
   };
 }
@@ -271,11 +268,9 @@ export function useGlobalSearch({
   const paginationHandlersRef = useRef<{
     onSuccess: (result: SubtitleSearchPage) => void;
     onReset: () => void;
-    onClearLoadMore: () => void;
   }>({
     onSuccess: () => undefined,
     onReset: () => undefined,
-    onClearLoadMore: () => undefined,
   });
 
   const subtitlesDomain = useAsyncSearchDomain<SubtitleSearchHit, SubtitleSearchPage>({
@@ -294,9 +289,10 @@ export function useGlobalSearch({
     },
     selectItems: (result) => result.items,
     onSuccess: (result) => paginationHandlersRef.current.onSuccess(result),
+    onError: () => paginationHandlersRef.current.onReset(),
     onReset: () => paginationHandlersRef.current.onReset(),
-    onScopeChange: () => paginationHandlersRef.current.onClearLoadMore(),
-    onBeforeFetch: () => paginationHandlersRef.current.onClearLoadMore(),
+    onScopeChange: () => paginationHandlersRef.current.onReset(),
+    onBeforeFetch: () => paginationHandlersRef.current.onReset(),
   });
 
   const subtitlePagination = useSubtitleSearchPagination({
@@ -312,7 +308,6 @@ export function useGlobalSearch({
   paginationHandlersRef.current = {
     onSuccess: (result) => subtitlePagination.setHasMore(result.has_more),
     onReset: subtitlePagination.resetPagination,
-    onClearLoadMore: subtitlePagination.clearLoadMoreState,
   };
 
   const learningDomain = useAsyncSearchDomain<LearningItemSummary>({
