@@ -373,13 +373,16 @@ async function loadCustomLocalModelsPanel(
       setup(builder) {
         builder.onResolve(
           {
-            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|local-llama-api$|\/providers\/api$|useApiProfileCatalog$|CustomLocalModelDialog$|ConfirmDialog$|Popconfirm$|ErrorDetailDisclosure$/,
+            filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|local-llama-api$|\/local-gpu$|\/providers\/api$|useApiProfileCatalog$|CustomLocalModelDialog$|ConfirmDialog$|Popconfirm$|ErrorDetailDisclosure$/,
           },
           (args) => ({ path: args.path, namespace: "test" }),
         );
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
           if (args.path === "react") {
             return { contents: `export const { useState, useRef, useMemo, useCallback, useEffect } = globalThis.${key}.hooks;` };
+          }
+          if (args.path.endsWith("/local-gpu")) {
+            return { contents: "export const notifyLocalRuntimeAvailable = () => undefined;" };
           }
           if (args.path === "react/jsx-runtime") {
             return { contents: "export const Fragment = 'Fragment'; export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx;" };

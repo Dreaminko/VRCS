@@ -322,6 +322,9 @@ async function bundleWithMocks<T>(
             return {
               contents: `
                 export const FOLLOW_GLOBAL_GPU_VALUE = "__follow_global__";
+                export const loadLocalGpuInventory = async () => ({ vulkan: [], directml: [] });
+                export const notifyLocalRuntimeAvailable = () => undefined;
+                export const resetLocalGpuInventory = () => undefined;
                 export const useLocalGpuInventory = () => ({ inventory: { vulkan: [], directml: [] }, loading: false, refresh: async () => undefined });
                 export const buildGpuSelectOptions = () => [];
                 export const localGpuBackendLabel = () => "GPU";

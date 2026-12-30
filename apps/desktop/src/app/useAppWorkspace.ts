@@ -12,6 +12,7 @@ import { useSubtitleLearningActions } from "../learning/hooks/useSubtitleLearnin
 import { useOnboardingFlow } from "../onboarding/useOnboardingFlow";
 import { useSelectionTools } from "../selection/useSelectionTools";
 import { useApiProfileViews } from "../settings/hooks/useApiProfileViews";
+import { notifyLocalRuntimeAvailable } from "../settings/local-gpu";
 import type { SettingsCategory } from "../settings/settings-types";
 import { useCompactWindow } from "../shell/useCompactWindow";
 import {
@@ -247,7 +248,7 @@ export function useAppWorkspace({
     settings: settingsGroup,
     providers,
     chatbox,
-    integrations: { updater },
+    integrations: { updater, onRuntimeAvailableChange: notifyLocalRuntimeAvailable },
     dictionary,
   }), [
     capture,

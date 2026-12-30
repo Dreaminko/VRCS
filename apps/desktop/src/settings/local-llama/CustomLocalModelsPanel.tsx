@@ -17,6 +17,7 @@ import {
   type LocalLlamaModelsState,
 } from "../local-llama-api";
 import { formatBytes } from "../settings-derived";
+import { notifyLocalRuntimeAvailable } from "../local-gpu";
 import { LocalPanelStatusGate } from "../shared/LocalPanelStatusGate";
 import { useLocalPanelStatus } from "../shared/useLocalPanelStatus";
 import { CustomLocalModelDialog } from "./CustomLocalModelDialog";
@@ -83,6 +84,9 @@ export function CustomLocalModelsPanel({
   }, [load, runtimeAvailable]);
 
   const runtime = state?.runtime ?? null;
+  useEffect(() => {
+    if (runtime) notifyLocalRuntimeAvailable(runtime.runtime_available);
+  }, [runtime?.runtime_available]);
   const installing = runtime?.installation.status === "downloading"
     || runtime?.installation.status === "verifying";
   const pollingBusy = isCustomLocalModelsBusy(state);

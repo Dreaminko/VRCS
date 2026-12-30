@@ -631,6 +631,7 @@ export function DesktopShell({
             <RuntimeUpdateNotice
               enabled={runtime.ready && onboarding.status === "complete" && !appUpdateNoticeVisible}
               onOpenLocalModels={actions.openLocalModels}
+              onRuntimeAvailableChange={integrations.onRuntimeAvailableChange}
             />
           </div>
           {integrations.updater.detailsOpen && integrations.updater.update && (

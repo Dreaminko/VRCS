@@ -20,14 +20,42 @@ export interface GpuDevice {
 export interface GpuInventory {
   vulkan: GpuDevice[];
   directml: GpuDevice[];
+  vulkan_probed?: boolean;
 }
 
 export const FOLLOW_GLOBAL_GPU_VALUE = "__global__";
 
-const EMPTY_INVENTORY: GpuInventory = { vulkan: [], directml: [] };
+const EMPTY_INVENTORY: GpuInventory = { vulkan: [], directml: [], vulkan_probed: false };
 
+interface LocalGpuStoreState {
+  inventory: GpuInventory;
+  loading: boolean;
+}
+
+let storeState: LocalGpuStoreState = { inventory: EMPTY_INVENTORY, loading: true };
 let cachedInventory: GpuInventory | null = null;
 let inflightInventory: Promise<GpuInventory> | null = null;
+let requestVersion = 0;
+let lastRuntimeAvailable: boolean | null = null;
+const storeListeners = new Set<(state: LocalGpuStoreState) => void>();
+
+function publishState(patch: Partial<LocalGpuStoreState>) {
+  storeState = { ...storeState, ...patch };
+  for (const listener of storeListeners) listener(storeState);
+}
+
+function isInventoryProbed(inventory: GpuInventory | null): boolean {
+  if (!inventory) return false;
+  return inventory.vulkan_probed ?? inventory.vulkan.length > 0;
+}
+
+export function resetLocalGpuInventory(): void {
+  requestVersion += 1;
+  cachedInventory = null;
+  inflightInventory = null;
+  lastRuntimeAvailable = null;
+  publishState({ inventory: EMPTY_INVENTORY, loading: true });
+}
 
 export const localGpuApi = {
   list: (refresh = false): Promise<GpuInventory> => request<GpuInventory>(
@@ -36,52 +64,68 @@ export const localGpuApi = {
 };
 
 export function loadLocalGpuInventory(refresh = false): Promise<GpuInventory> {
-  if (!refresh && cachedInventory) return Promise.resolve(cachedInventory);
+  if (!refresh && isInventoryProbed(cachedInventory)) {
+    return Promise.resolve(cachedInventory!);
+  }
   if (!refresh && inflightInventory) return inflightInventory;
+  const version = ++requestVersion;
+  publishState({ loading: true });
   const promise = localGpuApi.list(refresh)
     .then((next) => {
-      cachedInventory = next;
-      return next;
+      if (version === requestVersion) {
+        const merged = !isInventoryProbed(next) && cachedInventory && cachedInventory.vulkan.length > 0
+          ? { ...next, vulkan: cachedInventory.vulkan, vulkan_probed: true }
+          : next;
+        cachedInventory = merged;
+        publishState({ inventory: merged, loading: false });
+        return merged;
+      }
+      return inflightInventory ?? Promise.resolve(cachedInventory ?? next);
+    })
+    .catch((error) => {
+      if (version === requestVersion) {
+        publishState({ loading: false });
+      }
+      throw error;
     })
     .finally(() => {
-      if (inflightInventory === promise) inflightInventory = null;
+      if (version === requestVersion && inflightInventory === promise) {
+        inflightInventory = null;
+      }
     });
   inflightInventory = promise;
   return promise;
 }
 
+export function notifyLocalRuntimeAvailable(available: boolean): void {
+  const transitionedToAvailable = lastRuntimeAvailable === false && available;
+  lastRuntimeAvailable = available;
+  if (available && (transitionedToAvailable || (cachedInventory !== null && !isInventoryProbed(cachedInventory)))) {
+    void loadLocalGpuInventory(true).catch(() => undefined);
+  }
+}
+
 export function useLocalGpuInventory() {
-  const [inventory, setInventory] = useState<GpuInventory>(cachedInventory ?? EMPTY_INVENTORY);
-  const [loading, setLoading] = useState(cachedInventory === null);
+  const [state, setState] = useState<LocalGpuStoreState>(storeState);
 
   const refresh = useCallback(async (force = true) => {
-    setLoading(true);
     try {
-      const next = await loadLocalGpuInventory(force);
-      setInventory(next);
+      await loadLocalGpuInventory(force);
     } catch {
       // Non-fatal: dropdown still offers auto selection.
-    } finally {
-      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    let active = true;
-    void loadLocalGpuInventory(false)
-      .then((next) => {
-        if (active) setInventory(next);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    storeListeners.add(setState);
+    setState(storeState);
+    void loadLocalGpuInventory(false).catch(() => undefined);
     return () => {
-      active = false;
+      storeListeners.delete(setState);
     };
   }, []);
 
-  return { inventory, loading, refresh };
+  return { inventory: state.inventory, loading: state.loading, refresh };
 }
 
 function formatMib(mib: number | null): string | null {

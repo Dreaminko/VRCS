@@ -17,6 +17,7 @@ import {
   selectRecognitionService,
 } from "../../providers/recognition-services";
 import { selectRecognitionSource } from "../settings-derived";
+import { notifyLocalRuntimeAvailable } from "../local-gpu";
 import type { SettingsDraftController } from "./useSettingsDraft";
 
 function isQwenTransferBusy(models: QwenModelRecord[], runtime: QwenRuntimeStatus | null): boolean {
@@ -71,6 +72,7 @@ export function useAsrModels({
         if (wasBusy && !next.some((model) => ["downloading", "verifying"].includes(model.status))) {
           void onModelsChanged().catch(() => undefined);
         }
+        notifyLocalRuntimeAvailable(runtime.available);
         setQwenRuntime((current) => JSON.stringify(current) === JSON.stringify(runtime) ? current : runtime);
         setQwenModelsReady(true);
         setQwenMessage("");

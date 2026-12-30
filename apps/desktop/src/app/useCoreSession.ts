@@ -9,6 +9,7 @@ import { syncRubyConfig } from "../ruby/ruby-store";
 import { useCaptureRuntime } from "../capture/useCaptureRuntime";
 import { useDictionaryRuntime } from "../dictionary/useDictionaryRuntime";
 import { useSettingsRuntime } from "../settings/hooks/useSettingsRuntime";
+import { resetLocalGpuInventory } from "../settings/local-gpu";
 import { resetLocalLlamaModelsStore } from "../settings/local-llama-api";
 import {
   subscribeCoreLanguageSessionUpdated,
@@ -29,6 +30,7 @@ registerCoreResetCallback(resetConversationStore);
 registerCoreResetCallback(resetChatboxStore);
 registerCoreResetCallback(resetLearningStore);
 registerCoreResetCallback(resetApiProfileCatalog);
+registerCoreResetCallback(resetLocalGpuInventory);
 registerCoreResetCallback(resetLocalLlamaModelsStore);
 
 export function useCoreSession(resourcesActive: boolean) {

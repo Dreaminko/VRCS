@@ -1,5 +1,5 @@
 import { Download, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { localizedError } from "../shared/app-utils";
@@ -21,19 +21,24 @@ export function nextRuntimePollDelay(currentDelayMs: number, succeeded: boolean)
 export function RuntimeUpdateNotice({
   enabled,
   onOpenLocalModels,
+  onRuntimeAvailableChange,
 }: {
   enabled: boolean;
   onOpenLocalModels: () => void;
+  onRuntimeAvailableChange?: (available: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [runtime, setRuntime] = useState<QwenRuntimeStatus | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const onAvailableRef = useRef(onRuntimeAvailableChange);
+  onAvailableRef.current = onRuntimeAvailableChange;
 
   const refresh = useCallback(async () => {
     try {
       const next = await providersApi.qwenRuntime();
+      onAvailableRef.current?.(next.available);
       setRuntime(next);
       return next;
     } catch {
@@ -46,7 +51,10 @@ export function RuntimeUpdateNotice({
     let cancelled = false;
     void providersApi.qwenRuntime()
       .then((next) => {
-        if (!cancelled) setRuntime(next);
+        if (!cancelled) {
+          onAvailableRef.current?.(next.available);
+          setRuntime(next);
+        }
       })
       .catch(() => undefined);
     return () => {

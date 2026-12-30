@@ -17,6 +17,7 @@ import {
   buildGpuSelectOptions,
   FOLLOW_GLOBAL_GPU_VALUE,
   localGpuBackendLabel,
+  notifyLocalRuntimeAvailable,
   useLocalGpuInventory,
 } from "../local-gpu";
 import type { LocalTranslationStatus, Settings } from "../types";
@@ -124,6 +125,9 @@ export function LocalTranslationPanel({
   const model = status?.model;
   const runtime = status?.runtime;
   const license = status?.license;
+  useEffect(() => {
+    if (runtime) notifyLocalRuntimeAvailable(runtime.runtime_available);
+  }, [runtime?.runtime_available]);
   const ready = Boolean(model && runtime && license);
   const downloading = model?.status === "downloading" || model?.status === "verifying";
   const needsRuntime = Boolean(!hideRuntimeRow && runtime && (!runtime.runtime_available || runtime.error));
