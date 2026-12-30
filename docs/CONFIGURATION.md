@@ -2,15 +2,15 @@
 
 This document is the primary reference for configuring VRCS Core (`vrcs-core`) and the VRCS desktop application (`vrcs-desktop`), including `config.json` settings, environment variable overrides, credential precedence, and command-line modes.
 
-- **Current `config.json` schema version**: `56`
-- **Automatic migration**: VRCS Core automatically migrates older `config.json` files (v1 → v56) on load.
+- **Current `config.json` schema version**: `57`
+- **Automatic migration**: VRCS Core automatically migrates older `config.json` files (v1 → v57) on load.
 - **Credential security**: API keys and integration tokens are never stored in `config.json`. They are resolved from environment variables first, then from the operating system keyring (Windows Credential Manager, Linux Secret Service, or macOS Keychain).
 
 ---
 
 ## Table of Contents
 
-1. [`config.json` Reference (Schema v56)](#configjson-reference-schema-v56)
+1. [`config.json` Reference (Schema v57)](#configjson-reference-schema-v57)
    - [Top-Level Sections Summary](#top-level-sections-summary)
    - [Detailed Section Reference](#detailed-section-reference)
 2. [`custom-local-models.json` Sidecar Reference](#custom-local-modelsjson-sidecar-reference)
@@ -31,7 +31,7 @@ This document is the primary reference for configuring VRCS Core (`vrcs-core`) a
 
 ---
 
-## `config.json` Reference (Schema v56)
+## `config.json` Reference (Schema v57)
 
 By default, standalone `vrcs-core` reads and writes `config.json` in the current working directory (override with `VRCS_CONFIG`). The desktop application stores `config.json` in its platform application data directory.
 
@@ -73,14 +73,14 @@ Schema version: `57` defines 31 top-level keys in `AppConfig`:
 | `vr_overlay` | object | SteamVR (OpenXR / OpenVR) headset subtitle overlay, wrist overlay, and wrist quick menu. |
 | `ocr` | object | Local PP-OCRv6 and vision-model OCR settings for desktop and VR. |
 | `vision` | object | Visual Q&A settings for desktop and VR image queries. |
-| `ruby` | object | Offline Japanese phonetic Ruby (furigana / katakana / Hepburn romaji) display settings across desktop, compact, VR, and Anki surfaces. |
+| `ruby` | object | Offline Japanese phonetic Ruby (furigana / katakana / Hepburn romaji) display settings across desktop, compact, VR, LAN display, and Anki surfaces. |
 
 ---
 
 ### Detailed Section Reference
 
 #### `schema_version`
-- **Default**: `56`
+- **Default**: `57`
 - Integer version marker for `config.json`. When loading an older file, Core applies sequential migrations up to `57`.
 
 #### `features`
@@ -222,6 +222,8 @@ Regional providers derive their HTTP/WebSocket endpoints from `region` (and `wor
   - `history_limit`: `100` (`10`..=`500`)
   - `permissions`: `allow_chatbox_send: true`, `allow_translation_control: true` (automatically projected to `false` when `require_auth` is `false`; protected from MCP settings patches)
 - Serves the embedded LAN secondary screen web application over HTTP and WebSocket.
+- **Session auth & limits**: Exchanging a QR token or 6-digit PIN via `POST /api/v1/session` issues the `vrcs_display_session` session cookie (rate-limited to 5 failed attempts per 60 seconds per client IP). Up to `8` concurrent WebSocket display clients (`MAX_DISPLAY_CLIENTS = 8`) are supported simultaneously.
+- **HTTP & WebSocket endpoints**: Serves `GET /` and `GET /assets/{file}` (embedded web app), `GET /api/v1/auth/status` and `POST /api/v1/session` (auth), plus `GET /api/v1/bootstrap`, `GET /api/v1/subtitles`, `GET /api/v1/ws`, `POST /api/v1/ruby`, `PUT /api/v1/chatbox/preferences`, `POST /api/v1/chatbox/translate`, `POST /api/v1/chatbox/preview`, `POST /api/v1/chatbox/send`, `POST /api/v1/chatbox/clear-unitext`, `POST /api/v1/subtitles/{subtitle_id}/translate`, `POST /api/v1/language-session`, and `PATCH /api/v1/translation-settings`.
 
 #### `language_presets`
 - **Default**: `[]`

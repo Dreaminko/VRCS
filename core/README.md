@@ -53,7 +53,7 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 | 离线日语假名注音（Ruby） | 已实现基于本地 Sudachi 词典（`<storage.model_directory>/ruby`）的离线日语注音与词典资产管理，提供 5 个 `/api/ruby/*` 路由（`POST /api/ruby/annotate`、`GET /api/ruby/assets`、`POST /api/ruby/assets/{id}/download`、`POST /api/ruby/assets/{id}/cancel`、`DELETE /api/ruby/assets/{id}`）（`src/ruby/`、`src/server/ruby.rs`） |
 | 内置 MCP 服务 | 已实现 Streamable HTTP/SSE 与 `--mcp-stdio` 传输，提供上下文、字幕、词典/翻译工具、9 个自动化工具 + 2 个自动化资源（`vrcs://automations/list`、`vrcs://automations/catalog`）+ 1 个自动化提示词（`vrcs_create_automation_assistant`）及受保护设置修改（`src/mcp/`、`src/server/mcp.rs`） |
 | 局域网推理服务 | 已实现 TLS 证书固定 HTTPS 局域网推理共享、mDNS 自动发现与 6 位 PIN 配对，提供 `/api/lan-server/*`、`/api/lan-client/*` 控制路由及 `lan_pairing_pin_updated`、`lan_active_requests_updated` WebSocket 事件（`src/lan_server/`、`src/server/lan.rs`） |
-| 局域网副屏服务 | 已实现内嵌响应式局域网副屏 Web 服务（HTTP + WebSocket）、扫码令牌与 6 位访问码验证、实时字幕/译文/Ruby 注音、受控 OSC Chatbox 发送与翻译语言快捷控制（`src/lan_display/`、`src/server/lan_display.rs`） |
+| 局域网副屏服务 | 已实现内嵌响应式局域网副屏 Web 服务（HTTP + WebSocket）、扫码令牌与 6 位访问码验证、实时字幕/译文/Ruby 注音、受控 OSC Chatbox 发送与翻译语言快捷控制，提供 `GET /api/lan-display/status`、`POST /api/lan-display/reset-auth` 控制路由及 `lan_display_clients_updated` WebSocket 事件（`src/lan_display/`、`src/server/lan_display.rs`） |
 | OSC Chatbox / UniText / Mute Sync | 已实现麦克风字幕与译文的本机 UDP 输出、限长、限速、静音发送门、UniText 道具输出（`src/unitext/`）、OSC 输入接管中继（`src/osc/inbound.rs`），以及通过 OSCQuery 发现并同步 VRChat 麦克风静音状态（`src/osc/`、`src/vrchat_mute_sync.rs`） |
 
 SQLite 数据库已演进至 schema v19（兼容已有 `vrcs.db` 自动迁移，v19 新增 `automations` 与 `automation_runs` 表）。配置文件格式、环境变量（`VRCS_CONFIG` / `VRCS_HOST` / `VRCS_PORT` / `VRCS_SESSION_TOKEN`）与原版一致，另支持 `VRCS_LOG_DIR` 覆盖默认的日志目录。回环监听未设置 token 时会自动生成临时 token；监听非回环地址时必须显式设置非空的 `VRCS_SESSION_TOKEN`。Yomitan 压缩包上限为 128 MiB，并额外限制解压大小、压缩比、单文件大小和词条文本总量。

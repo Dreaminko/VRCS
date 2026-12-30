@@ -9,6 +9,7 @@ notices and license terms remain applicable.
 - sudachi.rs and SudachiDict (Japanese morphological analysis and readings) — Apache-2.0
 - vrchat-output-log — MIT OR Apache-2.0
 - React and React DOM — MIT
+- @tanstack/react-virtual — MIT
 - react-markdown and remark-gfm — MIT
 - pulldown-cmark — MIT
 - taffy — MIT

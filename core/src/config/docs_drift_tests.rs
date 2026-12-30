@@ -75,6 +75,23 @@ fn read_contributing_doc() -> String {
     })
 }
 
+fn third_party_notices_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("docs")
+        .join("THIRD_PARTY_NOTICES.md")
+}
+
+fn read_third_party_notices() -> String {
+    let path = third_party_notices_path();
+    std::fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!(
+            "Failed to read third-party notices at {}: {error}",
+            path.display()
+        )
+    })
+}
+
 fn llama_runtime_manifest_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("assets")
@@ -142,6 +159,26 @@ fn configuration_doc_matches_current_schema_version() {
     assert!(
         doc.contains(&expected_marker),
         "docs/CONFIGURATION.md is out of date with core/src/config/schema.rs: expected to find `{expected_marker}` for SCHEMA_VERSION = {SCHEMA_VERSION}. Update docs/CONFIGURATION.md when bumping SCHEMA_VERSION."
+    );
+
+    let expected_current =
+        format!("- **Current `config.json` schema version**: `{SCHEMA_VERSION}`");
+    assert!(
+        doc.contains(&expected_current),
+        "docs/CONFIGURATION.md is out of date with core/src/config/schema.rs: expected to find `{expected_current}` for SCHEMA_VERSION = {SCHEMA_VERSION}."
+    );
+
+    let expected_heading = format!("## `config.json` Reference (Schema v{SCHEMA_VERSION})");
+    assert!(
+        doc.contains(&expected_heading),
+        "docs/CONFIGURATION.md is out of date with core/src/config/schema.rs: expected to find `{expected_heading}` for SCHEMA_VERSION = {SCHEMA_VERSION}."
+    );
+
+    let schema_section = configuration_doc_section(&doc, "#### `schema_version`");
+    let expected_default = format!("- **Default**: `{SCHEMA_VERSION}`");
+    assert!(
+        schema_section.contains(&expected_default),
+        "docs/CONFIGURATION.md `#### `schema_version`` is out of date with core/src/config/schema.rs: expected to find `{expected_default}` for SCHEMA_VERSION = {SCHEMA_VERSION}."
     );
 }
 
@@ -1003,5 +1040,171 @@ fn configuration_doc_covers_runtime_env_vars_count_and_preview_ruby_dic() {
     assert!(
         preview_ruby_row.contains("vr-preview") && preview_ruby_row.contains("system.dic"),
         "docs/CONFIGURATION.md `VRCS_PREVIEW_RUBY_DIC` row must describe `vr-preview` scope and `system.dic` handling"
+    );
+}
+
+#[test]
+fn root_readmes_cover_lan_display() {
+    let readmes = [
+        "README.md",
+        "README.zh-CN.md",
+        "README.zh-Hant.md",
+        "README.ja-JP.md",
+    ];
+    let lan_display_tokens = [
+        "lan secondary display",
+        "局域网副屏",
+        "區域網路副螢幕",
+        "lan セカンダリディスプレイ",
+    ];
+    let ruby_bullet_markers = [
+        "Offline Japanese Ruby",
+        "离线日语假名注音",
+        "離線日語假名注音",
+        "オフライン日本語ルビ",
+    ];
+
+    for filename in readmes {
+        let content = read_root_readme(filename);
+        let lower = content.to_ascii_lowercase();
+        assert!(
+            lan_display_tokens
+                .iter()
+                .any(|token| lower.contains(token) || content.contains(token)),
+            "{filename} is missing LAN secondary display feature coverage"
+        );
+
+        let ruby_line = content
+            .lines()
+            .find(|line| {
+                ruby_bullet_markers
+                    .iter()
+                    .any(|marker| line.starts_with(&format!("- **{marker}")))
+            })
+            .unwrap_or_else(|| {
+                panic!("{filename} must contain an offline Japanese Ruby feature bullet")
+            });
+        let ruby_line_lower = ruby_line.to_ascii_lowercase();
+        assert!(
+            lan_display_tokens
+                .iter()
+                .any(|token| ruby_line_lower.contains(token) || ruby_line.contains(token)),
+            "{filename} offline Japanese Ruby bullet must include the LAN display surface"
+        );
+    }
+}
+
+#[test]
+fn core_readme_covers_lan_display_routes_and_ws_event() {
+    let readme = read_core_readme();
+    let row = readme
+        .lines()
+        .find(|line| line.starts_with("| 局域网副屏服务 |"))
+        .expect("core/README.md must contain a `| 局域网副屏服务 |` capability row");
+
+    let required_tokens = [
+        "GET /api/lan-display/status",
+        "POST /api/lan-display/reset-auth",
+        "lan_display_clients_updated",
+        "src/lan_display/",
+        "src/server/lan_display.rs",
+    ];
+    let missing: Vec<&str> = required_tokens
+        .into_iter()
+        .filter(|token| !row.contains(token))
+        .collect();
+
+    assert!(
+        missing.is_empty(),
+        "core/README.md LAN display row is missing documentation tokens: {}",
+        missing.join(", ")
+    );
+}
+
+#[test]
+fn configuration_doc_covers_lan_display_endpoints_and_limits() {
+    let doc = read_configuration_doc();
+    let section = configuration_doc_section(&doc, "#### `lan_display`");
+
+    let required_tokens = [
+        "`GET /`",
+        "`GET /assets/{file}`",
+        "/api/v1/auth/status",
+        "/api/v1/session",
+        "/api/v1/bootstrap",
+        "/api/v1/subtitles",
+        "/api/v1/ws",
+        "/api/v1/ruby",
+        "/api/v1/chatbox/preferences",
+        "/api/v1/chatbox/translate",
+        "/api/v1/chatbox/preview",
+        "/api/v1/chatbox/send",
+        "/api/v1/chatbox/clear-unitext",
+        "/api/v1/subtitles/{subtitle_id}/translate",
+        "/api/v1/language-session",
+        "/api/v1/translation-settings",
+        "`vrcs_display_session`",
+        "5 failed attempts",
+        "60 seconds",
+    ];
+    let missing: Vec<&str> = required_tokens
+        .into_iter()
+        .filter(|token| !section.contains(token))
+        .collect();
+
+    assert!(
+        missing.is_empty(),
+        "docs/CONFIGURATION.md `#### `lan_display`` is missing endpoint/security tokens: {}",
+        missing.join(", ")
+    );
+
+    let expected_cap = format!(
+        "MAX_DISPLAY_CLIENTS = {}",
+        crate::lan_display::MAX_DISPLAY_CLIENTS
+    );
+    assert!(
+        section.contains(&expected_cap),
+        "docs/CONFIGURATION.md `#### `lan_display`` must document `{expected_cap}`"
+    );
+
+    let ruby_summary_row = doc
+        .lines()
+        .find(|line| line.starts_with("| `ruby` |"))
+        .expect("docs/CONFIGURATION.md must contain a `| `ruby` |` summary table row");
+    assert!(
+        ruby_summary_row
+            .to_ascii_lowercase()
+            .contains("lan display"),
+        "docs/CONFIGURATION.md `| `ruby` |` summary row must include LAN display"
+    );
+}
+
+#[test]
+fn contributing_doc_covers_lan_display_layout() {
+    let doc = read_contributing_doc();
+    let core_layout_row = doc
+        .lines()
+        .find(|line| line.starts_with("| `core/` |"))
+        .expect(
+            "docs/CONTRIBUTING.md must contain a `| `core/` |` row in the Project layout table",
+        );
+
+    assert!(
+        core_layout_row.contains("LAN secondary display")
+            && core_layout_row.contains("core/src/lan_display/"),
+        "docs/CONTRIBUTING.md `core/` Project layout row must document LAN secondary display (`core/src/lan_display/`)"
+    );
+}
+
+#[test]
+fn third_party_notices_covers_tanstack_react_virtual() {
+    let notices = read_third_party_notices();
+    let entry = notices
+        .lines()
+        .find(|line| line.contains("@tanstack/react-virtual"))
+        .expect("docs/THIRD_PARTY_NOTICES.md must document `@tanstack/react-virtual`");
+    assert!(
+        entry.contains("MIT"),
+        "docs/THIRD_PARTY_NOTICES.md `@tanstack/react-virtual` entry must state its MIT license"
     );
 }
