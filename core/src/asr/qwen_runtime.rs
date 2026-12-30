@@ -217,6 +217,10 @@ impl QwenRuntime {
             .collect()
     }
 
+    pub(crate) async fn invalidate_gpu_cache(&self) {
+        self.gpu_catalog.invalidate_vulkan_cache().await;
+    }
+
     pub(crate) fn executable_path(&self) -> Result<PathBuf, String> {
         executable_path_in(&self.directory)
     }

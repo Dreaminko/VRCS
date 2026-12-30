@@ -31,6 +31,7 @@ pub struct GpuDevice {
 pub struct GpuInventory {
     pub vulkan: Vec<GpuDevice>,
     pub directml: Vec<GpuDevice>,
+    pub vulkan_probed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -44,10 +45,12 @@ pub(crate) struct DirectmlTarget {
 
 pub use crate::config::validate_gpu_preference;
 
+const GPU_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 pub(crate) struct GpuCatalog {
     runtime_directory: PathBuf,
     global_preference: StdRwLock<String>,
-    vulkan_cache: AsyncMutex<Option<Vec<GpuDevice>>>,
+    vulkan_cache: AsyncMutex<Option<(PathBuf, Vec<GpuDevice>)>>,
     directml_cache: StdMutex<Option<Vec<GpuDevice>>>,
 }
 
@@ -86,9 +89,17 @@ impl GpuCatalog {
             .unwrap_or_else(|| self.global_preference())
     }
 
+    pub(crate) async fn invalidate_vulkan_cache(&self) {
+        *self.vulkan_cache.lock().await = None;
+    }
+
     pub(crate) async fn vulkan_devices(&self, refresh: bool) -> Vec<GpuDevice> {
+        self.vulkan_devices_probed(refresh).await.0
+    }
+
+    pub(crate) async fn vulkan_devices_probed(&self, refresh: bool) -> (Vec<GpuDevice>, bool) {
         if !crate::platform_capabilities::qwen_vulkan_supported() {
-            return Vec::new();
+            return (Vec::new(), true);
         }
         let runtime_directory = self.runtime_directory.clone();
         let executable = match tokio::task::spawn_blocking(move || {
@@ -100,23 +111,60 @@ impl GpuCatalog {
         {
             Ok(Some(executable)) => executable,
             Ok(None) => {
-                // Do not cache empty while llama-server is not yet installed.
-                return Vec::new();
+                // Do not retain or cache devices while llama-server is not yet installed.
+                *self.vulkan_cache.lock().await = None;
+                return (Vec::new(), false);
             }
             Err(error) => {
                 tracing::warn!(%error, "Vulkan runtime executable probe failed");
-                return Vec::new();
+                return (Vec::new(), false);
             }
         };
-        if !refresh && let Some(cached) = self.vulkan_cache.lock().await.as_ref() {
-            return cached.clone();
+        self.resolve_cached_vulkan(executable, refresh, move |exe| async move {
+            let dxgi = self.directml_devices_async(false).await;
+            enumerate_vulkan_devices(&exe, &dxgi).await
+        })
+        .await
+    }
+
+    async fn resolve_cached_vulkan<F, Fut>(
+        &self,
+        executable: PathBuf,
+        refresh: bool,
+        enumerate: F,
+    ) -> (Vec<GpuDevice>, bool)
+    where
+        F: FnOnce(PathBuf) -> Fut,
+        Fut: std::future::Future<Output = Result<Vec<GpuDevice>, String>>,
+    {
+        let mut cache = self.vulkan_cache.lock().await;
+        if !refresh
+            && let Some((cached_path, cached_devices)) = cache.as_ref()
+            && *cached_path == executable
+        {
+            return (cached_devices.clone(), true);
         }
-        let dxgi = self.directml_devices_async(refresh).await;
-        let devices = enumerate_vulkan_devices(&executable, &dxgi).await;
-        if !devices.is_empty() || refresh {
-            *self.vulkan_cache.lock().await = Some(devices.clone());
+        match enumerate(executable.clone()).await {
+            Ok(devices) => {
+                *cache = Some((executable, devices.clone()));
+                (devices, true)
+            }
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    executable = %executable.display(),
+                    "GPU device enumeration via llama-server failed"
+                );
+                if let Some((cached_path, cached_devices)) = cache.as_ref()
+                    && *cached_path == executable
+                    && !cached_devices.is_empty()
+                {
+                    return (cached_devices.clone(), true);
+                }
+                *cache = None;
+                (Vec::new(), false)
+            }
         }
-        devices
     }
 
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -163,8 +211,12 @@ impl GpuCatalog {
 
     pub(crate) async fn inventory(&self, refresh: bool) -> GpuInventory {
         let directml = self.directml_devices_async(refresh).await;
-        let vulkan = self.vulkan_devices(refresh).await;
-        GpuInventory { vulkan, directml }
+        let (vulkan, vulkan_probed) = self.vulkan_devices_probed(refresh).await;
+        GpuInventory {
+            vulkan,
+            directml,
+            vulkan_probed,
+        }
     }
 
     pub(crate) async fn resolve_vulkan_device(
@@ -260,18 +312,34 @@ pub(crate) fn select_gpu(preference: &str, devices: &[GpuDevice]) -> Result<GpuD
 async fn enumerate_vulkan_devices(
     executable: &std::path::Path,
     dxgi_devices: &[GpuDevice],
-) -> Vec<GpuDevice> {
+) -> Result<Vec<GpuDevice>, String> {
     let mut command = crate::llm::llama_server::runtime_command(executable);
     command.arg("--list-devices").kill_on_drop(true);
-    let Ok(Ok(output)) =
-        tokio::time::timeout(std::time::Duration::from_secs(5), command.output()).await
-    else {
-        return Vec::new();
-    };
+    let output = tokio::time::timeout(GPU_PROBE_TIMEOUT, command.output())
+        .await
+        .map_err(|_| {
+            format!(
+                "llama-server --list-devices timed out after {}s",
+                GPU_PROBE_TIMEOUT.as_secs()
+            )
+        })?
+        .map_err(|error| format!("Could not execute llama-server --list-devices: {error}"))?;
     if !output.status.success() {
-        return Vec::new();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let detail = stderr.trim();
+        return Err(if detail.is_empty() {
+            format!("llama-server --list-devices exited with {}", output.status)
+        } else {
+            format!(
+                "llama-server --list-devices exited with {}: {detail}",
+                output.status
+            )
+        });
     }
-    parse_vulkan_devices(&String::from_utf8_lossy(&output.stdout), dxgi_devices)
+    Ok(parse_vulkan_devices(
+        &String::from_utf8_lossy(&output.stdout),
+        dxgi_devices,
+    ))
 }
 
 pub(crate) fn parse_vulkan_devices(stdout: &str, dxgi_devices: &[GpuDevice]) -> Vec<GpuDevice> {
@@ -698,5 +766,113 @@ Available devices:
             })
             .await;
         assert_eq!(still_cached, refreshed);
+    }
+
+    #[tokio::test]
+    async fn vulkan_cache_serializes_probes_caches_empty_ok_and_handles_invalidation_and_errors() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let catalog = Arc::new(GpuCatalog::default());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mock_gpu = |id: &str, name: &str| GpuDevice {
+            id: id.into(),
+            backend: "metal",
+            index: 0,
+            name: name.into(),
+            kind: GpuKind::Integrated,
+            vram_total_mib: Some(12124),
+            vram_free_mib: Some(12123),
+            raw_label: format!("{id}: {name}"),
+        };
+
+        let old_exe = PathBuf::from("/runtimes/b13368/llama-server");
+        let new_exe = PathBuf::from("/runtimes/b13801/llama-server");
+
+        // Concurrent initial misses serialize so only one probe subprocess runs.
+        let (notify_tx, notify_rx) = tokio::sync::oneshot::channel::<()>();
+        let cat_a = Arc::clone(&catalog);
+        let calls_a = Arc::clone(&calls);
+        let exe_a = old_exe.clone();
+        let first_task = tokio::spawn(async move {
+            cat_a
+                .resolve_cached_vulkan(exe_a, false, move |_| async move {
+                    calls_a.fetch_add(1, Ordering::SeqCst);
+                    let _ = notify_rx.await;
+                    Ok(vec![mock_gpu("MTL0", "Apple M4")])
+                })
+                .await
+        });
+        tokio::task::yield_now().await;
+        let cat_b = Arc::clone(&catalog);
+        let calls_b = Arc::clone(&calls);
+        let exe_b = old_exe.clone();
+        let second_task = tokio::spawn(async move {
+            cat_b
+                .resolve_cached_vulkan(exe_b, false, move |_| async move {
+                    calls_b.fetch_add(1, Ordering::SeqCst);
+                    Ok(vec![mock_gpu("MTL0", "Apple M4")])
+                })
+                .await
+        });
+        let _ = notify_tx.send(());
+        let (res_a, res_b) = tokio::join!(first_task, second_task);
+        let (devices_a, probed_a) = res_a.unwrap();
+        let (devices_b, probed_b) = res_b.unwrap();
+        assert!(probed_a && probed_b);
+        assert_eq!(devices_a.len(), 1);
+        assert_eq!(devices_b, devices_a);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // Switching to a new runtime executable path invalidates the old cache.
+        // A cold-start probe error returns probed=false and does not pin empty.
+        let (failed, failed_probed) = catalog
+            .resolve_cached_vulkan(new_exe.clone(), false, |_| async {
+                Err("cold start timed out".into())
+            })
+            .await;
+        assert!(failed.is_empty());
+        assert!(!failed_probed);
+
+        let c = Arc::clone(&calls);
+        let (recovered, recovered_probed) = catalog
+            .resolve_cached_vulkan(new_exe.clone(), false, move |_| async move {
+                c.fetch_add(1, Ordering::SeqCst);
+                Ok(vec![mock_gpu("MTL0", "Apple M4")])
+            })
+            .await;
+        assert!(recovered_probed);
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // Transient refresh failure preserves the known-good cache for the same executable.
+        let (preserved, preserved_probed) = catalog
+            .resolve_cached_vulkan(new_exe.clone(), true, |_| async {
+                Err("transient timeout".into())
+            })
+            .await;
+        assert!(preserved_probed);
+        assert_eq!(preserved.len(), 1);
+
+        // Explicit invalidation + clean empty Ok(vec![]) caches the 0-GPU result (probed=true).
+        catalog.invalidate_vulkan_cache().await;
+        let c = Arc::clone(&calls);
+        let (empty_ok, empty_probed) = catalog
+            .resolve_cached_vulkan(new_exe.clone(), false, move |_| async move {
+                c.fetch_add(1, Ordering::SeqCst);
+                Ok(Vec::new())
+            })
+            .await;
+        assert!(empty_ok.is_empty());
+        assert!(empty_probed);
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+
+        let (empty_hit, empty_hit_probed) = catalog
+            .resolve_cached_vulkan(new_exe, false, |_| async {
+                panic!("clean 0-GPU probe result should be cached");
+            })
+            .await;
+        assert!(empty_hit.is_empty());
+        assert!(empty_hit_probed);
     }
 }

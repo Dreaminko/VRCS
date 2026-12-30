@@ -132,6 +132,9 @@ impl ModelManager {
             let result = manager
                 .download_qwen_runtime(&runtime.directory, control.cancel_receiver())
                 .await;
+            if result.is_ok() {
+                runtime.invalidate_gpu_cache().await;
+            }
             let mut jobs = manager
                 .jobs
                 .lock()
