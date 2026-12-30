@@ -312,7 +312,7 @@ export function GlobalSearchResults({
         </InlineAlert>
       )}
 
-      {showSubtitles && (visibleSubtitles.length > 0 || (tab === "subtitles" && (subtitlePending || subtitleLoading))) && (
+      {showSubtitles && !subtitleFailed && (visibleSubtitles.length > 0 || (tab === "subtitles" && (subtitlePending || subtitleLoading))) && (
         <section className="global-search-section global-search-results-section">
           <div className="global-search-section-header">
             <span>
@@ -350,7 +350,7 @@ export function GlobalSearchResults({
               <LoaderCircle className="spinning" size={14} />{t("conversations.searching")}
             </p>
           )}
-          {tab === "subtitles" && subtitleHasMore && !subtitleLoading && !subtitlePending && (
+          {tab === "subtitles" && subtitleHasMore && !subtitleFailed && !subtitleLoading && !subtitlePending && (
             subtitleLoadMoreFailed ? (
               <InlineAlert
                 tone="error"
@@ -420,7 +420,7 @@ export function GlobalSearchResults({
         </InlineAlert>
       )}
 
-      {showLearning && (visibleLearning.length > 0 || (tab === "learning" && (learningPending || learningLoading))) && (
+      {showLearning && !learningFailed && (visibleLearning.length > 0 || (tab === "learning" && (learningPending || learningLoading))) && (
         <section className="global-search-section global-search-results-section">
           <div className="global-search-section-header">
             <span>
@@ -482,7 +482,7 @@ export function GlobalSearchResults({
         </InlineAlert>
       )}
 
-      {showDictionary && (visibleDictionary.length > 0 || (tab === "dictionary" && (dictionaryPending || dictionaryLoading))) && (
+      {showDictionary && !dictionaryFailed && (visibleDictionary.length > 0 || (tab === "dictionary" && (dictionaryPending || dictionaryLoading))) && (
         <section className="global-search-section global-search-results-section">
           <div className="global-search-section-header">
             <span>
