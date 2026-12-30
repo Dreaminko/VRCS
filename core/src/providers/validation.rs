@@ -187,7 +187,7 @@ pub(crate) fn validate_editable_base_url(
             "The API profile Base URL cannot contain credentials, a query, or a fragment".into(),
         );
     }
-    if sends_bearer_token && url.scheme() == "http" && !is_loopback_url(&url) {
+    if sends_bearer_token && url.scheme() == "http" && !is_local_or_lan_url(&url) {
         return Err("API profiles cannot send Bearer credentials over remote HTTP".into());
     }
     Ok(())
@@ -202,6 +202,31 @@ pub(crate) fn is_loopback_url(url: &reqwest::Url) -> bool {
                 .parse::<std::net::IpAddr>()
                 .is_ok_and(|address| address.is_loopback())
     })
+}
+
+pub(crate) fn is_local_or_lan_url(url: &reqwest::Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .unwrap_or(host);
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        return crate::lan_server::net::is_allowed_lan_ip(ip);
+    }
+    is_local_or_lan_domain(bare)
+}
+
+fn is_local_or_lan_domain(domain: &str) -> bool {
+    let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
+    if normalized.is_empty() || normalized.starts_with('.') || normalized.contains("..") {
+        return false;
+    }
+    normalized == "localhost"
+        || normalized.ends_with(".localhost")
+        || normalized.ends_with(".local")
+        || !normalized.contains('.')
 }
 
 fn validate_custom_headers(profile: &ApiProfile) -> Result<(), String> {
@@ -370,6 +395,82 @@ mod tests {
         ollama.auth_mode = ApiAuthMode::None;
         ollama.is_local = true;
         assert!(validate_profile(&ollama).is_ok());
+    }
+
+    #[test]
+    fn bearer_http_allows_loopback_and_lan_hosts_but_rejects_public_hosts() {
+        let allowed_urls = [
+            "http://localhost:8080/v1",
+            "http://localhost.:8080/v1",
+            "http://api.localhost:8080/v1",
+            "http://127.0.0.1:8080/v1",
+            "http://127.0.1.1:8080/v1",
+            "http://10.0.0.5:8080/v1",
+            "http://172.16.0.1:8080/v1",
+            "http://172.31.255.254:8080/v1",
+            "http://192.168.1.10:8080/v1",
+            "http://169.254.1.2:8080/v1",
+            "http://100.64.0.1:8080/v1",
+            "http://100.127.255.254:8080/v1",
+            "http://[::1]:8080/v1",
+            "http://[fc00::1]:8080/v1",
+            "http://[fd12:3456::1]:8080/v1",
+            "http://[fe80::1]:8080/v1",
+            "http://[::ffff:127.0.0.1]:8080/v1",
+            "http://[::ffff:192.168.1.10]:8080/v1",
+            "http://[::ffff:10.0.0.5]:8080/v1",
+            "http://[::ffff:100.100.100.2]:8080/v1",
+            "http://strata.local:8080/v1",
+            "http://strata.local.:8080/v1",
+            "http://strata:8080/v1",
+            "http://workstation:8080/v1",
+        ];
+        for url in allowed_urls {
+            let mut custom = profile(OPENAI_COMPATIBLE_PROVIDER);
+            custom.auth_mode = ApiAuthMode::Bearer;
+            custom.base_url = Some(url.into());
+            assert!(
+                validate_profile(&custom).is_ok(),
+                "expected allowed LAN/local HTTP URL: {url}"
+            );
+        }
+
+        let rejected_urls = [
+            "http://example.com/v1",
+            "http://api.example.com/v1",
+            "http://192.0.2.1/v1",
+            "http://8.8.8.8/v1",
+            "http://1.1.1.1/v1",
+            "http://0.0.0.0:8080/v1",
+            "http://100.63.255.255/v1",
+            "http://100.128.0.1/v1",
+            "http://172.15.255.255/v1",
+            "http://172.32.0.1/v1",
+            "http://134744072/v1",
+            "http://[2001:4860:4860::8888]/v1",
+            "http://[::]:8080/v1",
+            "http://[::ffff:8.8.8.8]/v1",
+            "http://[::ffff:192.0.2.1]/v1",
+            "http://[::ffff:0.0.0.0]/v1",
+        ];
+        for url in rejected_urls {
+            let mut custom = profile(OPENAI_COMPATIBLE_PROVIDER);
+            custom.auth_mode = ApiAuthMode::Bearer;
+            custom.base_url = Some(url.into());
+            assert_eq!(
+                validate_profile(&custom).unwrap_err(),
+                "API profiles cannot send Bearer credentials over remote HTTP",
+                "expected rejected public HTTP URL: {url}"
+            );
+        }
+
+        // VRCS LAN Server still requires HTTPS even on a private LAN IP.
+        let mut lan = profile(super::super::VRCS_LAN_PROVIDER);
+        lan.auth_mode = ApiAuthMode::Bearer;
+        lan.is_local = true;
+        lan.base_url = Some("http://192.168.1.10:8769".into());
+        lan.tls_cert_sha256 = Some("a".repeat(64));
+        assert!(validate_profile(&lan).is_err());
     }
 
     #[test]
