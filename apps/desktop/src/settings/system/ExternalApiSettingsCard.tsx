@@ -10,6 +10,7 @@ import { PreferenceToggle } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { localizedError } from "../../shared/app-utils";
 import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { CollapsibleServerCardHeader } from "./CollapsibleServerCardHeader";
 import { ServerTokenSection } from "./ServerTokenSection";
@@ -159,8 +160,16 @@ export function ExternalApiSettingsCard({ config, saveState, collapsed = false, 
                 <input {...portInput.inputProps} />
               </label>
             </div>
-            {hostError && <small className="error" role="alert">{hostError}</small>}
-            {portInput.portError && <small className="error" role="alert">{portInput.portError}</small>}
+            {hostError && (
+              <InlineAlert tone="error" compact>
+                {hostError}
+              </InlineAlert>
+            )}
+            {portInput.portError && (
+              <InlineAlert tone="error" compact>
+                {portInput.portError}
+              </InlineAlert>
+            )}
           </div>
           <PreferenceToggle
             title={t("settings.system.externalApi.requireToken")}

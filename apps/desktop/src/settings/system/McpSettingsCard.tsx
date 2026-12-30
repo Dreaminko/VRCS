@@ -290,8 +290,16 @@ export function McpSettingsCard({
                 <input {...portInput.inputProps} />
               </label>
             </div>
-            {hostError && <small className="error" role="alert">{hostError}</small>}
-            {portInput.portError && <small className="error" role="alert">{portInput.portError}</small>}
+            {hostError && (
+              <InlineAlert tone="error" compact>
+                {hostError}
+              </InlineAlert>
+            )}
+            {portInput.portError && (
+              <InlineAlert tone="error" compact>
+                {portInput.portError}
+              </InlineAlert>
+            )}
           </div>
           <PreferenceToggle
             title={t("settings.system.mcp.requireToken")}

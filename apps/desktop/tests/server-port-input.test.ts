@@ -50,14 +50,14 @@ test("parseServerPort enforces strict integer range 1..65535 and normalizes lead
   }
 });
 
-test("system-api.css styles full-width row alerts inside .external-api-address-row", () => {
-  assert.match(
+test("system-api.css does not duplicate custom <small> alert styling inside .external-api-address-row", () => {
+  assert.doesNotMatch(
     systemApiCss,
-    /\.external-api-address-row > small\[role="alert"\],\s*\.external-api-address-row > small\.error\s*\{[\s\S]*?color:\s*var\(--error\);[\s\S]*?font-size:\s*var\(--settings-text-caption\);[\s\S]*?line-height:\s*var\(--settings-leading-copy\);[\s\S]*?overflow-wrap:\s*anywhere;/,
+    /\.external-api-address-row > small(\[role="alert"\]|\.error)/,
   );
 });
 
-test("all four Connections server cards adopt useServerPortInput without duplicated port parsing", () => {
+test("all four Connections server cards adopt useServerPortInput and shared InlineAlert", () => {
   for (const [name, source] of [
     ["McpSettingsCard.tsx", mcpCard],
     ["ExternalApiSettingsCard.tsx", externalApiCard],
@@ -65,13 +65,15 @@ test("all four Connections server cards adopt useServerPortInput without duplica
     ["LanDisplaySettingsCard.tsx", lanDisplayCard],
   ] as const) {
     assert.match(source, /import \{ useServerPortInput \} from "\.\/useServerPortInput";/, `${name} imports useServerPortInput`);
+    assert.match(source, /import \{ InlineAlert \} from "\.\.\/\.\.\/shared\/ui\/InlineAlert";/, `${name} imports InlineAlert`);
     assert.match(source, /<input \{\.\.\.portInput\.inputProps\} \/>/, `${name} spreads portInput.inputProps`);
     assert.doesNotMatch(source, /replace\(\/\\D\/g,\s*""\)\.slice\(0,\s*5\)/, `${name} should not duplicate digit filtering`);
     assert.doesNotMatch(source, /Number\.parseInt\(/, `${name} should not use Number.parseInt for ports`);
+    assert.doesNotMatch(source, /<small className="error" role="alert">/, `${name} should not render bare <small> validation alerts`);
     assert.match(
       source,
-      /\{hostError && <small className="error" role="alert">\{hostError\}<\/small>\}\s*\{portInput\.portError && <small className="error" role="alert">\{portInput\.portError\}<\/small>\}/,
-      `${name} renders host and port alerts directly below .external-api-address-grid`,
+      /\{hostError && \(\s*<InlineAlert tone="error" compact>\s*\{hostError\}\s*<\/InlineAlert>\s*\)\}\s*\{portInput\.portError && \(\s*<InlineAlert tone="error" compact>\s*\{portInput\.portError\}\s*<\/InlineAlert>\s*\)\}/,
+      `${name} renders host and port validation alerts via shared InlineAlert directly below .external-api-address-grid`,
     );
   }
 });

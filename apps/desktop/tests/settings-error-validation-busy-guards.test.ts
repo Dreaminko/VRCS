@@ -614,7 +614,7 @@ test("Requirements 3 & 4: ExternalApiSettingsCard and McpSettingsCard show inlin
   (extPortInput.props.onBlur as (e: { currentTarget: { value: string } }) => void)({ currentTarget: { value: "70000" } });
   extTree = renderExt();
   assert.equal(extPatches.length, 0, "invalid host/port must not call onChange");
-  const extAlerts = findNodes(extTree, (n) => n.type === "small" && hasClass(n, "error"));
+  const extAlerts = findNodes(extTree, (n) => hasClass(n, "inline-alert") && hasClass(n, "is-error") && n.props.role === "alert");
   assert.equal(extAlerts.length, 2, "must show both host and port inline validation errors");
   assert.ok(textContent(extAlerts[0]).includes("settings.system.externalApi.invalidHost"));
   assert.ok(textContent(extAlerts[1]).includes("settings.osc.invalidPort"));
@@ -686,7 +686,7 @@ test("Requirements 3 & 4: ExternalApiSettingsCard and McpSettingsCard show inlin
   (mcpHostInput.props.onBlur as (e: { currentTarget: { value: string } }) => void)({ currentTarget: { value: "" } });
   mcpTree = renderMcp();
   assert.equal(mcpPatches.length, 0);
-  const mcpHostAlert = findNodes(mcpTree, (n) => n.type === "small" && hasClass(n, "error"))[0];
+  const mcpHostAlert = findNodes(mcpTree, (n) => hasClass(n, "inline-alert") && hasClass(n, "is-error") && n.props.role === "alert")[0];
   assert.ok(mcpHostAlert && textContent(mcpHostAlert).includes("settings.system.mcp.invalidHost"));
 
   const mcpGenBtn = findNodes(mcpTree, (n) => n.type === "button" && textContent(n).includes("settings.system.mcp.generateToken"))[0];

@@ -320,13 +320,16 @@ test("all four Connections server cards share port input filtering, Enter commit
           await sleep();
         };
 
-        // Resolve --error color and --settings-text-caption font-size via probe element
-        const probe = document.createElement('span');
+        // Resolve --error, --error-soft, and --error-border via probe element
+        const probe = document.createElement('div');
         probe.style.color = 'var(--error)';
-        probe.style.fontSize = 'var(--settings-text-caption)';
+        probe.style.backgroundColor = 'var(--error-soft)';
+        probe.style.border = '1px solid var(--error-border)';
         document.body.appendChild(probe);
-        const expectedErrorColor = getComputedStyle(probe).color;
-        const expectedCaptionSize = getComputedStyle(probe).fontSize;
+        const probeStyle = getComputedStyle(probe);
+        const expectedErrorColor = probeStyle.color;
+        const expectedErrorSoft = probeStyle.backgroundColor;
+        const expectedErrorBorder = probeStyle.borderTopColor;
         probe.remove();
 
         const cards = [
@@ -337,6 +340,7 @@ test("all four Connections server cards share port input filtering, Enter commit
         ];
 
         const checks = {};
+        const alertSelector = ':scope > .inline-alert.is-error.is-compact[role="alert"]';
 
         for (const card of cards) {
           const root = document.getElementById(card.id);
@@ -356,23 +360,25 @@ test("all four Connections server cards share port input filtering, Enter commit
           const normalizedSameValue = portInput.value;
           const afterLeadZeroCommits = window.__portTest.commitLog[card.key].length;
 
-          // 3. Invalid port -> full-width red alert below address grid + aria-invalid="true"
+          // 3. Invalid port -> full-width compact InlineAlert below address grid + aria-invalid="true"
           await typeInto(portInput, '70000');
           await pressEnter(portInput);
           const ariaInvalidOnError = portInput.getAttribute('aria-invalid');
           const row = root.querySelector('.external-api-address-row');
           const grid = root.querySelector('.external-api-address-grid');
-          const alert = row.querySelector(':scope > small[role="alert"]');
+          const alert = row.querySelector(alertSelector);
           const alertStyle = alert ? getComputedStyle(alert) : null;
           const alertColor = alertStyle?.color || '';
-          const alertFontSize = alertStyle?.fontSize || '';
+          const alertBg = alertStyle?.backgroundColor || '';
+          const alertBorder = alertStyle?.borderTopColor || '';
+          const alertHasIcon = Boolean(alert?.querySelector('.inline-alert-icon svg'));
           const alertRect = alert ? alert.getBoundingClientRect() : null;
           const gridRect = grid.getBoundingClientRect();
 
           // 4. Editing immediately clears alert and sets aria-invalid="false"
           await typeInto(portInput, '9');
           const ariaInvalidAfterEdit = portInput.getAttribute('aria-invalid');
-          const alertAfterEdit = Boolean(row.querySelector(':scope > small[role="alert"]'));
+          const alertAfterEdit = Boolean(row.querySelector(alertSelector));
 
           // 5. Enter commits valid changed port
           await typeInto(portInput, String(card.updated));
@@ -384,18 +390,18 @@ test("all four Connections server cards share port input filtering, Enter commit
           if (card.conflictPort !== null) {
             await typeInto(portInput, String(card.conflictPort));
             await pressEnter(portInput);
-            conflictAlertText = row.querySelector(':scope > small[role="alert"]')?.textContent?.trim() || '';
+            conflictAlertText = row.querySelector(alertSelector)?.textContent?.trim() || '';
           }
 
           // 7. External port prop update clears active error and syncs text
           await typeInto(portInput, '0');
           await pressEnter(portInput);
-          const hadErrorBeforeExternalSync = Boolean(row.querySelector(':scope > small[role="alert"]'));
+          const hadErrorBeforeExternalSync = Boolean(row.querySelector(alertSelector));
           const syncedTarget = card.updated + 10;
           window.__portTest.setExternalPorts({ [card.key]: syncedTarget });
           await sleep(50);
           const valueAfterExternalSync = portInput.value;
-          const alertAfterExternalSync = Boolean(row.querySelector(':scope > small[role="alert"]'));
+          const alertAfterExternalSync = Boolean(row.querySelector(alertSelector));
 
           checks[card.key] = {
             type: portInput.getAttribute('type'),
@@ -407,7 +413,9 @@ test("all four Connections server cards share port input filtering, Enter commit
             ariaInvalidOnError,
             alertText: alert?.textContent?.trim() || '',
             alertColor,
-            alertFontSize,
+            alertBg,
+            alertBorder,
+            alertHasIcon,
             alertWidth: alertRect?.width || 0,
             alertBelowGrid: Boolean(alertRect && alertRect.top >= gridRect.bottom - 1),
             ariaInvalidAfterEdit,
@@ -428,7 +436,7 @@ test("all four Connections server cards share port input filtering, Enter commit
           await pressEnter(portInput);
         }
 
-        return { expectedErrorColor, expectedCaptionSize, checks };
+        return { expectedErrorColor, expectedErrorSoft, expectedErrorBorder, checks };
       `);
 
       for (const [key, expectedUpdated] of [
@@ -446,7 +454,9 @@ test("all four Connections server cards share port input filtering, Enter commit
         assert.equal(c.ariaInvalidOnError, "true", `${key}: sets aria-invalid="true" on error`);
         assert.ok(c.alertText.includes("1") && c.alertText.includes("65535"), `${key}: shows invalid port alert (${c.alertText})`);
         assert.equal(c.alertColor, result.expectedErrorColor, `${key}: alert color matches --error`);
-        assert.equal(c.alertFontSize, result.expectedCaptionSize, `${key}: alert font-size matches --settings-text-caption`);
+        assert.equal(c.alertBg, result.expectedErrorSoft, `${key}: alert background matches --error-soft`);
+        assert.equal(c.alertBorder, result.expectedErrorBorder, `${key}: alert border matches --error-border`);
+        assert.equal(c.alertHasIcon, true, `${key}: InlineAlert renders leading icon`);
         assert.ok(c.alertWidth > 200, `${key}: alert spans full width beyond 132px column (got ${c.alertWidth}px)`);
         assert.equal(c.alertBelowGrid, true, `${key}: alert renders below .external-api-address-grid`);
         assert.equal(c.ariaInvalidAfterEdit, "false", `${key}: edit immediately clears aria-invalid`);
