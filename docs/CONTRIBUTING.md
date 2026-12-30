@@ -416,4 +416,4 @@ Trigger the **Preview** workflow manually from GitHub Actions on any branch and 
 ### Dependency updates (`.github/dependabot.yml`)
 
 - Runs weekly every **Monday at 09:00 UTC** with `open-pull-requests-limit: 5` per ecosystem, grouping minor and patch updates for `cargo`, `npm`, and `github-actions`.
-- Ignores `windows-core` major and minor updates so Cargo stays on `0.62.x` for compatibility with `webview2-com` (`=0.39.1`, via Tauri/Wry) and `wasapi` (`0.28`).
+- Ignores `windows-core` major and minor updates so Cargo stays on `0.62.x` for compatibility with `webview2-com` (`=0.39.1`, via Tauri/Wry).

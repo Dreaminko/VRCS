@@ -76,7 +76,7 @@ system-configuration = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["directml"] }
-wasapi = "0.28"
+wasapi = "0.29"
 windows = { workspace = true, features = [
   "Graphics_Capture",
   "Graphics_DirectX_Direct3D11",
@@ -114,7 +114,3 @@ tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3"
 hound = "3.5"
 memmap2 = "0.9"
-
-[target.'cfg(windows)'.dev-dependencies]
-# Matches `wasapi = "0.28"` for constructing `WasapiError::Windows` in unit tests.
-windows-core = "0.62"

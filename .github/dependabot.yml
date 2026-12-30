@@ -16,9 +16,8 @@ updates:
           - "minor"
           - "patch"
     ignore:
-      # Must stay on 0.62.x to match `webview2-com = "=0.39.1"` (via Tauri/Wry) and
-      # `wasapi = "0.28"`. Dependabot classifies 0.x -> 0.y Cargo breaking bumps as
-      # `semver-minor`.
+      # Must stay on 0.62.x to match `webview2-com = "=0.39.1"` (via Tauri/Wry).
+      # Dependabot classifies 0.x -> 0.y Cargo breaking bumps as `semver-minor`.
       - dependency-name: "windows-core"
         update-types:
           - "version-update:semver-major"
