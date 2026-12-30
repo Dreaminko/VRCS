@@ -26,7 +26,9 @@ impl StartupPlan {
         let host = options.host.unwrap_or_else(|| config.server.host.clone());
         let port = options.port.unwrap_or(config.server.port);
         config.server.host = host.clone();
-        config.server.port = port;
+        if port != 0 {
+            config.server.port = port;
+        }
         let supplied_session_token = options
             .session_token
             .filter(|token| !token.trim().is_empty());
@@ -76,5 +78,33 @@ impl StartupPlan {
             asr_model_dir,
             asr_model_dir_override,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ephemeral_port_override_preserves_valid_config_server_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let plan = StartupPlan::resolve(
+            CoreOptions {
+                config_path: dir.path().join("config.json"),
+                host: Some("127.0.0.1".into()),
+                port: Some(0),
+                session_token: Some("test-token".into()),
+                vad_model_path: None,
+                asr_model_dir: None,
+            },
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(plan.requested_address.port(), 0);
+        assert_ne!(plan.config.server.port, 0);
+        plan.config
+            .validate_settings()
+            .expect("config must remain valid for PUT /api/settings when binding port 0");
     }
 }
