@@ -304,13 +304,14 @@ fn render_hits(frame: &mut Frame, area: Rect, state: &AppState, modal: &SearchAi
 }
 
 pub fn submit_search_or_ai(
+    request_id: u64,
     modal: &mut SearchAiModal,
     client: &CoreApiClient,
     tx: &mpsc::Sender<AsyncEvent>,
-) {
+) -> Option<tokio::task::AbortHandle> {
     let query = modal.input.value.trim().to_owned();
     if query.is_empty() {
-        return;
+        return None;
     }
     if modal.ai_mode {
         modal.streaming = true;
@@ -320,7 +321,7 @@ pub fn submit_search_or_ai(
         modal.ai_stage = "Connecting...".into();
         let c = client.clone();
         let t = tx.clone();
-        tokio::spawn(async move {
+        let handle = tokio::spawn(async move {
             let (sse_tx, mut sse_rx) = mpsc::channel(32);
             let req = json!({ "query": query });
             let c_stream = c.clone();
@@ -329,31 +330,54 @@ pub fn submit_search_or_ai(
                     .post_sse("/api/search/ai/plan/stream", &req, sse_tx)
                     .await
             });
+            let _inner_abort = super::AbortOnDrop(stream_task.abort_handle());
+            let mut errored = false;
             while let Some(item) = sse_rx.recv().await {
                 match item {
                     Ok(msg) => {
                         let _ = t
                             .send(AsyncEvent::CommandAiSse {
+                                request_id,
                                 event: msg.event,
                                 data: msg.data,
                             })
                             .await;
                     }
                     Err(e) => {
-                        let _ = t.send(AsyncEvent::CommandAiError(e)).await;
+                        errored = true;
+                        let _ = t
+                            .send(AsyncEvent::CommandAiError {
+                                request_id,
+                                error: e,
+                            })
+                            .await;
                         break;
                     }
                 }
             }
-            if let Ok(Err(e)) = stream_task.await {
-                let _ = t.send(AsyncEvent::CommandAiError(e)).await;
+            if !errored {
+                match stream_task.await {
+                    Ok(Err(e)) => {
+                        let _ = t
+                            .send(AsyncEvent::CommandAiError {
+                                request_id,
+                                error: e,
+                            })
+                            .await;
+                    }
+                    Ok(Ok(())) | Err(_) => {
+                        let _ = t.send(AsyncEvent::CommandAiDone { request_id }).await;
+                    }
+                }
             }
-        });
+        })
+        .abort_handle();
+        Some(handle)
     } else {
         modal.last_query = query.clone();
         let c = client.clone();
         let t = tx.clone();
-        tokio::spawn(async move {
+        let handle = tokio::spawn(async move {
             let encoded = url_encode(&query);
             match c
                 .get_json(&format!("/api/subtitles/search?q={encoded}&limit=30"))
@@ -365,13 +389,15 @@ pub fn submit_search_or_ai(
                         .and_then(Value::as_array)
                         .cloned()
                         .unwrap_or_default();
-                    let _ = t.send(AsyncEvent::SearchHits(hits)).await;
+                    let _ = t.send(AsyncEvent::SearchHits { request_id, hits }).await;
                 }
                 Err(e) => {
                     let _ = t.send(AsyncEvent::Toast(e, true)).await;
                 }
             }
-        });
+        })
+        .abort_handle();
+        Some(handle)
     }
 }
 

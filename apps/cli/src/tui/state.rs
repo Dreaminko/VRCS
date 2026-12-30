@@ -1,15 +1,17 @@
 //! Shared reactive TUI state synchronized with Core HTTP + WebSocket events.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use tokio::task::AbortHandle;
 
 use super::text::TextInput;
 
 const MAX_SUBTITLES: usize = 500;
 const MAX_LOGS: usize = 500;
+pub const MAX_RUBY_CACHE: usize = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -267,8 +269,8 @@ impl ConversationSummary {
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty())
             })
-            .unwrap_or(&id[..id.len().min(12)])
-            .to_owned();
+            .map(str::to_owned)
+            .unwrap_or_else(|| id.chars().take(12).collect());
         let active = v.get("active").and_then(Value::as_bool).unwrap_or(false);
         let subtitle_count = v.get("subtitle_count").and_then(Value::as_u64).unwrap_or(0);
         Some(Self {
@@ -462,14 +464,16 @@ pub struct AppState {
     pub selected_conv_idx: usize,
     pub active_conv_id: Option<String>,
     pub opened_conv_id: Option<String>,
-    pub subtitles: Vec<SubtitleEntry>,
+    pub subtitles: VecDeque<SubtitleEntry>,
     pub selected_subtitle_idx: Option<usize>,
     pub follow_bottom: bool,
     pub source_filter: SourceFilter,
     pub partials: BTreeMap<String, PartialEntry>,
     pub live_translations: BTreeMap<String, LiveTranslationEntry>,
-    pub ruby_cache: HashMap<String, String>,
+    pub ruby_cache: HashMap<String, Option<String>>,
+    pub ruby_cache_order: VecDeque<String>,
     pub ruby_pending: std::collections::HashSet<String>,
+    pub ruby_epoch: u64,
     pub chatbox_input: TextInput,
     pub chatbox_history: Vec<String>,
     pub chatbox_history_pos: Option<usize>,
@@ -525,6 +529,22 @@ pub struct AppState {
     pub storage_stats: Value,
     pub log_scroll: usize,
     pub log_max_scroll: Cell<usize>,
+
+    // Terminal size cache (updated on draw / Resize events)
+    pub terminal_size: Cell<(u16, u16)>,
+
+    // Async request sequencing & cancellation
+    pub next_request_id: u64,
+    pub chatbox_preview_req_id: u64,
+    pub subtitles_req_id: u64,
+    pub search_ai_req_id: u64,
+    pub dict_lookup_req_id: u64,
+    pub learning_detail_req_id: u64,
+    pub learning_ai_req_id: u64,
+    pub automation_runs_req_id: u64,
+    pub chatbox_preview_abort: Option<AbortHandle>,
+    pub command_ai_abort: Option<AbortHandle>,
+    pub learning_ai_abort: Option<AbortHandle>,
 }
 
 impl AppState {
@@ -557,14 +577,16 @@ impl AppState {
             selected_conv_idx: 0,
             active_conv_id: None,
             opened_conv_id: None,
-            subtitles: Vec::new(),
+            subtitles: VecDeque::new(),
             selected_subtitle_idx: None,
             follow_bottom: true,
             source_filter: SourceFilter::All,
             partials: BTreeMap::new(),
             live_translations: BTreeMap::new(),
             ruby_cache: HashMap::new(),
+            ruby_cache_order: VecDeque::new(),
             ruby_pending: std::collections::HashSet::new(),
+            ruby_epoch: 0,
             chatbox_input: TextInput::default(),
             chatbox_history: Vec::new(),
             chatbox_history_pos: None,
@@ -611,6 +633,132 @@ impl AppState {
             storage_stats: Value::Null,
             log_scroll: 0,
             log_max_scroll: Cell::new(0),
+            terminal_size: Cell::new((80, 24)),
+            next_request_id: 0,
+            chatbox_preview_req_id: 0,
+            subtitles_req_id: 0,
+            search_ai_req_id: 0,
+            dict_lookup_req_id: 0,
+            learning_detail_req_id: 0,
+            learning_ai_req_id: 0,
+            automation_runs_req_id: 0,
+            chatbox_preview_abort: None,
+            command_ai_abort: None,
+            learning_ai_abort: None,
+        }
+    }
+
+    pub fn next_request_id(&mut self) -> u64 {
+        self.next_request_id = self.next_request_id.wrapping_add(1).max(1);
+        self.next_request_id
+    }
+
+    pub fn begin_chatbox_preview_request(&mut self) -> u64 {
+        if let Some(handle) = self.chatbox_preview_abort.take() {
+            handle.abort();
+        }
+        let id = self.next_request_id();
+        self.chatbox_preview_req_id = id;
+        id
+    }
+
+    pub fn begin_subtitles_request(&mut self) -> u64 {
+        let id = self.next_request_id();
+        self.subtitles_req_id = id;
+        id
+    }
+
+    pub fn begin_search_ai_request(&mut self) -> u64 {
+        if let Some(handle) = self.command_ai_abort.take() {
+            handle.abort();
+        }
+        let id = self.next_request_id();
+        self.search_ai_req_id = id;
+        id
+    }
+
+    pub fn abort_command_ai(&mut self) {
+        if let Some(handle) = self.command_ai_abort.take() {
+            handle.abort();
+        }
+        self.search_ai_req_id = self.next_request_id();
+        if let Modal::SearchAi(m) = &mut self.modal {
+            m.streaming = false;
+        }
+    }
+
+    pub fn begin_dict_lookup_request(&mut self) -> u64 {
+        let id = self.next_request_id();
+        self.dict_lookup_req_id = id;
+        id
+    }
+
+    pub fn begin_learning_detail_request(&mut self) -> u64 {
+        let id = self.next_request_id();
+        self.learning_detail_req_id = id;
+        id
+    }
+
+    pub fn begin_learning_ai_request(&mut self) -> u64 {
+        if let Some(handle) = self.learning_ai_abort.take() {
+            handle.abort();
+        }
+        let id = self.next_request_id();
+        self.learning_ai_req_id = id;
+        id
+    }
+
+    pub fn abort_learning_ai(&mut self) {
+        if let Some(handle) = self.learning_ai_abort.take() {
+            handle.abort();
+        }
+        self.ai_streaming = false;
+        self.learning_ai_req_id = self.next_request_id();
+    }
+
+    pub fn begin_automation_runs_request(&mut self) -> u64 {
+        let id = self.next_request_id();
+        self.automation_runs_req_id = id;
+        id
+    }
+
+    pub fn insert_ruby_cache(&mut self, key: String, value: Option<String>) {
+        if self.ruby_cache.contains_key(&key)
+            && let Some(pos) = self.ruby_cache_order.iter().position(|k| k == &key)
+        {
+            self.ruby_cache_order.remove(pos);
+        }
+        self.ruby_cache.insert(key.clone(), value);
+        self.ruby_cache_order.push_back(key);
+        while self.ruby_cache.len() > MAX_RUBY_CACHE {
+            if let Some(oldest) = self.ruby_cache_order.pop_front() {
+                self.ruby_cache.remove(&oldest);
+            } else {
+                break;
+            }
+        }
+    }
+
+    pub fn clear_ruby_cache(&mut self) {
+        self.ruby_cache.clear();
+        self.ruby_cache_order.clear();
+        self.ruby_pending.clear();
+        self.ruby_epoch = self.ruby_epoch.wrapping_add(1);
+    }
+
+    pub fn apply_settings(&mut self, settings: Value) {
+        let prev_script = self
+            .settings
+            .pointer("/ruby/languages/ja/script")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let next_script = settings
+            .pointer("/ruby/languages/ja/script")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        self.settings = settings;
+        if prev_script != next_script {
+            self.clear_ruby_cache();
         }
     }
 
@@ -694,7 +842,7 @@ impl AppState {
         focus: Option<i64>,
     ) {
         self.opened_conv_id = conv_id;
-        self.subtitles = items;
+        self.subtitles = VecDeque::from(items);
         if self.subtitles.len() > MAX_SUBTITLES {
             let drain = self.subtitles.len() - MAX_SUBTITLES;
             self.subtitles.drain(..drain);
@@ -705,6 +853,25 @@ impl AppState {
         }
         self.selected_subtitle_idx = focused.or_else(|| self.subtitles.len().checked_sub(1));
         self.follow_bottom = focused.is_none_or(|idx| idx + 1 == self.subtitles.len());
+    }
+
+    pub fn push_subtitle(&mut self, sub: SubtitleEntry) {
+        if let Some(id) = sub.id
+            && let Some(existing) = self.subtitles.iter_mut().find(|s| s.id == Some(id))
+        {
+            *existing = sub;
+            return;
+        }
+        self.subtitles.push_back(sub);
+        if self.subtitles.len() > MAX_SUBTITLES {
+            self.subtitles.pop_front();
+            if let Some(idx) = self.selected_subtitle_idx {
+                self.selected_subtitle_idx = Some(idx.saturating_sub(1));
+            }
+        }
+        if self.follow_bottom {
+            self.selected_subtitle_idx = self.subtitles.len().checked_sub(1);
+        }
     }
 
     pub fn filtered_subtitle_indices(&self) -> Vec<usize> {
@@ -953,20 +1120,7 @@ impl AppState {
                         || self.opened_conv_id.is_none()
                         || sub.conversation_id == self.opened_conv_id;
                     if viewing_active {
-                        if let Some(id) = sub.id
-                            && let Some(existing) =
-                                self.subtitles.iter_mut().find(|s| s.id == Some(id))
-                        {
-                            *existing = sub;
-                        } else {
-                            self.subtitles.push(sub);
-                            if self.subtitles.len() > MAX_SUBTITLES {
-                                self.subtitles.remove(0);
-                            }
-                            if self.follow_bottom {
-                                self.selected_subtitle_idx = self.subtitles.len().checked_sub(1);
-                            }
-                        }
+                        self.push_subtitle(sub);
                     }
                     return WsFollowup::MaybeAnnotateRuby;
                 }
@@ -1150,5 +1304,92 @@ mod tests {
         }));
         assert_eq!(st.subtitles[0].translations.len(), 1);
         assert_eq!(st.subtitles[0].translations[0].text, "你好世界");
+    }
+
+    #[test]
+    fn push_subtitle_eviction_keeps_selection_synced() {
+        let mut st = AppState::new("STANDALONE".into(), "http://127.0.0.1:8766".into(), false);
+        for i in 0..MAX_SUBTITLES {
+            st.push_subtitle(SubtitleEntry::from_json(&json!({
+                "id": i as i64,
+                "source": "speaker",
+                "text": format!("line-{i}"),
+                "created_at": "2026-12-30T12:00:00Z",
+            })));
+        }
+        st.follow_bottom = false;
+        st.selected_subtitle_idx = Some(10);
+        assert_eq!(st.selected_subtitle().unwrap().id, Some(10));
+
+        st.push_subtitle(SubtitleEntry::from_json(&json!({
+            "id": MAX_SUBTITLES as i64,
+            "source": "speaker",
+            "text": "new-line",
+            "created_at": "2026-12-30T12:00:01Z",
+        })));
+        assert_eq!(st.subtitles.len(), MAX_SUBTITLES);
+        assert_eq!(st.selected_subtitle_idx, Some(9));
+        assert_eq!(st.selected_subtitle().unwrap().id, Some(10));
+
+        // When index 0 is selected and evicted, saturating_sub keeps it at 0 without underflow.
+        st.selected_subtitle_idx = Some(0);
+        st.push_subtitle(SubtitleEntry::from_json(&json!({
+            "id": (MAX_SUBTITLES + 1) as i64,
+            "source": "speaker",
+            "text": "another-line",
+            "created_at": "2026-12-30T12:00:02Z",
+        })));
+        assert_eq!(st.selected_subtitle_idx, Some(0));
+    }
+
+    #[test]
+    fn ruby_cache_is_bounded_stores_none_and_clears_on_ja_script_change() {
+        let mut st = AppState::new("STANDALONE".into(), "http://127.0.0.1:8766".into(), false);
+        st.apply_settings(
+            json!({ "ruby": { "enabled": true, "languages": { "ja": { "script": "hiragana" } } } }),
+        );
+
+        for i in 0..(MAX_RUBY_CACHE + 50) {
+            let val = if i % 2 == 0 {
+                Some(format!("ruby-{i}"))
+            } else {
+                None
+            };
+            st.insert_ruby_cache(format!("key-{i}"), val);
+        }
+        assert_eq!(st.ruby_cache.len(), MAX_RUBY_CACHE);
+        assert!(!st.ruby_cache.contains_key("key-0"));
+        assert!(!st.ruby_cache.contains_key("key-49"));
+        assert!(st.ruby_cache.contains_key("key-50"));
+        assert_eq!(st.ruby_cache.get("key-51"), Some(&None));
+
+        // Changing a different setting does not clear ruby_cache.
+        let epoch_before = st.ruby_epoch;
+        st.apply_settings(json!({
+            "ruby": { "enabled": true, "languages": { "ja": { "script": "hiragana" } } },
+            "other": 1
+        }));
+        assert_eq!(st.ruby_cache.len(), MAX_RUBY_CACHE);
+        assert_eq!(st.ruby_epoch, epoch_before);
+
+        // Changing /ruby/languages/ja/script clears ruby_cache and advances ruby_epoch.
+        st.apply_settings(
+            json!({ "ruby": { "enabled": true, "languages": { "ja": { "script": "katakana" } } } }),
+        );
+        assert!(st.ruby_cache.is_empty());
+        assert!(st.ruby_cache_order.is_empty());
+        assert_ne!(st.ruby_epoch, epoch_before);
+    }
+
+    #[test]
+    fn conversation_summary_truncates_utf8_id_safely() {
+        let summary = ConversationSummary::from_json(&json!({
+            "id": "会話セッション識別子あいうえお",
+            "active": true,
+            "subtitle_count": 3
+        }))
+        .unwrap();
+        assert_eq!(summary.title.chars().count(), 12);
+        assert_eq!(summary.title, "会話セッション識別子あい");
     }
 }

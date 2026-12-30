@@ -37,6 +37,15 @@ use self::text::{TextInput, copy_to_clipboard, format_ruby_inline};
 /// Minimum interval between redraws; bursts of WS frames are coalesced into one frame.
 const FRAME_INTERVAL: Duration = Duration::from_millis(33);
 const CHATBOX_HISTORY_LIMIT: usize = 50;
+const CHATBOX_PREVIEW_DEBOUNCE: Duration = Duration::from_millis(135);
+
+pub(super) struct AbortOnDrop(pub tokio::task::AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
 
 pub enum AsyncEvent {
     WsConnected(bool),
@@ -46,12 +55,20 @@ pub enum AsyncEvent {
     Settings(Value),
     Catalog(Value),
     Subtitles {
+        request_id: u64,
         conv_id: Option<String>,
         items: Vec<SubtitleEntry>,
         focus: Option<i64>,
     },
-    RubyAnnotated(Vec<(String, String)>),
-    ChatboxPreview(Option<String>),
+    RubyAnnotated {
+        epoch: u64,
+        requested: Vec<String>,
+        results: Option<Vec<(String, Option<String>)>>,
+    },
+    ChatboxPreview {
+        request_id: u64,
+        preview: Option<String>,
+    },
     Logs {
         entries: Vec<Value>,
         latest_seq: u64,
@@ -70,25 +87,52 @@ pub enum AsyncEvent {
     LanDisplayStatus(Value),
     LanPairPin(Value),
     StorageStats(Value),
-    SearchHits(Vec<Value>),
+    SearchHits {
+        request_id: u64,
+        hits: Vec<Value>,
+    },
     CommandAiSse {
+        request_id: u64,
         event: String,
         data: String,
     },
-    CommandAiError(String),
+    CommandAiError {
+        request_id: u64,
+        error: String,
+    },
+    CommandAiDone {
+        request_id: u64,
+    },
     LearningItems(Vec<Value>),
-    LearningDetail(Value),
+    LearningDetail {
+        request_id: u64,
+        item: Value,
+    },
     LearningAiSse {
+        request_id: u64,
         event: String,
         data: String,
     },
-    DictResults(Vec<Value>),
+    LearningAiError {
+        request_id: u64,
+        error: String,
+    },
+    LearningAiDone {
+        request_id: u64,
+    },
+    DictResults {
+        request_id: u64,
+        entries: Vec<Value>,
+    },
     AnkiStatus(Value),
     Automations {
         rules: Vec<Value>,
         paused: bool,
     },
-    AutomationRuns(Vec<Value>),
+    AutomationRuns {
+        request_id: u64,
+        runs: Vec<Value>,
+    },
     AutoAiReply(String),
     Toast(String, bool),
 }
@@ -116,6 +160,7 @@ pub fn restore_terminal() {
     let _ = disable_raw_mode();
     let _ = execute!(
         io::stdout(),
+        crossterm::cursor::Show,
         DisableBracketedPaste,
         DisableMouseCapture,
         LeaveAlternateScreen
@@ -123,11 +168,14 @@ pub fn restore_terminal() {
 }
 
 fn install_panic_restore_hook() {
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        restore_terminal();
-        previous(info);
-    }));
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            restore_terminal();
+            previous(info);
+        }));
+    });
 }
 
 pub fn centered_rect(
@@ -158,7 +206,8 @@ pub async fn run_tui(session: &CoreSession, compact: bool) -> Result<(), String>
 
     let (tx, mut rx) = mpsc::channel::<AsyncEvent>(256);
     spawn_ws_loop(session.client.clone(), tx.clone());
-    spawn_initial_sync(session.client.clone(), tx.clone());
+    let subtitles_req_id = state.begin_subtitles_request();
+    spawn_initial_sync(session.client.clone(), tx.clone(), subtitles_req_id);
 
     let mut events = EventStream::new();
     let mut tick = tokio::time::interval(Duration::from_millis(1500));
@@ -204,6 +253,8 @@ pub async fn run_tui(session: &CoreSession, compact: bool) -> Result<(), String>
 }
 
 fn draw(frame: &mut ratatui::Frame, state: &AppState) {
+    let area = frame.area();
+    state.terminal_size.set((area.width, area.height));
     live::render_shell(frame, state, |f, area, st| match st.tab {
         Tab::Live => live::render_live_tab(f, area, st),
         Tab::Learning => workspace::render_learning_tab(f, area, st),
@@ -247,7 +298,7 @@ fn spawn_ws_loop(client: CoreApiClient, tx: mpsc::Sender<AsyncEvent>) {
     });
 }
 
-fn spawn_initial_sync(client: CoreApiClient, tx: mpsc::Sender<AsyncEvent>) {
+fn spawn_initial_sync(client: CoreApiClient, tx: mpsc::Sender<AsyncEvent>, subtitles_req_id: u64) {
     tokio::spawn(async move {
         if let Ok(h) = client.get_json("/health").await {
             let _ = tx.send(AsyncEvent::Health(h)).await;
@@ -270,13 +321,21 @@ fn spawn_initial_sync(client: CoreApiClient, tx: mpsc::Sender<AsyncEvent>) {
                 .and_then(|c| c.get("id").and_then(Value::as_str))
                 .map(str::to_owned);
             let _ = tx.send(AsyncEvent::Catalog(cat)).await;
-            fetch_conversation_subtitles(client.clone(), active_id, None, tx.clone()).await;
+            fetch_conversation_subtitles(
+                subtitles_req_id,
+                client.clone(),
+                active_id,
+                None,
+                tx.clone(),
+            )
+            .await;
         }
     });
 }
 
 /// Loads a conversation page; with `focus`, loads the page around that subtitle and selects it.
 async fn fetch_conversation_subtitles(
+    request_id: u64,
     client: CoreApiClient,
     conv_id: Option<String>,
     focus: Option<i64>,
@@ -300,6 +359,7 @@ async fn fetch_conversation_subtitles(
                 .unwrap_or_default();
             let _ = tx
                 .send(AsyncEvent::Subtitles {
+                    request_id,
                     conv_id,
                     items,
                     focus,
@@ -377,24 +437,31 @@ fn request_missing_ruby(
     if batch.is_empty() {
         return;
     }
+    let epoch = state.ruby_epoch;
     let client = client.clone();
     let tx = tx.clone();
     tokio::spawn(async move {
         let items: Vec<Value> = batch.iter().map(|t| json!({ "text": t })).collect();
-        if let Ok(resp) = client
+        let results = match client
             .post_json("/api/ruby/annotate", &json!({ "items": items }))
             .await
-            && let Some(results) = resp.get("results").and_then(Value::as_array)
         {
-            let pairs: Vec<(String, String)> = batch
-                .into_iter()
-                .zip(results.iter())
-                .filter_map(|(orig, ann)| format_ruby_inline(ann).map(|ruby| (orig, ruby)))
-                .collect();
-            if !pairs.is_empty() {
-                let _ = tx.send(AsyncEvent::RubyAnnotated(pairs)).await;
-            }
-        }
+            Ok(resp) => resp.get("results").and_then(Value::as_array).map(|arr| {
+                batch
+                    .iter()
+                    .zip(arr.iter())
+                    .map(|(orig, ann)| (orig.clone(), format_ruby_inline(ann)))
+                    .collect()
+            }),
+            Err(_) => None,
+        };
+        let _ = tx
+            .send(AsyncEvent::RubyAnnotated {
+                epoch,
+                requested: batch,
+                results,
+            })
+            .await;
     });
 }
 
@@ -424,7 +491,10 @@ fn handle_async_event(
     match msg {
         AsyncEvent::WsConnected(ok) => state.ws_connected = ok,
         AsyncEvent::WsFrame(frame) => match state.apply_ws_frame(&frame) {
-            WsFollowup::ResyncAll => spawn_initial_sync(client.clone(), tx.clone()),
+            WsFollowup::ResyncAll => {
+                let req_id = state.begin_subtitles_request();
+                spawn_initial_sync(client.clone(), tx.clone(), req_id);
+            }
             WsFollowup::SettingsUpdated(rev) => {
                 if let Some(r) = rev {
                     client.set_config_revision(r);
@@ -443,25 +513,46 @@ fn handle_async_event(
         AsyncEvent::Health(h) => state.apply_health(h),
         AsyncEvent::Capabilities(c) => state.capabilities = c,
         AsyncEvent::Settings(s) => {
-            state.settings = s;
+            state.apply_settings(s);
             request_missing_ruby(state, client, tx);
         }
         AsyncEvent::Catalog(c) => state.apply_catalog(&c),
         AsyncEvent::Subtitles {
+            request_id,
             conv_id,
             items,
             focus,
         } => {
+            if request_id != state.subtitles_req_id {
+                return;
+            }
             state.set_subtitles(conv_id, items, focus);
             request_missing_ruby(state, client, tx);
         }
-        AsyncEvent::RubyAnnotated(pairs) => {
-            for (orig, ruby) in pairs {
-                state.ruby_pending.remove(&orig);
-                state.ruby_cache.insert(orig, ruby);
+        AsyncEvent::RubyAnnotated {
+            epoch,
+            requested,
+            results,
+        } => {
+            for orig in &requested {
+                state.ruby_pending.remove(orig);
+            }
+            if epoch == state.ruby_epoch
+                && let Some(pairs) = results
+            {
+                for (orig, ruby) in pairs {
+                    state.insert_ruby_cache(orig, ruby);
+                }
             }
         }
-        AsyncEvent::ChatboxPreview(p) => state.chatbox_preview = p,
+        AsyncEvent::ChatboxPreview {
+            request_id,
+            preview,
+        } => {
+            if request_id == state.chatbox_preview_req_id {
+                state.chatbox_preview = preview;
+            }
+        }
         AsyncEvent::Logs {
             entries,
             latest_seq,
@@ -480,13 +571,23 @@ fn handle_async_event(
         AsyncEvent::LanDisplayStatus(v) => state.lan_display_status = v,
         AsyncEvent::LanPairPin(v) => state.lan_pair_pin = v,
         AsyncEvent::StorageStats(v) => state.storage_stats = v,
-        AsyncEvent::SearchHits(hits) => {
+        AsyncEvent::SearchHits { request_id, hits } => {
+            if request_id != state.search_ai_req_id {
+                return;
+            }
             if let Modal::SearchAi(m) = &mut state.modal {
                 m.hits = hits;
                 m.selected = 0;
             }
         }
-        AsyncEvent::CommandAiSse { event, data } => {
+        AsyncEvent::CommandAiSse {
+            request_id,
+            event,
+            data,
+        } => {
+            if request_id != state.search_ai_req_id {
+                return;
+            }
             if let Modal::SearchAi(m) = &mut state.modal {
                 let parsed: Value = serde_json::from_str(&data).unwrap_or(Value::Null);
                 match event.as_str() {
@@ -519,10 +620,23 @@ fn handle_async_event(
                 }
             }
         }
-        AsyncEvent::CommandAiError(e) => {
+        AsyncEvent::CommandAiError { request_id, error } => {
+            if request_id != state.search_ai_req_id {
+                return;
+            }
+            state.command_ai_abort = None;
             if let Modal::SearchAi(m) = &mut state.modal {
                 m.streaming = false;
-                m.error = Some(e);
+                m.error = Some(error);
+            }
+        }
+        AsyncEvent::CommandAiDone { request_id } => {
+            if request_id != state.search_ai_req_id {
+                return;
+            }
+            state.command_ai_abort = None;
+            if let Modal::SearchAi(m) = &mut state.modal {
+                m.streaming = false;
             }
         }
         AsyncEvent::LearningItems(items) => {
@@ -531,8 +645,19 @@ fn handle_async_event(
                 state.selected_learning_idx = state.learning_items.len().saturating_sub(1);
             }
         }
-        AsyncEvent::LearningDetail(item) => state.learning_detail = Some(item),
-        AsyncEvent::LearningAiSse { event, data } => {
+        AsyncEvent::LearningDetail { request_id, item } => {
+            if request_id == state.learning_detail_req_id {
+                state.learning_detail = Some(item);
+            }
+        }
+        AsyncEvent::LearningAiSse {
+            request_id,
+            event,
+            data,
+        } => {
+            if request_id != state.learning_ai_req_id {
+                return;
+            }
             let parsed: Value = serde_json::from_str(&data).unwrap_or(Value::Null);
             match event.as_str() {
                 "partial" => {
@@ -563,7 +688,28 @@ fn handle_async_event(
                 _ => {}
             }
         }
-        AsyncEvent::DictResults(entries) => {
+        AsyncEvent::LearningAiError { request_id, error } => {
+            if request_id != state.learning_ai_req_id {
+                return;
+            }
+            state.learning_ai_abort = None;
+            state.ai_streaming = false;
+            state.set_toast(error, true);
+        }
+        AsyncEvent::LearningAiDone { request_id } => {
+            if request_id != state.learning_ai_req_id {
+                return;
+            }
+            state.learning_ai_abort = None;
+            state.ai_streaming = false;
+        }
+        AsyncEvent::DictResults {
+            request_id,
+            entries,
+        } => {
+            if request_id != state.dict_lookup_req_id {
+                return;
+            }
             if entries.is_empty() {
                 state.set_toast("No dictionary matches", false);
             }
@@ -578,10 +724,15 @@ fn handle_async_event(
                 state.selected_auto_idx = state.automations.len().saturating_sub(1);
             }
             if let Some(id) = selected_auto_id(state) {
-                workspace::spawn_automation_runs(id, client.clone(), tx.clone());
+                let req_id = state.begin_automation_runs_request();
+                workspace::spawn_automation_runs(req_id, id, client.clone(), tx.clone());
             }
         }
-        AsyncEvent::AutomationRuns(runs) => state.auto_runs = runs,
+        AsyncEvent::AutomationRuns { request_id, runs } => {
+            if request_id == state.automation_runs_req_id {
+                state.auto_runs = runs;
+            }
+        }
         AsyncEvent::AutoAiReply(reply) => {
             state
                 .auto_ai_messages
@@ -657,6 +808,9 @@ fn handle_terminal_event(
             }
             _ => {}
         },
+        Event::Resize(width, height) => {
+            state.terminal_size.set((width, height));
+        }
         _ => {}
     }
 }
@@ -729,11 +883,11 @@ fn handle_nav(
         Tab::Live => move_live_selection(state, delta),
         Tab::Learning | Tab::Automations if state.detail_focus => scroll_detail(state, delta),
         Tab::Learning => {
-            state.selected_learning_idx = step(
-                state.selected_learning_idx,
-                state.learning_items.len(),
-                delta,
-            );
+            let prev = state.selected_learning_idx;
+            state.selected_learning_idx = step(prev, state.learning_items.len(), delta);
+            if state.selected_learning_idx != prev {
+                state.abort_learning_ai();
+            }
         }
         Tab::Automations => {
             let prev = state.selected_auto_idx;
@@ -741,7 +895,8 @@ fn handle_nav(
             if state.selected_auto_idx != prev
                 && let Some(id) = selected_auto_id(state)
             {
-                workspace::spawn_automation_runs(id, client.clone(), tx.clone());
+                let req_id = state.begin_automation_runs_request();
+                workspace::spawn_automation_runs(req_id, id, client.clone(), tx.clone());
             }
         }
         Tab::Settings => {
@@ -757,6 +912,7 @@ fn handle_nav(
 }
 
 fn confirm_quit(state: &mut AppState) {
+    state.abort_command_ai();
     let message = if state.mode_label == "STANDALONE" {
         "Quit VRCS? This also stops the standalone Core and any running downloads."
     } else {
@@ -803,7 +959,7 @@ fn handle_modal_key(
             KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') => state.modal = Modal::None,
             _ => {
                 if let Some(delta) = nav {
-                    let (_, rows) = crossterm::terminal::size().unwrap_or((80, 24));
+                    let (_, rows) = state.terminal_size.get();
                     let visible = rows.saturating_sub(4) as usize;
                     let max = modals::help_lines().len().saturating_sub(visible);
                     *scroll = step(*scroll as usize, max + 1, delta) as u16;
@@ -830,50 +986,107 @@ fn handle_modal_key(
                 apply_preset(client.clone(), id, name, tx.clone());
             }
         }
-        Modal::SearchAi(m) => match key.code {
-            KeyCode::Esc => state.modal = Modal::None,
-            KeyCode::Tab => m.ai_mode = !m.ai_mode,
-            KeyCode::Char('y') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                if let Some(plan) = m.ai_plan.take() {
+        Modal::SearchAi(_) => {
+            enum SearchAiAction {
+                None,
+                Close,
+                ToggleMode,
+                ExecutePlan(Value),
+                JumpToSubtitle { conv_id: String, sub_id: i64 },
+                ToastNoConv,
+                Submit,
+            }
+            let action = if let Modal::SearchAi(m) = &mut state.modal {
+                match key.code {
+                    KeyCode::Esc => SearchAiAction::Close,
+                    KeyCode::Tab => SearchAiAction::ToggleMode,
+                    KeyCode::Char('y') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        if let Some(plan) = m.ai_plan.take() {
+                            SearchAiAction::ExecutePlan(plan)
+                        } else {
+                            SearchAiAction::None
+                        }
+                    }
+                    KeyCode::Enter => {
+                        let unchanged = m.input.value.trim() == m.last_query;
+                        if !m.ai_mode && unchanged && !m.hits.is_empty() {
+                            let sub = m.hits.get(m.selected).and_then(|h| h.get("subtitle"));
+                            let sub_id = sub.and_then(|s| s.get("id")).and_then(Value::as_i64);
+                            let conv_id = sub
+                                .and_then(|s| s.get("conversation_id"))
+                                .and_then(Value::as_str)
+                                .map(str::to_owned);
+                            if let (Some(sub_id), Some(conv_id)) = (sub_id, conv_id) {
+                                SearchAiAction::JumpToSubtitle { conv_id, sub_id }
+                            } else {
+                                SearchAiAction::ToastNoConv
+                            }
+                        } else {
+                            SearchAiAction::Submit
+                        }
+                    }
+                    KeyCode::Up if !m.ai_mode => {
+                        m.selected = m.selected.saturating_sub(1);
+                        SearchAiAction::None
+                    }
+                    KeyCode::Down if !m.ai_mode && !m.hits.is_empty() => {
+                        m.selected = (m.selected + 1).min(m.hits.len() - 1);
+                        SearchAiAction::None
+                    }
+                    _ => {
+                        edit_text_input(&mut m.input, key);
+                        SearchAiAction::None
+                    }
+                }
+            } else {
+                SearchAiAction::None
+            };
+            match action {
+                SearchAiAction::None => {}
+                SearchAiAction::Close => {
+                    state.abort_command_ai();
+                    state.modal = Modal::None;
+                }
+                SearchAiAction::ToggleMode => {
+                    state.abort_command_ai();
+                    if let Modal::SearchAi(m) = &mut state.modal {
+                        m.ai_mode = !m.ai_mode;
+                    }
+                }
+                SearchAiAction::ExecutePlan(plan) => {
+                    state.abort_command_ai();
                     state.modal = Modal::None;
                     modals::execute_ai_plan(plan, client.clone(), tx.clone());
                 }
-            }
-            KeyCode::Enter => {
-                let unchanged = m.input.value.trim() == m.last_query;
-                if !m.ai_mode && unchanged && !m.hits.is_empty() {
-                    let sub = m.hits.get(m.selected).and_then(|h| h.get("subtitle"));
-                    let sub_id = sub.and_then(|s| s.get("id")).and_then(Value::as_i64);
-                    let conv_id = sub
-                        .and_then(|s| s.get("conversation_id"))
-                        .and_then(Value::as_str)
-                        .map(str::to_owned);
-                    if let (Some(sub_id), Some(conv_id)) = (sub_id, conv_id) {
-                        state.modal = Modal::None;
-                        state.tab = Tab::Live;
-                        state.live_focus = LiveFocus::Subtitles;
-                        let (c, t) = (client.clone(), tx.clone());
-                        tokio::spawn(fetch_conversation_subtitles(
-                            c,
-                            Some(conv_id),
-                            Some(sub_id),
-                            t,
-                        ));
+                SearchAiAction::JumpToSubtitle { conv_id, sub_id } => {
+                    state.abort_command_ai();
+                    state.modal = Modal::None;
+                    state.tab = Tab::Live;
+                    state.live_focus = LiveFocus::Subtitles;
+                    let req_id = state.begin_subtitles_request();
+                    let (c, t) = (client.clone(), tx.clone());
+                    tokio::spawn(fetch_conversation_subtitles(
+                        req_id,
+                        c,
+                        Some(conv_id),
+                        Some(sub_id),
+                        t,
+                    ));
+                }
+                SearchAiAction::ToastNoConv => {
+                    state.set_toast("This result has no conversation to jump to", true);
+                }
+                SearchAiAction::Submit => {
+                    let req_id = state.begin_search_ai_request();
+                    let handle = if let Modal::SearchAi(m) = &mut state.modal {
+                        modals::submit_search_or_ai(req_id, m, client, tx)
                     } else {
-                        state.set_toast("This result has no conversation to jump to", true);
-                    }
-                } else {
-                    modals::submit_search_or_ai(m, client, tx);
+                        None
+                    };
+                    state.command_ai_abort = handle;
                 }
             }
-            KeyCode::Up if !m.ai_mode => m.selected = m.selected.saturating_sub(1),
-            KeyCode::Down if !m.ai_mode && !m.hits.is_empty() => {
-                m.selected = (m.selected + 1).min(m.hits.len() - 1);
-            }
-            _ => {
-                edit_text_input(&mut m.input, key);
-            }
-        },
+        }
         Modal::TextPrompt { input, masked, .. } => match key.code {
             KeyCode::Esc => state.modal = Modal::None,
             KeyCode::Enter => {
@@ -981,7 +1194,8 @@ fn handle_key(
             KeyCode::Enter => {
                 let q = state.dict_input.value.trim().to_owned();
                 if !q.is_empty() {
-                    workspace::spawn_dict_lookup(q, client.clone(), tx.clone());
+                    let req_id = state.begin_dict_lookup_request();
+                    workspace::spawn_dict_lookup(req_id, q, client.clone(), tx.clone());
                 }
                 state.dict_focused = false;
             }
@@ -1050,6 +1264,9 @@ fn switch_tab(
     client: &CoreApiClient,
     tx: &mpsc::Sender<AsyncEvent>,
 ) {
+    if state.tab == Tab::Learning && tab != Tab::Learning {
+        state.abort_learning_ai();
+    }
     state.tab = tab;
     state.detail_focus = false;
     state.detail_scroll = 0;
@@ -1174,8 +1391,9 @@ fn handle_live_key(
         KeyCode::Enter if state.live_focus == LiveFocus::Sidebar => {
             if let Some(conv) = state.conversations.get(state.selected_conv_idx) {
                 let id = Some(conv.id.clone());
+                let req_id = state.begin_subtitles_request();
                 let (c, t) = (client.clone(), tx.clone());
-                tokio::spawn(fetch_conversation_subtitles(c, id, None, t));
+                tokio::spawn(fetch_conversation_subtitles(req_id, c, id, None, t));
                 state.live_focus = LiveFocus::Subtitles;
             }
         }
@@ -1300,17 +1518,25 @@ fn handle_learning_key(
         KeyCode::Char('r') => workspace::spawn_learning_refresh(client.clone(), tx.clone()),
         KeyCode::Enter => {
             if let Some(id) = selected_learning_id(state) {
+                state.abort_learning_ai();
                 state.ai_stream_text.clear();
                 state.detail_scroll = 0;
-                workspace::spawn_load_learning_detail(id, client.clone(), tx.clone());
+                let req_id = state.begin_learning_detail_request();
+                workspace::spawn_load_learning_detail(req_id, id, client.clone(), tx.clone());
             }
         }
         KeyCode::Char('a') => {
             if let Some(id) = selected_learning_id(state) {
+                let req_id = state.begin_learning_ai_request();
                 state.ai_streaming = true;
                 state.ai_stream_text.clear();
                 state.detail_scroll = 0;
-                workspace::spawn_learning_analysis_stream(id, client.clone(), tx.clone());
+                state.learning_ai_abort = Some(workspace::spawn_learning_analysis_stream(
+                    req_id,
+                    id,
+                    client.clone(),
+                    tx.clone(),
+                ));
             }
         }
         KeyCode::Char('e') => {
@@ -1378,6 +1604,7 @@ fn handle_automations_key(
             if let Some(id) = selected_id {
                 let is_test = key.code == KeyCode::Char('t');
                 let suffix = if is_test { "test" } else { "run" };
+                let req_id = state.begin_automation_runs_request();
                 let c = client.clone();
                 let t = tx.clone();
                 tokio::spawn(async move {
@@ -1392,7 +1619,7 @@ fn handle_automations_key(
                                 "Rule triggered"
                             };
                             let _ = t.send(AsyncEvent::Toast(label.into(), false)).await;
-                            workspace::spawn_automation_runs(id, c, t);
+                            workspace::spawn_automation_runs(req_id, id, c, t);
                         }
                         Err(e) => {
                             let _ = t.send(AsyncEvent::Toast(e, true)).await;
@@ -1565,6 +1792,7 @@ fn trigger_chatbox_preview(
     client: &CoreApiClient,
     tx: &mpsc::Sender<AsyncEvent>,
 ) {
+    let request_id = state.begin_chatbox_preview_request();
     if state.chatbox_input.value.trim().is_empty() {
         state.chatbox_preview = None;
         return;
@@ -1572,14 +1800,22 @@ fn trigger_chatbox_preview(
     let body = chatbox_payload(state, None, None);
     let c = client.clone();
     let t = tx.clone();
-    tokio::spawn(async move {
+    let handle = tokio::spawn(async move {
+        tokio::time::sleep(CHATBOX_PREVIEW_DEBOUNCE).await;
         let preview = c
             .post_json("/api/chatbox/preview", &body)
             .await
             .ok()
             .and_then(|v| v.get("text").and_then(Value::as_str).map(str::to_owned));
-        let _ = t.send(AsyncEvent::ChatboxPreview(preview)).await;
-    });
+        let _ = t
+            .send(AsyncEvent::ChatboxPreview {
+                request_id,
+                preview,
+            })
+            .await;
+    })
+    .abort_handle();
+    state.chatbox_preview_abort = Some(handle);
 }
 
 fn send_chatbox(state: &mut AppState, client: &CoreApiClient, tx: &mpsc::Sender<AsyncEvent>) {
@@ -1587,6 +1823,7 @@ fn send_chatbox(state: &mut AppState, client: &CoreApiClient, tx: &mpsc::Sender<
     if original.is_empty() {
         return;
     }
+    let _ = state.begin_chatbox_preview_request();
     if state.chatbox_history.last() != Some(&original) {
         state.chatbox_history.push(original.clone());
         if state.chatbox_history.len() > CHATBOX_HISTORY_LIMIT {
@@ -1671,7 +1908,7 @@ mod tests {
         ] {
             let mut state =
                 AppState::new("STANDALONE".into(), "http://127.0.0.1:1".into(), compact);
-            state.subtitles.push(SubtitleEntry::from_json(&json!({
+            state.push_subtitle(SubtitleEntry::from_json(&json!({
                 "id": 1,
                 "source": "microphone",
                 "text": "今日は新しいワールドに行きましょう",
@@ -1704,5 +1941,262 @@ mod tests {
         assert_eq!(step(5, 10, isize::MAX), 9);
         assert_eq!(step(5, 10, isize::MIN), 0);
         assert_eq!(step(0, 0, 1), 0);
+    }
+
+    fn test_client() -> CoreApiClient {
+        CoreApiClient::new(
+            "http://127.0.0.1:1".into(),
+            "ws://127.0.0.1:1/ws".into(),
+            "tok".into(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn stale_async_responses_are_dropped_and_learning_error_resets_streaming() {
+        let mut state = AppState::new("STANDALONE".into(), "http://127.0.0.1:1".into(), false);
+        let client = test_client();
+        let (tx, _rx) = mpsc::channel(8);
+
+        // Chatbox preview sequencing
+        let req1 = state.begin_chatbox_preview_request();
+        let req2 = state.begin_chatbox_preview_request();
+        handle_async_event(
+            &mut state,
+            AsyncEvent::ChatboxPreview {
+                request_id: req2,
+                preview: Some("new".into()),
+            },
+            &client,
+            &tx,
+        );
+        handle_async_event(
+            &mut state,
+            AsyncEvent::ChatboxPreview {
+                request_id: req1,
+                preview: Some("stale".into()),
+            },
+            &client,
+            &tx,
+        );
+        assert_eq!(state.chatbox_preview.as_deref(), Some("new"));
+
+        // Subtitles sequencing
+        let sub_req1 = state.begin_subtitles_request();
+        let sub_req2 = state.begin_subtitles_request();
+        handle_async_event(
+            &mut state,
+            AsyncEvent::Subtitles {
+                request_id: sub_req2,
+                conv_id: Some("c2".into()),
+                items: vec![],
+                focus: None,
+            },
+            &client,
+            &tx,
+        );
+        handle_async_event(
+            &mut state,
+            AsyncEvent::Subtitles {
+                request_id: sub_req1,
+                conv_id: Some("c1".into()),
+                items: vec![],
+                focus: None,
+            },
+            &client,
+            &tx,
+        );
+        assert_eq!(state.opened_conv_id.as_deref(), Some("c2"));
+
+        // Dict lookup sequencing
+        let dict1 = state.begin_dict_lookup_request();
+        let dict2 = state.begin_dict_lookup_request();
+        handle_async_event(
+            &mut state,
+            AsyncEvent::DictResults {
+                request_id: dict2,
+                entries: vec![json!({"term": "new"})],
+            },
+            &client,
+            &tx,
+        );
+        handle_async_event(
+            &mut state,
+            AsyncEvent::DictResults {
+                request_id: dict1,
+                entries: vec![json!({"term": "stale"})],
+            },
+            &client,
+            &tx,
+        );
+        assert_eq!(state.dict_results.len(), 1);
+        assert_eq!(state.dict_results[0]["term"], "new");
+
+        // Learning detail sequencing
+        let ld1 = state.begin_learning_detail_request();
+        let ld2 = state.begin_learning_detail_request();
+        handle_async_event(
+            &mut state,
+            AsyncEvent::LearningDetail {
+                request_id: ld2,
+                item: json!({"id": 2}),
+            },
+            &client,
+            &tx,
+        );
+        handle_async_event(
+            &mut state,
+            AsyncEvent::LearningDetail {
+                request_id: ld1,
+                item: json!({"id": 1}),
+            },
+            &client,
+            &tx,
+        );
+        assert_eq!(state.learning_detail.as_ref().unwrap()["id"], 2);
+
+        // Automation runs sequencing
+        let ar1 = state.begin_automation_runs_request();
+        let ar2 = state.begin_automation_runs_request();
+        handle_async_event(
+            &mut state,
+            AsyncEvent::AutomationRuns {
+                request_id: ar2,
+                runs: vec![json!({"status": "ok"})],
+            },
+            &client,
+            &tx,
+        );
+        handle_async_event(
+            &mut state,
+            AsyncEvent::AutomationRuns {
+                request_id: ar1,
+                runs: vec![json!({"status": "stale"})],
+            },
+            &client,
+            &tx,
+        );
+        assert_eq!(state.auto_runs[0]["status"], "ok");
+
+        // Learning AI error resets ai_streaming = false (P0-2 stuck-state fix)
+        let ai_req = state.begin_learning_ai_request();
+        state.ai_streaming = true;
+        handle_async_event(
+            &mut state,
+            AsyncEvent::LearningAiError {
+                request_id: ai_req,
+                error: "stream failed".into(),
+            },
+            &client,
+            &tx,
+        );
+        assert!(!state.ai_streaming);
+        assert!(state.toast.as_ref().is_some_and(|t| t.is_error));
+    }
+
+    #[test]
+    fn ruby_annotated_clears_pending_on_success_and_failure() {
+        let mut state = AppState::new("STANDALONE".into(), "http://127.0.0.1:1".into(), false);
+        let client = test_client();
+        let (tx, _rx) = mpsc::channel(8);
+
+        let epoch = state.ruby_epoch;
+        state.ruby_pending.insert("漢字".into());
+        state.ruby_pending.insert("hello".into());
+        handle_async_event(
+            &mut state,
+            AsyncEvent::RubyAnnotated {
+                epoch,
+                requested: vec!["漢字".into(), "hello".into()],
+                results: Some(vec![
+                    ("漢字".into(), Some("漢字(かんじ)".into())),
+                    ("hello".into(), None),
+                ]),
+            },
+            &client,
+            &tx,
+        );
+        assert!(state.ruby_pending.is_empty());
+        assert_eq!(
+            state.ruby_cache.get("漢字"),
+            Some(&Some("漢字(かんじ)".into()))
+        );
+        assert_eq!(state.ruby_cache.get("hello"), Some(&None));
+
+        // Failure removes from ruby_pending without writing to ruby_cache.
+        state.ruby_pending.insert("失敗".into());
+        handle_async_event(
+            &mut state,
+            AsyncEvent::RubyAnnotated {
+                epoch,
+                requested: vec!["失敗".into()],
+                results: None,
+            },
+            &client,
+            &tx,
+        );
+        assert!(state.ruby_pending.is_empty());
+        assert!(!state.ruby_cache.contains_key("失敗"));
+    }
+
+    #[tokio::test]
+    async fn abort_handles_cancel_in_flight_tasks_on_modal_close_and_debounce() {
+        let mut state = AppState::new("STANDALONE".into(), "http://127.0.0.1:1".into(), false);
+        let client = test_client();
+        let (tx, _rx) = mpsc::channel(8);
+
+        // Closing SearchAi modal aborts the active Command AI task.
+        let mut modal = SearchAiModal::new(true);
+        modal.streaming = true;
+        state.modal = Modal::SearchAi(modal);
+        let handle = tokio::spawn(async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        });
+        let abort = handle.abort_handle();
+        state.command_ai_abort = Some(abort);
+
+        handle_modal_key(
+            &mut state,
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            &client,
+            &tx,
+        );
+        assert!(matches!(state.modal, Modal::None));
+        assert!(state.command_ai_abort.is_none());
+        assert!(handle.await.unwrap_err().is_cancelled());
+
+        // Rapid chatbox preview triggers abort the prior debounced task.
+        state.chatbox_input.set("a");
+        trigger_chatbox_preview(&mut state, &client, &tx);
+        let first_abort = state.chatbox_preview_abort.as_ref().unwrap().clone();
+        state.chatbox_input.set("ab");
+        trigger_chatbox_preview(&mut state, &client, &tx);
+        tokio::task::yield_now().await;
+        assert!(first_abort.is_finished());
+        if let Some(h) = state.chatbox_preview_abort.take() {
+            h.abort();
+        }
+    }
+
+    #[test]
+    fn help_modal_scroll_uses_cached_terminal_size_and_panic_hook_is_idempotent() {
+        install_panic_restore_hook();
+        install_panic_restore_hook();
+
+        let mut state = AppState::new("STANDALONE".into(), "http://127.0.0.1:1".into(), false);
+        let client = test_client();
+        let (tx, _rx) = mpsc::channel(8);
+
+        handle_terminal_event(&mut state, Event::Resize(80, 12), &client, &tx);
+        assert_eq!(state.terminal_size.get(), (80, 12));
+
+        state.modal = Modal::Help { scroll: 0 };
+        handle_modal_key(
+            &mut state,
+            KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+            &client,
+            &tx,
+        );
+        assert!(matches!(state.modal, Modal::Help { scroll: 1 }));
     }
 }

@@ -88,46 +88,42 @@ fn ensure_macos_dev_dock_name() {
         .exec();
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if std::env::args().nth(1).as_deref() == Some("--network-helper") {
         if let Err(error) = vrcs_core::run_network_helper(std::env::args().skip(2)) {
             eprintln!("vrcs-network-helper: {error}");
-            std::process::exit(1);
+            return std::process::ExitCode::FAILURE;
         }
-        return;
+        return std::process::ExitCode::SUCCESS;
     }
     #[cfg(target_os = "linux")]
     if std::env::var_os("PKEXEC_UID").is_some() {
         eprintln!(
             "Refusing to run the desktop UI under pkexec; only --network-helper is permitted."
         );
-        std::process::exit(1);
+        return std::process::ExitCode::FAILURE;
     }
     if std::env::args().nth(1).as_deref() == Some("--mcp-stdio") {
         if let Err(error) = vrcs_core::run_mcp_stdio(std::env::args().skip(2)) {
             eprintln!("vrcs-mcp-stdio: {error}");
-            std::process::exit(1);
+            return std::process::ExitCode::FAILURE;
         }
-        return;
+        return std::process::ExitCode::SUCCESS;
     }
     if std::env::args().nth(1).as_deref() == Some("--headless-core") {
         if let Err(error) = vrcs_desktop_lib::cli_host::run_headless_core(std::env::args().skip(2))
         {
             eprintln!("vrcs-headless-core: {error}");
-            std::process::exit(1);
+            return std::process::ExitCode::FAILURE;
         }
-        return;
+        return std::process::ExitCode::SUCCESS;
     }
     #[cfg(unix)]
     {
         let args: Vec<String> = std::env::args().collect();
         if vrcs_desktop_lib::cli_host::is_cli_invocation(&args) {
-            let code = vrcs_desktop_lib::cli_host::run_unix_cli(args);
-            if code != std::process::ExitCode::SUCCESS {
-                std::process::exit(1);
-            }
-            return;
+            return vrcs_desktop_lib::cli_host::run_unix_cli(args);
         }
     }
     #[cfg(target_os = "linux")]
@@ -135,11 +131,12 @@ fn main() {
     if std::env::args().any(|argument| argument == "--release-self-test") {
         if let Err(error) = vrcs_desktop_lib::release_self_test() {
             eprintln!("{error}");
-            std::process::exit(1);
+            return std::process::ExitCode::FAILURE;
         }
-        return;
+        return std::process::ExitCode::SUCCESS;
     }
     #[cfg(all(target_os = "macos", debug_assertions))]
     ensure_macos_dev_dock_name();
     vrcs_desktop_lib::run();
+    std::process::ExitCode::SUCCESS
 }

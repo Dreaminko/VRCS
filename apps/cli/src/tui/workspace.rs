@@ -395,7 +395,12 @@ pub fn spawn_learning_refresh(client: CoreApiClient, tx: mpsc::Sender<AsyncEvent
     });
 }
 
-pub fn spawn_dict_lookup(query: String, client: CoreApiClient, tx: mpsc::Sender<AsyncEvent>) {
+pub fn spawn_dict_lookup(
+    request_id: u64,
+    query: String,
+    client: CoreApiClient,
+    tx: mpsc::Sender<AsyncEvent>,
+) {
     tokio::spawn(async move {
         let q = url_encode(&query);
         match client.get_json(&format!("/api/dictionary?q={q}")).await {
@@ -406,7 +411,12 @@ pub fn spawn_dict_lookup(query: String, client: CoreApiClient, tx: mpsc::Sender<
                     .or_else(|| v.as_array())
                     .cloned()
                     .unwrap_or_default();
-                let _ = tx.send(AsyncEvent::DictResults(entries)).await;
+                let _ = tx
+                    .send(AsyncEvent::DictResults {
+                        request_id,
+                        entries,
+                    })
+                    .await;
             }
             Err(e) => {
                 let _ = tx.send(AsyncEvent::Toast(e, true)).await;
@@ -415,11 +425,18 @@ pub fn spawn_dict_lookup(query: String, client: CoreApiClient, tx: mpsc::Sender<
     });
 }
 
-pub fn spawn_load_learning_detail(id: i64, client: CoreApiClient, tx: mpsc::Sender<AsyncEvent>) {
+pub fn spawn_load_learning_detail(
+    request_id: u64,
+    id: i64,
+    client: CoreApiClient,
+    tx: mpsc::Sender<AsyncEvent>,
+) {
     tokio::spawn(async move {
         match client.get_json(&format!("/api/learning/items/{id}")).await {
             Ok(item) => {
-                let _ = tx.send(AsyncEvent::LearningDetail(item)).await;
+                let _ = tx
+                    .send(AsyncEvent::LearningDetail { request_id, item })
+                    .await;
             }
             Err(e) => {
                 let _ = tx.send(AsyncEvent::Toast(e, true)).await;
@@ -429,10 +446,11 @@ pub fn spawn_load_learning_detail(id: i64, client: CoreApiClient, tx: mpsc::Send
 }
 
 pub fn spawn_learning_analysis_stream(
+    request_id: u64,
     id: i64,
     client: CoreApiClient,
     tx: mpsc::Sender<AsyncEvent>,
-) {
+) -> tokio::task::AbortHandle {
     tokio::spawn(async move {
         let (sse_tx, mut sse_rx) = mpsc::channel(32);
         let c = client.clone();
@@ -443,26 +461,48 @@ pub fn spawn_learning_analysis_stream(
         });
         let path = format!("/api/learning/items/{id}/analysis/stream");
         let task = tokio::spawn(async move { c.post_sse(&path, &body, sse_tx).await });
+        let _inner_abort = super::AbortOnDrop(task.abort_handle());
+        let mut errored = false;
         while let Some(item) = sse_rx.recv().await {
             match item {
                 Ok(msg) => {
                     let _ = tx
                         .send(AsyncEvent::LearningAiSse {
+                            request_id,
                             event: msg.event,
                             data: msg.data,
                         })
                         .await;
                 }
                 Err(e) => {
-                    let _ = tx.send(AsyncEvent::Toast(e, true)).await;
+                    errored = true;
+                    let _ = tx
+                        .send(AsyncEvent::LearningAiError {
+                            request_id,
+                            error: e,
+                        })
+                        .await;
                     break;
                 }
             }
         }
-        if let Ok(Err(e)) = task.await {
-            let _ = tx.send(AsyncEvent::Toast(e, true)).await;
+        if !errored {
+            match task.await {
+                Ok(Err(e)) => {
+                    let _ = tx
+                        .send(AsyncEvent::LearningAiError {
+                            request_id,
+                            error: e,
+                        })
+                        .await;
+                }
+                Ok(Ok(())) | Err(_) => {
+                    let _ = tx.send(AsyncEvent::LearningAiDone { request_id }).await;
+                }
+            }
         }
-    });
+    })
+    .abort_handle()
 }
 
 pub fn spawn_export_anki(id: i64, client: CoreApiClient, tx: mpsc::Sender<AsyncEvent>) {
@@ -497,7 +537,12 @@ pub fn spawn_automations_refresh(client: CoreApiClient, tx: mpsc::Sender<AsyncEv
     });
 }
 
-pub fn spawn_automation_runs(id: String, client: CoreApiClient, tx: mpsc::Sender<AsyncEvent>) {
+pub fn spawn_automation_runs(
+    request_id: u64,
+    id: String,
+    client: CoreApiClient,
+    tx: mpsc::Sender<AsyncEvent>,
+) {
     tokio::spawn(async move {
         if let Ok(v) = client
             .get_json(&format!("/api/automations/{id}/runs?limit=20"))
@@ -509,7 +554,9 @@ pub fn spawn_automation_runs(id: String, client: CoreApiClient, tx: mpsc::Sender
                 .or_else(|| v.as_array())
                 .cloned()
                 .unwrap_or_default();
-            let _ = tx.send(AsyncEvent::AutomationRuns(runs)).await;
+            let _ = tx
+                .send(AsyncEvent::AutomationRuns { request_id, runs })
+                .await;
         }
     });
 }

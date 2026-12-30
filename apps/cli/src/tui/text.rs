@@ -216,13 +216,37 @@ pub fn format_ruby_inline(annotation: &Value) -> Option<String> {
     has_reading.then_some(out)
 }
 
-/// Copies text via OSC 52 (works over SSH) and falls back to native OS clipboard tools.
+/// Copies text via OSC 52 (works over SSH) and dispatches native OS clipboard tools in the background.
 pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
     let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
     let mut stdout = std::io::stdout();
     let _ = write!(stdout, "\x1b]52;c;{encoded}\x07");
     let _ = stdout.flush();
 
+    let payload = text.to_owned();
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn_blocking(move || run_native_clipboard_copy(&payload));
+    } else {
+        let _ = std::thread::Builder::new()
+            .name("vrcs-clipboard".into())
+            .spawn(move || run_native_clipboard_copy(&payload));
+    }
+    Ok(())
+}
+
+fn wait_child_bounded(child: &mut std::process::Child, timeout: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    while std::time::Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => return true,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+fn run_native_clipboard_copy(text: &str) {
     #[cfg(target_os = "macos")]
     let tool: Option<(&str, &[&str])> = Some(("pbcopy", &[]));
     #[cfg(windows)]
@@ -245,9 +269,10 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(text.as_bytes());
         }
-        let _ = child.wait();
+        // Bounded wait reaps fast-exiting tools (pbcopy/clip/xclip fork) without blocking
+        // indefinitely if xclip/wl-copy stays resident to serve clipboard selections.
+        let _ = wait_child_bounded(&mut child, std::time::Duration::from_millis(500));
     }
-    Ok(())
 }
 
 /// Single-line Unicode/CJK-safe text input state.
@@ -421,5 +446,24 @@ mod tests {
             .unwrap();
         // Only the tail that fits before the caret cell ("世界へ") stays visible.
         terminal.backend_mut().assert_cursor_position((8, 0));
+    }
+
+    #[test]
+    fn wait_child_bounded_returns_without_blocking_indefinitely() {
+        #[cfg(unix)]
+        {
+            let mut child = std::process::Command::new("sleep")
+                .arg("10")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            let started = std::time::Instant::now();
+            let exited = wait_child_bounded(&mut child, std::time::Duration::from_millis(60));
+            assert!(!exited);
+            assert!(started.elapsed() < std::time::Duration::from_secs(2));
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }

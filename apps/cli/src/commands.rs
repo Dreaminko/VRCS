@@ -517,10 +517,15 @@ async fn cmd_ai(
         println!("Planned action: {summary}");
         print!("Execute planned action? [y/N]: ");
         let _ = io::stdout().flush();
-        let mut line = String::new();
-        io::stdin()
-            .read_line(&mut line)
-            .map_err(|e| e.to_string())?;
+        let line = tokio::task::spawn_blocking(|| {
+            let mut line = String::new();
+            io::stdin()
+                .read_line(&mut line)
+                .map_err(|e| e.to_string())?;
+            Ok::<String, String>(line)
+        })
+        .await
+        .map_err(|e| format!("Failed to read confirmation input: {e}"))??;
         matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
     };
     if !proceed {
@@ -737,13 +742,40 @@ async fn cmd_models(
     Ok(())
 }
 
+const MAX_IMAGE_FILE_BYTES: u64 = 20 * 1024 * 1024;
+
+async fn read_image_file(image_path: &Path) -> Result<Vec<u8>, String> {
+    let meta = tokio::fs::metadata(image_path)
+        .await
+        .map_err(|e| format!("Failed to inspect {}: {e}", image_path.display()))?;
+    if meta.len() > MAX_IMAGE_FILE_BYTES {
+        return Err(format!(
+            "Image file {} is too large ({} bytes; max {} bytes)",
+            image_path.display(),
+            meta.len(),
+            MAX_IMAGE_FILE_BYTES
+        ));
+    }
+    let bytes = tokio::fs::read(image_path)
+        .await
+        .map_err(|e| format!("Failed to read {}: {e}", image_path.display()))?;
+    if bytes.len() as u64 > MAX_IMAGE_FILE_BYTES {
+        return Err(format!(
+            "Image file {} is too large ({} bytes; max {} bytes)",
+            image_path.display(),
+            bytes.len(),
+            MAX_IMAGE_FILE_BYTES
+        ));
+    }
+    Ok(bytes)
+}
+
 async fn cmd_ocr(
     session: &CoreSession,
     image_path: &Path,
     json_output: bool,
 ) -> Result<(), String> {
-    let bytes = std::fs::read(image_path)
-        .map_err(|e| format!("Failed to read {}: {e}", image_path.display()))?;
+    let bytes = read_image_file(image_path).await?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
     let resp = session
         .client
@@ -789,8 +821,7 @@ async fn cmd_vision(
     prompt: String,
     json_output: bool,
 ) -> Result<(), String> {
-    let bytes = std::fs::read(image_path)
-        .map_err(|e| format!("Failed to read {}: {e}", image_path.display()))?;
+    let bytes = read_image_file(image_path).await?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
     let (tx, mut rx) = mpsc::channel(32);
     let client = session.client.clone();
@@ -857,4 +888,29 @@ async fn cmd_vision(
         println!();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn read_image_file_reads_valid_file_and_rejects_oversized_file() {
+        let dir = std::env::temp_dir().join(format!("vrcs-cli-img-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+
+        let small_path = dir.join("small.png");
+        std::fs::write(&small_path, b"\x89PNG\r\n\x1a\n").unwrap();
+        let bytes = read_image_file(&small_path).await.unwrap();
+        assert_eq!(bytes, b"\x89PNG\r\n\x1a\n");
+
+        let large_path = dir.join("oversized.bin");
+        let file = std::fs::File::create(&large_path).unwrap();
+        file.set_len(MAX_IMAGE_FILE_BYTES + 1).unwrap();
+        drop(file);
+        let err = read_image_file(&large_path).await.unwrap_err();
+        assert!(err.contains("too large"), "unexpected error: {err}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -410,9 +410,7 @@ impl CoreApiClient {
             return Err(err);
         }
         let mut stream = resp.bytes_stream();
-        let mut buffer = String::new();
-        let mut current_event = String::from("message");
-        let mut data_lines: Vec<String> = Vec::new();
+        let mut parser = SseParser::new();
         while let Some(chunk) = stream.next().await {
             let bytes = match chunk {
                 Ok(b) => b,
@@ -421,36 +419,16 @@ impl CoreApiClient {
                     break;
                 }
             };
-            buffer.push_str(&String::from_utf8_lossy(&bytes));
-            while let Some(pos) = buffer.find('\n') {
-                let line = buffer[..pos].trim_end_matches('\r').to_owned();
-                buffer.drain(..=pos);
-                if line.is_empty() {
-                    if !data_lines.is_empty() {
-                        let msg = SseMessage {
-                            event: std::mem::take(&mut current_event),
-                            data: data_lines.join("\n"),
-                        };
-                        current_event = String::from("message");
-                        data_lines.clear();
-                        if tx.send(Ok(msg)).await.is_err() {
-                            return Ok(());
-                        }
-                    }
-                } else if let Some(ev) = line.strip_prefix("event:") {
-                    current_event = ev.trim().to_owned();
-                } else if let Some(data) = line.strip_prefix("data:") {
-                    data_lines.push(data.trim_start().to_owned());
+            for msg in parser.push_chunk(&bytes) {
+                if tx.send(Ok(msg)).await.is_err() {
+                    return Ok(());
                 }
             }
         }
-        if !data_lines.is_empty() {
-            let _ = tx
-                .send(Ok(SseMessage {
-                    event: current_event,
-                    data: data_lines.join("\n"),
-                }))
-                .await;
+        for msg in parser.finish() {
+            if tx.send(Ok(msg)).await.is_err() {
+                return Ok(());
+            }
         }
         Ok(())
     }
@@ -703,5 +681,127 @@ fn run_sibling_daemon(req: DaemonLaunchRequest) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("VRCS daemon exited with status {status}"))
+    }
+}
+
+struct SseParser {
+    byte_buf: Vec<u8>,
+    current_event: String,
+    data_lines: Vec<String>,
+}
+
+impl SseParser {
+    fn new() -> Self {
+        Self {
+            byte_buf: Vec::new(),
+            current_event: String::from("message"),
+            data_lines: Vec::new(),
+        }
+    }
+
+    fn push_chunk(&mut self, chunk: &[u8]) -> Vec<SseMessage> {
+        self.byte_buf.extend_from_slice(chunk);
+        let mut out = Vec::new();
+        while let Some(pos) = self.byte_buf.iter().position(|&b| b == b'\n') {
+            let mut line_bytes = &self.byte_buf[..pos];
+            if line_bytes.ends_with(b"\r") {
+                line_bytes = &line_bytes[..line_bytes.len() - 1];
+            }
+            let line = String::from_utf8_lossy(line_bytes).into_owned();
+            self.byte_buf.drain(..=pos);
+            if let Some(msg) = self.process_line(&line) {
+                out.push(msg);
+            }
+        }
+        out
+    }
+
+    fn finish(&mut self) -> Vec<SseMessage> {
+        let mut out = Vec::new();
+        if !self.byte_buf.is_empty() {
+            let mut trailing = std::mem::take(&mut self.byte_buf);
+            if trailing.ends_with(b"\r") {
+                trailing.pop();
+            }
+            let line = String::from_utf8_lossy(&trailing).into_owned();
+            if let Some(msg) = self.process_line(&line) {
+                out.push(msg);
+            }
+        }
+        if !self.data_lines.is_empty() {
+            out.push(SseMessage {
+                event: std::mem::take(&mut self.current_event),
+                data: self.data_lines.join("\n"),
+            });
+            self.current_event = String::from("message");
+            self.data_lines.clear();
+        }
+        out
+    }
+
+    fn process_line(&mut self, line: &str) -> Option<SseMessage> {
+        if line.is_empty() {
+            if !self.data_lines.is_empty() {
+                let msg = SseMessage {
+                    event: std::mem::take(&mut self.current_event),
+                    data: self.data_lines.join("\n"),
+                };
+                self.current_event = String::from("message");
+                self.data_lines.clear();
+                return Some(msg);
+            }
+        } else if let Some(ev) = line.strip_prefix("event:") {
+            self.current_event = ev.trim().to_owned();
+        } else if let Some(data) = line.strip_prefix("data:") {
+            self.data_lines.push(data.trim_start().to_owned());
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sse_parser_preserves_multibyte_utf8_split_across_chunks() {
+        let payload = "event: partial\r\ndata: 今日は新しい世界です\r\n\r\n";
+        let raw = payload.as_bytes();
+        // Split at every single byte to guarantee multi-byte CJK sequences are split mid-character.
+        let mut parser = SseParser::new();
+        let mut messages = Vec::new();
+        for byte in raw {
+            messages.extend(parser.push_chunk(&[*byte]));
+        }
+        messages.extend(parser.finish());
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].event, "partial");
+        assert_eq!(messages[0].data, "今日は新しい世界です");
+    }
+
+    #[test]
+    fn sse_parser_flushes_trailing_unterminated_line_on_eof() {
+        let mut parser = SseParser::new();
+        let mut messages = parser.push_chunk(b"event: done\ndata: ");
+        assert!(messages.is_empty());
+        // Split a 3-byte UTF-8 character across chunks with no trailing newline at EOF.
+        let cjk = "完了".as_bytes();
+        messages.extend(parser.push_chunk(&cjk[..2]));
+        messages.extend(parser.push_chunk(&cjk[2..]));
+        assert!(messages.is_empty());
+        messages.extend(parser.finish());
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].event, "done");
+        assert_eq!(messages[0].data, "完了");
+    }
+
+    #[test]
+    fn sse_parser_handles_multiline_data_and_default_event() {
+        let mut parser = SseParser::new();
+        let mut messages = parser.push_chunk(b"data: line1\ndata: line2\n\n");
+        messages.extend(parser.finish());
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].event, "message");
+        assert_eq!(messages[0].data, "line1\nline2");
     }
 }

@@ -512,7 +512,7 @@ fn render_subtitle_feed(frame: &mut Frame, area: Rect, state: &AppState, with_bo
             state
                 .ruby_cache
                 .get(&sub.text)
-                .map(String::as_str)
+                .and_then(Option::as_deref)
                 .unwrap_or(&sub.text)
         } else {
             &sub.text
