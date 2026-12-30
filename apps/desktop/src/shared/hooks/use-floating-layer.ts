@@ -221,6 +221,25 @@ export function createRangeVirtualElement(
   return null;
 }
 
+function resolveAnchorKey(anchor: FloatingAnchorSource): unknown {
+  if (!anchor) return null;
+  if ("current" in anchor) {
+    return anchor.current;
+  }
+  return anchor;
+}
+
+interface PositionedFloatingSnapshot {
+  anchorKey: unknown;
+  x: number;
+  y: number;
+  strategy: Strategy;
+  placement: Placement;
+  side: PopoverResolvedSide;
+  arrowX: number | undefined;
+  arrowY: number | undefined;
+}
+
 function resolveReference(anchor: FloatingAnchorSource): ReferenceType | null {
   if (!anchor) return null;
   if (typeof Range !== "undefined" && anchor instanceof Range) {
@@ -438,27 +457,72 @@ export function useFloatingLayer({
     return () => {
       window.removeEventListener(INTERFACE_LAYOUT_CHANGE_EVENT, handleLayoutChange);
     };
-  }, [floating, open]);
+  }, [floating.update, open]);
 
-  const side = resolveFloatingSide(floating.placement);
-  const arrowData = floating.middlewareData.arrow;
+  const anchorKey = resolveAnchorKey(anchor);
+  const lastPositionedRef = useRef<PositionedFloatingSnapshot | null>(null);
+  if (lastPositionedRef.current && lastPositionedRef.current.anchorKey !== anchorKey) {
+    lastPositionedRef.current = null;
+  }
+  if (open && floating.isPositioned) {
+    lastPositionedRef.current = {
+      anchorKey,
+      x: floating.x,
+      y: floating.y,
+      strategy: floating.strategy,
+      placement: floating.placement,
+      side: resolveFloatingSide(floating.placement),
+      arrowX: floating.middlewareData.arrow?.x,
+      arrowY: floating.middlewareData.arrow?.y,
+    };
+  }
 
-  const positionStyle: CSSProperties = {
-    position: floating.strategy,
-    top: floating.isPositioned ? floating.y : 0,
-    left: floating.isPositioned ? floating.x : 0,
-    ...(floating.isPositioned ? {} : { visibility: "hidden" as const }),
-  };
+  const preserved = !open && !floating.isPositioned ? lastPositionedRef.current : null;
+  const isPositioned = floating.isPositioned || preserved !== null;
+  const x = preserved ? preserved.x : floating.x;
+  const y = preserved ? preserved.y : floating.y;
+  const resolvedStrategy = preserved ? preserved.strategy : floating.strategy;
+  const resolvedPlacement = preserved ? preserved.placement : floating.placement;
+  const side = preserved ? preserved.side : resolveFloatingSide(floating.placement);
+  const arrowX = preserved ? preserved.arrowX : floating.middlewareData.arrow?.x;
+  const arrowY = preserved ? preserved.arrowY : floating.middlewareData.arrow?.y;
 
-  return {
+  const positionStyle = useMemo<CSSProperties>(() => ({
+    position: resolvedStrategy,
+    top: isPositioned ? y : 0,
+    left: isPositioned ? x : 0,
+    ...(isPositioned ? {} : { visibility: "hidden" as const }),
+  }), [isPositioned, resolvedStrategy, x, y]);
+
+  return useMemo(() => ({
     ...floating,
     ...interactions,
+    x,
+    y,
+    strategy: resolvedStrategy,
+    placement: resolvedPlacement,
+    isPositioned,
     side,
-    arrowX: arrowData?.x,
-    arrowY: arrowData?.y,
+    arrowX,
+    arrowY,
     availableSize,
     insets: resolvedInsets,
     referenceHidden,
     positionStyle,
-  };
+  }), [
+    arrowX,
+    arrowY,
+    availableSize,
+    floating,
+    interactions,
+    isPositioned,
+    positionStyle,
+    referenceHidden,
+    resolvedInsets,
+    resolvedPlacement,
+    resolvedStrategy,
+    side,
+    x,
+    y,
+  ]);
 }

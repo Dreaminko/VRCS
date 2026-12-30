@@ -21,7 +21,6 @@ for (const [file, expected] of [
   ["deny.toml", { cargoAudit: true }],
   [".cargo/config.toml", { rust: true }],
   ["core/src/lib.rs", { rust: true }],
-  ["apps/cli/src/lib.rs", { rust: true }],
   ["crates/player-audio-scan/src/lib.rs", { rust: true }],
   ["scripts/run-tauri.ps1", { rust: true }],
   ["scripts/run-tauri.mjs", { rust: true }],

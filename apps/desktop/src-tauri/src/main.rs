@@ -111,25 +111,6 @@ fn main() {
         }
         return;
     }
-    if std::env::args().nth(1).as_deref() == Some("--headless-core") {
-        if let Err(error) = vrcs_desktop_lib::cli_host::run_headless_core(std::env::args().skip(2))
-        {
-            eprintln!("vrcs-headless-core: {error}");
-            std::process::exit(1);
-        }
-        return;
-    }
-    #[cfg(unix)]
-    {
-        let args: Vec<String> = std::env::args().collect();
-        if vrcs_desktop_lib::cli_host::is_cli_invocation(&args) {
-            let code = vrcs_desktop_lib::cli_host::run_unix_cli(args);
-            if code != std::process::ExitCode::SUCCESS {
-                std::process::exit(1);
-            }
-            return;
-        }
-    }
     #[cfg(target_os = "linux")]
     configure_openvr_env();
     if std::env::args().any(|argument| argument == "--release-self-test") {

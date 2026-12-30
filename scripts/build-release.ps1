@@ -19,7 +19,6 @@ $tauriReleaseConfigTemplatePath = Join-Path $repoRoot "apps\desktop\src-tauri\ta
 $generatedTauriConfigPath = Join-Path $repoRoot "apps\desktop\src-tauri\tauri.release.generated.conf.json"
 $generatedTauriConfigArgument = "src-tauri/tauri.release.generated.conf.json"
 $cargoManifestPath = Join-Path $repoRoot "apps\desktop\src-tauri\Cargo.toml"
-$cliManifestPath = Join-Path $repoRoot "apps\cli\Cargo.toml"
 $desktopPackagePath = Join-Path $repoRoot "apps\desktop\package.json"
 $coreManifestPath = Join-Path $repoRoot "core\Cargo.toml"
 $defaultTargetRoot = Join-Path $repoRoot ".build"
@@ -40,11 +39,10 @@ if ($Channel -eq 'nightly') {
         throw "Nightly checkout does not match source SHA $SourceSha"
     }
     $cargoVersion = (Select-String -LiteralPath $cargoManifestPath -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
-    $cliVersion = (Select-String -LiteralPath $cliManifestPath -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
     $desktopPackageVersion = (Get-Content -LiteralPath $desktopPackagePath -Raw | ConvertFrom-Json).version
     $coreVersion = (Select-String -LiteralPath $coreManifestPath -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
 
-    foreach ($actual in @($cargoVersion, $cliVersion, $desktopPackageVersion, $coreVersion)) {
+    foreach ($actual in @($cargoVersion, $desktopPackageVersion, $coreVersion)) {
         if ($actual -cne $baseVersion) {
             throw "Release base version mismatch: Tauri contains $baseVersion but a project manifest contains $actual"
         }
@@ -71,16 +69,12 @@ function Write-ReleaseTauriConfig {
     param(
         [Parameter(Mandatory)][string]$TemplatePath,
         [Parameter(Mandatory)][string]$DestinationPath,
-        [Parameter(Mandatory)][string]$PublicKey,
-        [string]$CliBinaryPath
+        [Parameter(Mandatory)][string]$PublicKey
     )
 
     $releaseConfig = Get-Content -LiteralPath $TemplatePath -Raw | ConvertFrom-Json
     if ($Channel -eq 'nightly') {
         $releaseConfig | Add-Member -Force -NotePropertyName "version" -NotePropertyValue $Version
-    }
-    if (-not [string]::IsNullOrWhiteSpace($CliBinaryPath)) {
-        $releaseConfig.bundle.resources | Add-Member -Force -NotePropertyName $CliBinaryPath -NotePropertyValue "vrcs.exe"
     }
     $releaseConfig | Add-Member -Force -NotePropertyName "plugins" -NotePropertyValue ([PSCustomObject]@{
         updater = [PSCustomObject]@{
@@ -219,18 +213,10 @@ try {
         & cargo clean --manifest-path $cargoManifestPath -p openvr_sys
         if ($LASTEXITCODE -ne 0) { throw "OpenVR build cache cleanup failed" }
     }
-    # Build the thin console `vrcs.exe` (zero vrcs-core duplication) so NSIS installs it beside vrcs-desktop.exe.
-    $env:CARGO_TARGET_DIR = $defaultTargetRoot
-    & cargo build --manifest-path $cliManifestPath --release --locked
-    if ($LASTEXITCODE -ne 0) { throw "Thin CLI (vrcs.exe) release build failed" }
-    $builtCliExecutable = Join-Path $defaultTargetRoot "release\vrcs.exe"
-    Assert-NonEmptyFile $builtCliExecutable
-
     Write-ReleaseTauriConfig `
         -TemplatePath $tauriReleaseConfigTemplatePath `
         -DestinationPath $generatedTauriConfigPath `
-        -PublicKey $env:TAURI_UPDATER_PUBLIC_KEY `
-        -CliBinaryPath $builtCliExecutable
+        -PublicKey $env:TAURI_UPDATER_PUBLIC_KEY
 
     if (-not $SkipInstall) {
         & npm ci

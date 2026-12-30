@@ -84,7 +84,6 @@ pub(crate) async fn health_snapshot(state: &AppState) -> Value {
         "service": "vrcs-core",
         "version": CORE_VERSION,
         "config_schema": config_schema,
-        "utc_offset_seconds": jiff::ZonedDateTime::now().offset().seconds(),
         "capture_running": speaker_running || microphone_running || network_running,
         "capture_requested": capture_requested,
         "network_capture_requested": network_capture_requested,
