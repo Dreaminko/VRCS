@@ -457,12 +457,13 @@ VRCS supports outbound HTTP, HTTPS, and SOCKS proxies configured via standard en
 
 ## Runtime & Developer Environment Variables
 
-These 18 variables control logging, local runtimes, MCP bridging, Linux privilege guards, VR/OpenVR/OpenXR paths, and developer/debug diagnostics across Core and Desktop:
+These 19 variables control logging, local runtimes, CLI remote targeting, MCP bridging, Linux privilege guards, VR/OpenVR/OpenXR paths, and developer/debug diagnostics across Core and Desktop:
 
 | Variable | Scope | Platform | Description |
 |---|---|---|---|
 | `VRCS_LOG_DIR` | Core | All | Overrides the directory for daily rotating `errorlog.*.log` files (defaults to `~/.local/state/vrcs/logs` on Linux, `~/Library/Logs/VRCS` on macOS, or `<config_dir>/logs` on Windows). |
 | `RUST_LOG` | Core & Desktop | All | `tracing_subscriber::EnvFilter` directive controlling log verbosity (default: `vrcs_core=info,vrcs_desktop_lib=info,tower_http=info`). |
+| `VRCS_REMOTE_URL` | CLI (`vrcs`) | All | Explicit VRCS Core HTTP base URL for `vrcs` (`--connect` overrides this variable; requires `--token` or `VRCS_SESSION_TOKEN`). |
 | `VRCS_MCP_URL` | Core & Desktop (`--mcp-stdio`) | All | Overrides the target MCP HTTP endpoint URL for the `--mcp-stdio` bridge (lower precedence than `--url`, higher than `config.json`). |
 | `VRCS_LLAMA_SERVER` | Core | All | Overrides the `llama-server` executable path used for managed local Qwen ASR / local GGUF inference instead of the downloaded or bundled runtime. |
 | `ORT_DYLIB_PATH` | Core | All | Overrides the ONNX Runtime shared library path (`onnxruntime.dll` / `libonnxruntime.so` / `libonnxruntime.dylib`) used for Silero VAD and local OCR. |
@@ -484,10 +485,15 @@ These 18 variables control logging, local runtimes, MCP bridging, Linux privileg
 
 ## CLI Flags & Submodes
 
-Both `vrcs-core` (`core/src/main.rs`) and `vrcs-desktop` (`apps/desktop/src-tauri/src/main.rs`) support dedicated submodes invoked via command-line flags. Note that `--network-helper` and `--mcp-stdio` must be passed as the **first argument** (`argv[1]`); neither binary exposes a `--help` flag, and invoking `vrcs-core` without a submode starts the server directly.
+VRCS provides an interactive terminal UI and command-line interface via **`vrcs`** (bundled inside the desktop installation without duplicating `vrcs-core`: a 0-byte `vrcs -> vrcs-desktop` symlink on Linux/macOS and a thin `vrcs.exe` console client on Windows). Running `vrcs` in an interactive terminal launches the TUI directly, automatically attaching to a running desktop/Core instance via `<data_dir>/runtime-session.json` or starting a headless local Core when none is running.
 
-| Flag | Binary | Platform | Description |
+Both `vrcs-core` (`core/src/main.rs`) and `vrcs-desktop` (`apps/desktop/src-tauri/src/main.rs`) also support dedicated low-level submodes invoked via command-line flags (`--network-helper`, `--mcp-stdio`, and `--headless-core` must be passed as `argv[1]`):
+
+| Flag / Command | Binary | Platform | Description |
 |---|---|---|---|
+| `vrcs [tui [--compact] [--ascii] [--theme dark\|light]]` | `vrcs` / `vrcs-desktop` | All | Launches the interactive Ratatui TUI (Live subtitles, Chatbox, Learning/Dictionary, Automations, Settings/Models, Diagnostics, `Ctrl+K` Search/Command AI, `Ctrl+P` Presets). Honors `NO_COLOR`; mouse capture starts off (toggle with `M`). |
+| `vrcs <status\|capture\|tail\|chatbox\|preset\|translate\|dict\|search\|ai\|models\|ocr\|vision\|daemon\|completions>` | `vrcs` / `vrcs-desktop` | All | Non-interactive CLI subcommands (support `--json`, `--config`, `--connect`, `--token`, `--standalone`). |
+| `--headless-core [--config <PATH>] [--host <HOST>] [--port <PORT>] [--stdin-eof-exit]` | `vrcs-desktop` | All | Runs `vrcs-core` without initializing GUI/WebView/tray; used internally by Windows `vrcs.exe` and `vrcs daemon`. |
 | `--network-helper` | `vrcs-core`, `vrcs-desktop` | Linux (`vrcs-core`), Linux & macOS (`vrcs-desktop`) | Runs the privileged VRChat network capture helper submode (invoked via polkit/pkexec on Linux) to attribute packets and extract session keys in an isolated process. |
 | `--mcp-stdio [--url <URL>]` | `vrcs-core`, `vrcs-desktop` | All | Runs a stdio-to-Streamable-HTTP MCP bridge for external AI clients (Claude Desktop, Cursor, etc.). |
 | `--release-self-test` | `vrcs-desktop` | All | Starts Core in a temporary directory on an ephemeral loopback port, verifies first-start Silero VAD v6.2.1 download/load, shuts down cleanly, and exits with status `0` on success or `1` on failure. |
