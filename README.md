@@ -47,7 +47,7 @@
 
 ### Language Learning Workflow
 
-- **Offline Japanese Ruby (furigana) annotations**: Render on-device phonetic readings (hiragana, katakana, or Hepburn romaji) above Japanese text across desktop subtitles, VR headset and wrist overlays, and Anki cards using a managed local Sudachi dictionary.
+- **Offline Japanese Ruby (furigana) annotations**: Render on-device phonetic readings (hiragana, katakana, or Hepburn romaji) above Japanese text across desktop subtitles, VR headset and wrist overlays, LAN secondary display, and Anki cards using a managed local Sudachi dictionary.
 - **Yomitan, word breakdown & Ask AI**: Import Yomitan dictionaries to look up words, trigger inline word-for-word breakdown and sentence analysis from subtitles, or Ask AI for multi-turn explanations and session reviews.
 - **Anki export**: Customize card templates and analysis blocks, create vocabulary, sentence-pattern, word-breakdown, or interactive fill-in-the-blank cards (with optional Japanese Ruby / furigana annotations), and export them straight to Anki via AnkiConnect.
 - **Conversation history**: Search past sessions locally and optionally generate AI summary titles.
@@ -64,6 +64,10 @@
 ### LAN Inference Sharing
 
 - **Built-in LAN inference server**: Share local speech recognition (Qwen3 ASR), local translation (PLaMo), and custom local GGUF models with other VRCS devices on the same network over TLS-pinned HTTPS, with automatic mDNS device discovery, 6-digit PIN quick pairing, and real-time active request status.
+
+### LAN Secondary Display
+
+- **Built-in LAN secondary display server**: View live multilingual subtitles (with optional offline Japanese Ruby / furigana annotations), compose and send VRChat Chatbox messages, and switch translation languages from phones, tablets, or secondary browsers on your LAN with QR code or 6-digit PIN authentication.
 
 ### Experimental VRChat Network Capture
 
