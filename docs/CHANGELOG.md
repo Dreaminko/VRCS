@@ -8,6 +8,44 @@
 
 # Changelog
 
+## [0.7.6] - 2026-12-30
+
+#### Features & Improvements
+
+- **LAN secondary display & network endpoints**: Rebuilt the LAN secondary display with improved localization and responsive styling, refined pairing QR display, and allowed LAN/private-network HTTP API endpoints with Bearer authentication.
+- **Desktop UI & floating layers**: Upgraded popovers, dropdown menus, and hover cards for smoother positioning and dismissal, and unified server port settings controls.
+
+#### Bug Fixes & Reliability
+
+- **Local GPU detection & core services**: Fixed Vulkan GPU probe caching so GPU availability refreshes after installing the local runtime, preserved configured server ports, and improved Linux player-audio logging.
+- **Search, automation & security**: Fixed stale state in Global Search, smoothed Automation page transitions, and updated audio and Linux D-Bus dependencies for security and stability.
+
+---
+
+#### 新功能与体验优化
+
+- **局域网副屏与网络端点**：重构局域网副屏前端并优化多语言标签、响应式样式与配对二维码展示，同时支持使用 Bearer 认证的局域网/内网 HTTP API 端点。
+- **桌面界面与浮层交互**：升级浮层弹窗、下拉菜单与悬浮卡片的定位与关闭体验，并统一设置中的服务端口输入与提示交互。
+
+#### 问题修复与稳定性
+
+- **本地 GPU 检测与核心服务**：修复安装本地运行时后的 Vulkan GPU 检测缓存刷新问题，修正服务端口配置保留逻辑并改进 Linux 玩家音频日志输出。
+- **搜索、自动化与安全性**：修复全局搜索状态残留与自动化页面切换跳动问题，并更新音频及 Linux D-Bus 依赖以提升安全性与稳定性。
+
+---
+
+#### 新機能と改善
+
+- **LAN サブディスプレイとネットワーク接続**: LAN サブディスプレイのフロントエンドを刷新し、言語表示・レスポンシブスタイル・ペアリング QR 表示を改善するとともに、Bearer 認証付きの LAN／プライベートネットワーク HTTP API エンドポイントに対応しました。
+- **デスクトップ UI とフローティング表示**: ポップオーバー、ドロップダウンメニュー、ホバーカードの配置と閉じる挙動を改善し、設定画面のサーバーポート入力 UI を統一しました。
+
+#### 不具合修正と安定性
+
+- **ローカル GPU 検出とコアサービス**: ローカルランタイム導入後に Vulkan GPU の検出キャッシュが更新されるよう修正し、サーバーポート設定の保持と Linux プレイヤー音声のログ出力を改善しました。
+- **検索・オートメーション・セキュリティ**: グローバル検索の古い状態が残る不具合やオートメーション画面の遷移時のガタつきを修正し、安全性と安定性向上のためオーディオおよび Linux D-Bus 依存関係を更新しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.7.5...0.7.6](https://github.com/Dreaminko/VRCS/compare/0.7.5...0.7.6)
+
 ## [0.7.5] - 2026-12-29
 
 #### Features & Improvements
