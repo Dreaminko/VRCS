@@ -1,6 +1,5 @@
 //! Shared runtime state below HTTP and MCP transport adapters.
 
-pub(crate) mod lan_display;
 pub(crate) mod mcp;
 pub(crate) mod model_cache;
 
@@ -11,8 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use tokio::sync::{Mutex as AsyncMutex, Semaphore, broadcast, watch};
 
 use crate::config::{
-    AppConfig, FeatureConfig, LanDisplayConfig, McpConfig, VisionConfig, VrOcrConfig,
-    VrOverlayConfig,
+    AppConfig, FeatureConfig, McpConfig, VisionConfig, VrOcrConfig, VrOverlayConfig,
 };
 use crate::conversation_catalog::CatalogBroadcast;
 use crate::db::{Database, db_call};
@@ -25,9 +23,6 @@ use crate::translation::{TranslationDispatcher, TranslationService};
 use crate::unitext::UniTextDispatcher;
 use crate::{asr, vad};
 
-pub(crate) use lan_display::{
-    LanDisplayBoxFuture, LanDisplayReconfigureFn, LanDisplayRuntimeStatus, LanDisplayServerHandle,
-};
 pub(crate) use mcp::{McpBoxFuture, McpReconfigureFn, McpRuntimeStatus, McpServerHandle};
 pub(crate) use model_cache::ModelCatalogCache;
 
@@ -295,10 +290,9 @@ pub(crate) struct IntegrationRuntime {
     pub(crate) mcp_status: RwLock<McpRuntimeStatus>,
     pub(crate) lan_server: AsyncMutex<Option<crate::lan_server::LanInferenceServer>>,
     pub(crate) lan_server_status: RwLock<crate::lan_server::LanServerRuntimeStatus>,
-    pub(crate) lan_display_server: AsyncMutex<Option<Box<dyn LanDisplayServerHandle>>>,
-    pub(crate) lan_display_status: RwLock<LanDisplayRuntimeStatus>,
+    pub(crate) lan_display_server: AsyncMutex<Option<crate::lan_display::LanDisplayServer>>,
+    pub(crate) lan_display_status: RwLock<crate::lan_display::LanDisplayRuntimeStatus>,
     pub(crate) mcp_reconfigure: OnceLock<McpReconfigureFn>,
-    pub(crate) lan_display_reconfigure: OnceLock<LanDisplayReconfigureFn>,
     pub(crate) shutdown: watch::Receiver<bool>,
     pub(crate) vrchat_mute_sync: crate::vrchat_mute_sync::VrchatMuteSync,
     pub(crate) vrcx: crate::vrcx::VrcxIntegration,
@@ -308,26 +302,6 @@ pub(crate) struct IntegrationRuntime {
 impl IntegrationRuntime {
     pub(crate) fn set_mcp_reconfigure(&self, handler: McpReconfigureFn) {
         let _ = self.mcp_reconfigure.set(handler);
-    }
-
-    pub(crate) fn set_lan_display_reconfigure(&self, handler: LanDisplayReconfigureFn) {
-        let _ = self.lan_display_reconfigure.set(handler);
-    }
-
-    pub(crate) async fn reconfigure_lan_display(
-        &self,
-        server: &mut Option<Box<dyn LanDisplayServerHandle>>,
-        config: &LanDisplayConfig,
-        app: Arc<AppState>,
-        secret: Option<String>,
-        environment_override: bool,
-        shutdown: watch::Receiver<bool>,
-    ) -> Result<(), String> {
-        let handler = self
-            .lan_display_reconfigure
-            .get()
-            .ok_or_else(|| "LAN display reconfiguration handler is not registered".to_string())?;
-        handler(server, config, app, secret, environment_override, shutdown).await
     }
 
     pub(crate) async fn reconfigure_mcp(

@@ -10,9 +10,8 @@ use crate::db::Database;
 use crate::microphone_monitor::MicrophoneMonitor;
 use crate::pipeline::TranscriptionPipeline;
 use crate::runtime::{
-    AppState, CaptureRuntime, ConfigRuntime, ContentServices, IntegrationRuntime,
-    LanDisplayRuntimeStatus, LanDisplayServerHandle, McpRuntimeStatus, McpServerHandle,
-    ModelCatalogCache,
+    AppState, CaptureRuntime, ConfigRuntime, ContentServices, IntegrationRuntime, McpRuntimeStatus,
+    McpServerHandle, ModelCatalogCache,
 };
 use crate::{
     asr, credentials, domain_events, external_api, glossary, learning, osc, smart_turn,
@@ -296,9 +295,8 @@ impl RuntimeAssembly {
             lan_server: AsyncMutex::new(None),
             lan_server_status: RwLock::new(crate::lan_server::LanServerRuntimeStatus::disabled()),
             lan_display_server: AsyncMutex::new(None),
-            lan_display_status: RwLock::new(LanDisplayRuntimeStatus::disabled()),
+            lan_display_status: RwLock::new(crate::lan_display::LanDisplayRuntimeStatus::disabled()),
             mcp_reconfigure: OnceLock::new(),
-            lan_display_reconfigure: OnceLock::new(),
             shutdown: shutdown_rx.clone(),
             vrchat_mute_sync,
             vrcx,
@@ -313,9 +311,6 @@ impl RuntimeAssembly {
         state
             .integrations
             .set_mcp_reconfigure(Arc::new(crate::mcp::reconfigure_handle));
-        state
-            .integrations
-            .set_lan_display_reconfigure(Arc::new(crate::lan_display::reconfigure_handle));
         start_mcp(&state, &effective.mcp, shutdown_rx.clone()).await;
         start_lan_server(&state, &effective.lan_server, shutdown_rx.clone()).await;
         start_lan_display(&state, &effective.lan_display, shutdown_rx.clone()).await;
@@ -521,16 +516,19 @@ async fn start_lan_display(
     };
     let (server, status) = match result {
         Ok(Some(server)) => {
-            let status = server.current_status();
-            (
-                Some(Box::new(server) as Box<dyn LanDisplayServerHandle>),
-                status,
-            )
+            let status = server.status();
+            (Some(server), status)
         }
-        Ok(None) => (None, LanDisplayRuntimeStatus::disabled()),
+        Ok(None) => (
+            None,
+            crate::lan_display::LanDisplayRuntimeStatus::disabled(),
+        ),
         Err(error) => {
             tracing::error!(%error, "LAN display server could not start");
-            (None, LanDisplayRuntimeStatus::failed(error))
+            (
+                None,
+                crate::lan_display::LanDisplayRuntimeStatus::failed(error),
+            )
         }
     };
     *state.integrations.lan_display_server.lock().await = server;

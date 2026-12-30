@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 
 use crate::app_ops::settings::generate_lan_display_secret;
 use crate::credentials;
-use crate::runtime::LanDisplayRuntimeStatus;
+use crate::lan_display::LanDisplayRuntimeStatus;
 
 use super::{ApiResult, AppState, api_error};
 

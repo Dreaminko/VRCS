@@ -5,7 +5,6 @@ use crate::config::AppConfig;
 use crate::runtime::AppState;
 
 mod capture;
-pub(crate) mod lan_display;
 mod listeners;
 mod model_directory;
 mod model_switch;
@@ -15,10 +14,10 @@ mod qwen_runtime;
 mod validation;
 
 use capture::CaptureChange;
-use lan_display::LanDisplayChange;
 use listeners::ListenerChanges;
 pub(crate) use listeners::{
-    reload_external_api_runtime, reload_lan_server_runtime, reload_mcp_runtime,
+    generate_random_secret, reload_external_api_runtime, reload_lan_server_runtime,
+    reload_mcp_runtime, resolve_lan_display_secret,
 };
 use model_directory::ModelDirectoryChange;
 use persisted_config::PersistedConfigChange;
@@ -40,7 +39,6 @@ pub(crate) struct SettingsChangePlan {
     asr_runtime: QwenRuntimeChange,
     persisted_config: PersistedConfigChange,
     listeners: ListenerChanges,
-    lan_display: LanDisplayChange,
     post_commit: PostCommitUpdates,
     previous_language_session: Option<crate::language_session::ActiveLanguageSession>,
     language_session_applied: bool,
@@ -173,7 +171,6 @@ impl SettingsChangePlan {
             capture.reload && capture.resume,
         );
         let listeners = ListenerChanges::between(&effective_current, &effective_candidate);
-        let lan_display = LanDisplayChange::between(&effective_current, &effective_candidate);
         let post_commit = PostCommitUpdates::between(&effective_current, &effective_candidate);
 
         Ok(Box::new(Self {
@@ -186,7 +183,6 @@ impl SettingsChangePlan {
             asr_runtime,
             persisted_config: PersistedConfigChange::default(),
             listeners,
-            lan_display,
             post_commit,
             previous_language_session,
             language_session_applied: false,
@@ -254,14 +250,6 @@ impl SettingsChangePlan {
             return Err(self.rollback_or(state, error).await);
         }
 
-        if let Err(error) = self
-            .lan_display
-            .apply(state, &self.effective_candidate)
-            .await
-        {
-            return Err(self.rollback_or(state, error).await);
-        }
-
         // The durable and fallible runtime changes are complete. Updates below are
         // best-effort projections of the committed configuration and are not rolled back.
         let revision = state.config.publish_committed(self.candidate.clone());
@@ -286,13 +274,6 @@ impl SettingsChangePlan {
     async fn rollback(&mut self, state: &Arc<AppState>) -> Result<(), String> {
         let mut errors = Vec::new();
         self.capture.stop_for_rollback(state).await;
-        if let Err(error) = self
-            .lan_display
-            .rollback(state, &self.effective_current)
-            .await
-        {
-            errors.push(error);
-        }
         if let Err(error) = self
             .listeners
             .rollback(state, &self.effective_current)
