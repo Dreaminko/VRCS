@@ -94,7 +94,8 @@ export function Topbar({
   onFilterLang,
   onResetFilters,
 }: TopbarProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage || i18n.language || "en-US";
   const compactFontRef = useRef<HTMLDivElement | null>(null);
   const filterAnchorRef = useRef<HTMLDivElement | null>(null);
 
@@ -380,7 +381,7 @@ export function Topbar({
                             data-lang={code}
                             onClick={() => onFilterLang(code)}
                           >
-                            {langLabel(code)}
+                            {langLabel(code, locale)}
                           </button>
                         ))}
                       </div>

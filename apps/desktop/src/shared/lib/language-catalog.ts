@@ -55,7 +55,9 @@ export function canonicalLanguageTag(value: string): string | null {
 }
 
 export function translationLanguage(code: string): TranslationLanguage | undefined {
-  return TRANSLATION_LANGUAGES.find((language) => language.code === code);
+  const normalized = code.trim().toLowerCase();
+  if (!normalized) return undefined;
+  return TRANSLATION_LANGUAGES.find((language) => language.code.toLowerCase() === normalized);
 }
 
 const displayNamesByLocale = new Map<string, Intl.DisplayNames>();
@@ -74,9 +76,11 @@ function languageDisplayNames(locale: string): Intl.DisplayNames {
 }
 
 export function localizedLanguageName(code: string, locale: string): string {
-  const fallback = translationLanguage(code)?.englishName ?? code;
+  const trimmed = code.trim();
+  if (!trimmed) return "";
+  const fallback = translationLanguage(trimmed)?.englishName ?? trimmed;
   try {
-    return languageDisplayNames(locale).of(code) ?? fallback;
+    return languageDisplayNames(locale).of(trimmed) ?? fallback;
   } catch {
     return fallback;
   }

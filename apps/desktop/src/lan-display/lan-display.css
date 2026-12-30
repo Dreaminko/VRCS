@@ -330,9 +330,9 @@ button, [role="button"], [role="switch"] {
 .filter-popover {
   position: absolute;
   top: calc(100% + 9px);
-  right: -36px;
+  right: 0;
   z-index: var(--z-popover);
-  width: min(300px, calc(100vw - 24px));
+  width: min(300px, calc(100vw - 28px));
   padding: 12px 13px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -341,8 +341,14 @@ button, [role="button"], [role="switch"] {
   display: flex;
   flex-direction: column;
   gap: 11px;
-  transform-origin: calc(100% - 53px) top;
+  transform-origin: calc(100% - 17px) top;
   animation: lan-popover-down 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (max-width: 420px) {
+  .filter-popover {
+    right: -80px;
+    transform-origin: calc(100% - 97px) top;
+  }
 }
 
 .filter-group {
@@ -455,6 +461,17 @@ button, [role="button"], [role="switch"] {
     padding-left: calc(24px + env(safe-area-inset-top, 0px));
     padding-right: calc(24px + env(safe-area-inset-bottom, 0px));
     padding-bottom: var(--composer-clearance, 16px);
+  }
+  .companion-root.is-landscape-mode .composer-details-popover {
+    max-height: calc(100vw - 112px);
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .companion-root.is-landscape-mode .composer-details-popover .textarea-input {
+    min-height: 48px;
+  }
+  .companion-root.is-landscape-mode .dropdown-menu-searchable {
+    max-height: min(160px, calc(100vw - 230px));
   }
 }
 
@@ -1290,6 +1307,16 @@ button, [role="button"], [role="switch"] {
 .composer-details-popover[hidden] {
   display: none;
 }
+@media (max-height: 520px) {
+  .composer-details-popover {
+    max-height: calc(var(--app-vh, 100dvh) - 112px);
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .composer-details-popover .textarea-input {
+    min-height: 48px;
+  }
+}
 
 .composer-details-header {
   display: flex;
@@ -1499,7 +1526,7 @@ button, [role="button"], [role="switch"] {
 .segmented {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 3px;
   padding: 3px;
   border-radius: var(--radius-sm);
@@ -1508,24 +1535,40 @@ button, [role="button"], [role="switch"] {
 }
 .segmented.compact {
   display: inline-grid;
+  max-width: 100%;
 }
 .segmented button {
+  min-width: 0;
   min-height: 30px;
-  padding: 0 9px;
+  padding: 4px 8px;
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 500;
-  white-space: nowrap;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: break-word;
   cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
 }
 .segmented button.active {
   background: var(--surface);
   color: var(--text);
   font-weight: 600;
   box-shadow: var(--control-shadow);
+}
+@media (max-width: 380px) {
+  .segmented:not(.compact):has(> button:nth-child(4)) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .segmented button {
+    padding: 5px 6px;
+    font-size: 11.5px;
+  }
 }
 
 .row-between {
@@ -1609,6 +1652,7 @@ button, [role="button"], [role="switch"] {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .primary-btn svg, .secondary-btn svg {
   width: 15px;
@@ -1674,6 +1718,7 @@ button, [role="button"], [role="switch"] {
   background: var(--surface);
   text-align: left;
   cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 .preset-item.active {
   border-color: var(--primary);
@@ -1683,20 +1728,44 @@ button, [role="button"], [role="switch"] {
 .preset-item small { font-size: 11px; color: var(--text-quiet); }
 
 .target-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: start;
-  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
+}
+.target-row-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
 }
 .target-row-controls {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+}
+.target-remove-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--settings-control-height);
+  height: var(--settings-control-height);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 130ms ease, background-color 130ms ease, border-color 130ms ease, transform 120ms ease;
+}
+.target-remove-btn:active {
+  transform: scale(0.95);
+  color: var(--error);
+  border-color: var(--error-border);
+  background: var(--error-soft);
 }
 
 /* Auth PIN Screen */
@@ -1761,10 +1830,76 @@ button, [role="button"], [role="switch"] {
   font-size: 18px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 .pin-key:active {
   background: var(--primary-soft);
   border-color: var(--primary);
+}
+
+@media (hover: hover) {
+  .chip-btn:hover {
+    border-color: var(--primary-border-subtle);
+    color: var(--text);
+    background: var(--surface-elevated);
+  }
+  .chip-btn.active:hover {
+    border-color: var(--primary);
+    color: var(--primary-ink);
+    background: var(--primary-soft);
+  }
+  .filter-reset-link:hover {
+    text-decoration: underline;
+  }
+  .compact-font-step-btn:hover:not(:disabled) {
+    color: var(--primary-ink);
+    background: var(--primary-softer);
+  }
+  .older-btn:hover:not(:disabled),
+  .scroll-latest-btn:hover {
+    border-color: var(--primary-border-subtle);
+    color: var(--primary-ink);
+    background: var(--surface-elevated);
+  }
+  .meta-action-btn:hover:not(:disabled) {
+    border-color: var(--primary-border-subtle);
+    background: var(--primary-softer);
+  }
+  .chatbox-expand-btn:hover {
+    color: var(--primary-ink);
+    background: var(--primary-softer);
+  }
+  .chatbox-send-btn:hover:not(:disabled),
+  .primary-btn:hover:not(:disabled) {
+    border-color: var(--primary-hover);
+    background: var(--primary-hover);
+  }
+  .secondary-btn:hover:not(:disabled) {
+    border-color: var(--primary-border-subtle);
+    background: var(--surface-elevated);
+  }
+  .recent-chip:hover {
+    border-color: var(--primary-border-subtle);
+    color: var(--primary-ink);
+    background: var(--surface);
+  }
+  .segmented button:hover:not(.active) {
+    color: var(--text);
+    background: var(--surface-hover);
+  }
+  .preset-item:hover:not(.active) {
+    border-color: var(--border-strong);
+    background: var(--surface-elevated);
+  }
+  .target-remove-btn:hover {
+    color: var(--error);
+    border-color: var(--error-border);
+    background: var(--error-soft);
+  }
+  .pin-key:hover {
+    border-color: var(--primary-border-subtle);
+    background: var(--surface);
+  }
 }
 
 .toast {

@@ -10,6 +10,7 @@ import {
   computeComposerSendState,
   isChatTranslationStale,
   langLabel,
+  langSearchText,
   preferredMicTarget,
 } from "../helpers.ts";
 import { FOLLOW_TRANSLATION_VALUE } from "../types.ts";
@@ -24,6 +25,7 @@ import type {
 export interface ChatboxComposerProps {
   visible: boolean;
   detailsOpen: boolean;
+  landscapeMode: boolean;
   shellRef: RefObject<HTMLDivElement | null>;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   chatDraft: ChatDraftState;
@@ -46,6 +48,7 @@ export interface ChatboxComposerProps {
 export function ChatboxComposer({
   visible,
   detailsOpen,
+  landscapeMode,
   shellRef,
   inputRef,
   chatDraft,
@@ -64,7 +67,8 @@ export function ChatboxComposer({
   onClearUnitext,
   onHeightChange,
 }: ChatboxComposerProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage || i18n.language || "en-US";
   const dropdownOpenRef = useRef(false);
 
   const sendState = useMemo(
@@ -92,7 +96,7 @@ export function ChatboxComposer({
     const onDocClick = (event: MouseEvent) => {
       const target = event.target as Element | null;
       if (!target) return;
-      if (target.closest(".dropdown-menu-floating")) return;
+      if (target.closest(".dropdown-menu")) return;
       if (shellRef.current && !shellRef.current.contains(target)) {
         onCloseDetails();
       }
@@ -112,16 +116,16 @@ export function ChatboxComposer({
     () => [
       {
         value: FOLLOW_TRANSLATION_VALUE,
-        label: `${t("lanDisplay.followTransSettings")} · ${langLabel(prefTarget)}`,
-        description: prefTarget,
+        label: `${t("lanDisplay.followTransSettings")} · ${langLabel(prefTarget, locale)}`,
+        searchText: `${t("lanDisplay.followTransSettings")} ${langSearchText(prefTarget, locale)}`,
       },
       ...allLangs.map((code) => ({
         value: code,
-        label: langLabel(code),
-        description: code,
+        label: langLabel(code, locale),
+        searchText: langSearchText(code, locale),
       })),
     ],
-    [allLangs, prefTarget, t],
+    [allLangs, locale, prefTarget, t],
   );
 
   const controlsDisabled = chatDraft.busyStage !== null;
@@ -282,7 +286,7 @@ export function ChatboxComposer({
                       value={selectVal}
                       options={chatLangOptions}
                       disabled={controlsDisabled}
-                      floating
+                      floating={!landscapeMode}
                       floatingLayer="page"
                       searchable={chatLangOptions.length > 8}
                       searchPlaceholder={t("lanDisplay.searchPlaceholder")}

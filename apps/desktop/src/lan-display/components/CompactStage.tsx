@@ -59,7 +59,8 @@ function CompactGroupRow({
   rubyEnabled: boolean;
   rubyScript: JaRubyScript;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage || i18n.language || "en-US";
 
   const origRuby = group.origText
     ? resolveRubyClassName(
@@ -85,7 +86,7 @@ function CompactGroupRow({
       key: tr.target_language,
       cls,
       langTag,
-      tag: showLangTag ? langLabel(tr.target_language) : null,
+      tag: showLangTag ? langLabel(tr.target_language, locale) : null,
       text: tr.text,
       runs: r.runs,
       streaming: tr.streaming,

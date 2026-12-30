@@ -66,10 +66,10 @@ export function ViewSettingsPanel({
   ];
 
   const locales: Array<{ val: LanLocale; label: string }> = [
-    { val: "zh-CN", label: "简体" },
-    { val: "zh-Hant", label: "繁體" },
+    { val: "zh-CN", label: "简体中文" },
+    { val: "zh-Hant", label: "繁體中文" },
     { val: "ja-JP", label: "日本語" },
-    { val: "en-US", label: "EN" },
+    { val: "en-US", label: "English" },
   ];
 
   return (
