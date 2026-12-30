@@ -2,48 +2,75 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { classifyChanges } from "./ci-changes.mjs";
 
-for (const [file, rust, frontend] of [
-  ["README.md", false, false],
-  ["docs/CONFIGURATION.md", true, false],
-  ["docs/CONTRIBUTING.md", true, false],
-  ["Cargo.toml", true, false],
-  ["Cargo.lock", true, false],
-  ["deny.toml", true, false],
-  [".cargo/config.toml", true, false],
-  ["core/src/lib.rs", true, false],
-  ["crates/player-audio-scan/src/lib.rs", true, false],
-  ["scripts/run-tauri.ps1", true, false],
-  ["scripts/run-tauri.mjs", true, false],
-  ["scripts/test-core.ps1", true, false],
-  ["scripts/prepare-qwen-runtime.ps1", true, false],
-  ["scripts/update-llama-runtime.ps1", true, false],
-  ["scripts/update-models-dev.ps1", true, false],
-  ["packaging/linux/app.vrcs.network-capture.policy", true, false],
-  ["packaging/linux/postinst", true, false],
-  ["packaging/macos/Info.plist", true, false],
-  ["packaging/macos/Entitlements.plist", true, false],
-  ["scripts/check-frontend-boundaries.mjs", false, true],
-  ["scripts/check-styles.mjs", false, true],
-  ["scripts/test-check-styles.mjs", false, true],
-  ["scripts/dev-vr.mjs", false, true],
-  ["scripts/dev-vr.test.mjs", false, true],
-  ["apps/desktop/src/App.tsx", false, true],
-  ["apps/desktop/src/i18n/locales/en-US.json", true, true],
-  ["apps/desktop/src/lan-display/LanDisplayApp.tsx", true, true],
-  ["apps/desktop/lan-display.html", true, true],
-  ["apps/desktop/vite.lan-display.config.ts", true, true],
-  ["apps/desktop/src/about/project-links.json", true, true],
-  ["apps/desktop/src-tauri/src/lib.rs", true, true],
-  ...["ci", "preview", "release", "nightly"].map((name) => [`.github/workflows/${name}.yml`, true, true]),
-  ...["ci-changes.mjs", "test-ci-changes.mjs", "find-release-ci.mjs", "test-release-ci.mjs", "release-metadata.mjs", "test-release-metadata.mjs", "changelog-utils.mjs", "nightly-release.mjs", "build-linux-release.mjs", "build-macos-release.mjs", "install-linux-deps.sh", "verify-linux-package.sh", "build-release.ps1", "write-release-metadata.ps1"].map((name) => [`scripts/${name}`, true, true]),
+const none = {
+  rust: false,
+  frontend: false,
+  docsDrift: false,
+  packaging: false,
+  cargoAudit: false,
+  npmAudit: false,
+};
+const expectFlags = (overrides = {}) => ({ ...none, ...overrides });
+
+for (const [file, expected] of [
+  ["README.md", {}],
+  ["docs/CONFIGURATION.md", { docsDrift: true }],
+  ["docs/CONTRIBUTING.md", { docsDrift: true }],
+  ["Cargo.toml", { rust: true }],
+  ["Cargo.lock", { rust: true, cargoAudit: true }],
+  ["deny.toml", { cargoAudit: true }],
+  [".cargo/config.toml", { rust: true }],
+  ["core/src/lib.rs", { rust: true }],
+  ["crates/player-audio-scan/src/lib.rs", { rust: true }],
+  ["scripts/run-tauri.ps1", { rust: true }],
+  ["scripts/run-tauri.mjs", { rust: true }],
+  ["scripts/test-core.ps1", { rust: true }],
+  ["scripts/prepare-qwen-runtime.ps1", { rust: true }],
+  ["scripts/update-llama-runtime.ps1", { rust: true }],
+  ["scripts/update-models-dev.ps1", { rust: true }],
+  ["packaging/linux/app.vrcs.network-capture.policy", { rust: true, packaging: true }],
+  ["packaging/linux/postinst", { rust: true, packaging: true }],
+  ["packaging/macos/Info.plist", { rust: true, packaging: true }],
+  ["packaging/macos/Entitlements.plist", { rust: true, packaging: true }],
+  ["package.json", { frontend: true }],
+  ["package-lock.json", { frontend: true, npmAudit: true }],
+  ["scripts/check-frontend-boundaries.mjs", { frontend: true }],
+  ["scripts/check-styles.mjs", { frontend: true }],
+  ["scripts/test-check-styles.mjs", { frontend: true }],
+  ["scripts/dev-vr.mjs", { frontend: true }],
+  ["scripts/dev-vr.test.mjs", { frontend: true }],
+  ["apps/desktop/src/App.tsx", { frontend: true }],
+  ["apps/desktop/src/i18n/locales/en-US.json", { rust: true, frontend: true }],
+  ["apps/desktop/src/lan-display/LanDisplayApp.tsx", { rust: true, frontend: true }],
+  ["apps/desktop/lan-display.html", { rust: true, frontend: true }],
+  ["apps/desktop/vite.lan-display.config.ts", { rust: true, frontend: true }],
+  ["apps/desktop/src/about/project-links.json", { rust: true, frontend: true }],
+  ["apps/desktop/src-tauri/src/lib.rs", { rust: true, frontend: true }],
+  [".github/workflows/ci.yml", { rust: true, frontend: true, packaging: true, cargoAudit: true, npmAudit: true }],
+  ...["preview", "release", "nightly"].map((name) => [`.github/workflows/${name}.yml`, { rust: true, frontend: true, packaging: true }]),
+  ...["ci-changes.mjs", "test-ci-changes.mjs", "find-release-ci.mjs", "test-release-ci.mjs", "release-metadata.mjs", "test-release-metadata.mjs", "changelog-utils.mjs", "nightly-release.mjs", "build-linux-release.mjs", "build-macos-release.mjs", "install-linux-deps.sh", "verify-linux-package.sh", "build-release.ps1", "write-release-metadata.ps1"].map((name) => [`scripts/${name}`, { rust: true, frontend: true, packaging: true }]),
 ]) {
   test(`selects required checks for ${file}`, () => {
-    assert.deepEqual(classifyChanges([file]), { rust, frontend });
+    assert.deepEqual(classifyChanges([file]), expectFlags(expected));
   });
 }
 test("full release validation includes unchanged areas", () => {
-  assert.deepEqual(classifyChanges(["README.md"], true), { rust: true, frontend: true });
+  assert.deepEqual(
+    classifyChanges(["README.md"], true),
+    expectFlags({ rust: true, frontend: true, docsDrift: true, packaging: true, cargoAudit: true, npmAudit: true }),
+  );
 });
 test("independent changed areas accumulate", () => {
-  assert.deepEqual(classifyChanges(["core/src/lib.rs", "apps/desktop/src/App.tsx"]), { rust: true, frontend: true });
+  assert.deepEqual(
+    classifyChanges(["core/src/lib.rs", "apps/desktop/src/App.tsx"]),
+    expectFlags({ rust: true, frontend: true }),
+  );
+  assert.deepEqual(
+    classifyChanges(["docs/CONFIGURATION.md", "apps/desktop/src/App.tsx"]),
+    expectFlags({ frontend: true, docsDrift: true }),
+  );
+  assert.deepEqual(
+    classifyChanges(["docs/CONTRIBUTING.md", "Cargo.lock", "package-lock.json"]),
+    expectFlags({ rust: true, frontend: true, docsDrift: true, cargoAudit: true, npmAudit: true }),
+  );
 });

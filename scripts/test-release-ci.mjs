@@ -10,10 +10,11 @@ import { test } from "node:test";
 
 const execute = promisify(execFile);
 const script = fileURLToPath(new URL("./find-release-ci.mjs", import.meta.url));
+const ciWorkflow = fileURLToPath(new URL("../.github/workflows/ci.yml", import.meta.url));
 const releaseWorkflow = fileURLToPath(new URL("../.github/workflows/release.yml", import.meta.url));
 const repository = "example/VRCS";
 const sha = "a".repeat(40);
-const requiredJobs = ["changes", "ci-scripts", "frontend", "rustfmt", "cargo-deny", "rust", "linux (x86_64)", "macos (aarch64)", "gate"];
+const requiredJobs = ["changes", "ci-scripts", "frontend", "rust", "linux (x86_64)", "macos (aarch64)", "gate"];
 const successfulJobs = requiredJobs.map((name) => ({ name, status: "completed", conclusion: "success" }));
 const successfulRun = {
   id: 123,
@@ -159,5 +160,25 @@ test("verify-linux-packages keeps rolling distro container tags without ephemera
       /@sha256:/,
       `rolling verification image ${image} must not pin an ephemeral @sha256 digest`,
     );
+  }
+});
+
+test("ci.yml job names and gate needs stay aligned with find-release-ci requiredJobs", async () => {
+  const workflow = await readFile(ciWorkflow, "utf8");
+  const jobsSection = workflow.slice(workflow.indexOf("\njobs:\n") + "\njobs:\n".length);
+  const jobIds = [...jobsSection.matchAll(/^  ([a-z0-9-]+):\s*$/gm)].map((match) => match[1]);
+  assert.ok(jobIds.includes("gate"), "expected gate job in ci.yml");
+
+  const gateMatch = jobsSection.match(/^  gate:\r?\n([\s\S]*)$/m);
+  assert.ok(gateMatch, "expected gate job section in ci.yml");
+  const needsMatch = gateMatch[1].match(/^\s*needs:\s*\[([^\]]+)\]/m);
+  assert.ok(needsMatch, "expected gate.needs array in ci.yml");
+  const gateNeeds = needsMatch[1].split(",").map((name) => name.trim()).filter(Boolean);
+  const nonGateJobs = jobIds.filter((id) => id !== "gate");
+  assert.deepEqual([...gateNeeds].sort(), [...nonGateJobs].sort(), "gate.needs must include every non-gate job in ci.yml");
+
+  for (const required of requiredJobs) {
+    const baseId = required.replace(/\s*\([^)]+\)$/, "");
+    assert.ok(jobIds.includes(baseId), `required job "${required}" must correspond to job "${baseId}" in ci.yml`);
   }
 });
