@@ -11,7 +11,6 @@ for (const [file, rust, frontend] of [
   ["deny.toml", true, false],
   [".cargo/config.toml", true, false],
   ["core/src/lib.rs", true, false],
-  ["apps/cli/src/lib.rs", true, false],
   ["crates/player-audio-scan/src/lib.rs", true, false],
   ["scripts/run-tauri.ps1", true, false],
   ["scripts/run-tauri.mjs", true, false],

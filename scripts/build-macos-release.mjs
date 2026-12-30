@@ -436,12 +436,6 @@ Installation & first-launch authorization (ad-hoc signed build):
 3. Grant Microphone, Screen & System Audio Recording, and Local Network permissions
    when prompted.
 
-Terminal CLI / TUI:
-- Optional: link the bundled CLI into your PATH (zero extra binary size):
-  ln -sf /Applications/VRCS.app/Contents/MacOS/vrcs /usr/local/bin/vrcs
-- Then run \`vrcs\` in Terminal to launch the interactive TUI (automatically attaches
-  to VRCS.app when running, or starts a lightweight headless Core when not).
-
 Updates:
 - Preview builds do not auto-update.
 - Official /Applications/VRCS.app releases support signed in-app updates
@@ -496,9 +490,6 @@ try {
   }
 
   const { executable } = verifyAppBundle(builtApp);
-  const cliLinkPath = join(builtApp, "Contents/MacOS/vrcs");
-  rmSync(cliLinkPath, { force: true });
-  symlinkSync(executable, cliLinkPath);
   signAppBundle(builtApp);
 
   const dmgRoot = join(work, "dmg-root");

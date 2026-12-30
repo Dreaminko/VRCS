@@ -25,7 +25,6 @@ mod language_session;
 mod language_tags;
 mod learning;
 mod llm;
-mod logging;
 mod mcp;
 mod microphone_monitor;
 mod models;
@@ -42,7 +41,6 @@ mod proxy;
 mod room_context;
 pub mod ruby;
 mod runtime;
-pub mod runtime_session;
 mod server;
 mod smart_turn;
 mod startup;
@@ -80,19 +78,12 @@ pub use crate::config::{
 pub use crate::language_detect::{
     attach_detected_language_json, detect_language, has_explicit_language,
 };
-pub use crate::logging::{
-    LogEntry, LoggingGuard, TracingOptions, init_tracing, init_tracing_with_options, recent_logs,
-};
 pub use crate::models::{
     LiveTranslation, LiveTranslationPreview, SpeakerIdentity, Subtitle, SubtitleTranslation,
     TranslationSourceGroup,
 };
 pub use crate::ruby::{RubyAnnotation, RubyRun, RubyService};
 pub use crate::runtime::{CommittedConfigSnapshot, VrOverlayVisibilityOverride};
-pub use crate::runtime_session::{
-    RUNTIME_SESSION_FILENAME, RuntimeSessionInfo, default_app_data_dir,
-    default_desktop_config_path, session_file_path,
-};
 pub use crate::subtitle_output::{PresentationEvent, PresentationEventReceiver};
 pub use crate::translation::same_translation_language;
 
@@ -140,7 +131,6 @@ pub struct CoreHandle {
     model_manager: Arc<asr::ModelManager>,
     vad_runtime: vad::VadRuntimeState,
     vad_prepare_task: Option<JoinHandle<()>>,
-    session_guard: Option<runtime_session::RuntimeSessionGuard>,
 }
 
 impl CoreHandle {
@@ -256,9 +246,6 @@ impl CoreHandle {
     }
 
     pub async fn wait(mut self) -> Result<(), String> {
-        if let Some(mut guard) = self.session_guard.take() {
-            guard.remove();
-        }
         if let Some(task) = self.vad_prepare_task.take() {
             task.abort();
             let _ = task.await;
@@ -329,6 +316,10 @@ impl CoreHandle {
     }
 }
 
+pub struct LoggingGuard {
+    _guard: Option<tracing_appender::non_blocking::WorkerGuard>,
+}
+
 #[cfg(target_os = "linux")]
 pub fn linux_log_directory() -> PathBuf {
     let state = std::env::var_os("XDG_STATE_HOME")
@@ -348,6 +339,54 @@ pub fn macos_log_directory() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("VRCS/logs"))
 }
 
+pub fn init_tracing(log_dir: Option<&Path>) -> Result<LoggingGuard, String> {
+    use tracing_subscriber::fmt::writer::MakeWriterExt;
+
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| "vrcs_core=info,vrcs_desktop_lib=info,tower_http=info".into());
+    if let Some(log_dir) = log_dir {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(log_dir)
+                .map_err(|error| format!("Failed to create private log directory: {error}"))?;
+        }
+        #[cfg(not(unix))]
+        std::fs::create_dir_all(log_dir).map_err(|error| {
+            format!(
+                "Failed to create log directory {}: {error}",
+                log_dir.display()
+            )
+        })?;
+        let appender = tracing_appender::rolling::RollingFileAppender::builder()
+            .rotation(tracing_appender::rolling::Rotation::DAILY)
+            .filename_prefix("errorlog")
+            .filename_suffix("log")
+            .max_log_files(7)
+            .build(log_dir)
+            .map_err(|error| format!("Failed to create log file: {error}"))?;
+        let (file_writer, guard) = tracing_appender::non_blocking(appender);
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_env_filter(filter)
+            .with_writer(file_writer.and(std::io::stderr))
+            .try_init()
+            .map_err(|error| format!("Failed to initialize logging: {error}"))?;
+        Ok(LoggingGuard {
+            _guard: Some(guard),
+        })
+    } else {
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .try_init()
+            .map_err(|error| format!("Failed to initialize logging: {error}"))?;
+        Ok(LoggingGuard { _guard: None })
+    }
+}
+
 pub(crate) fn resolve_config_path(config_path: &Path, value: &str) -> PathBuf {
     let path = PathBuf::from(value);
     if path.is_absolute() {
@@ -361,7 +400,7 @@ pub(crate) fn resolve_config_path(config_path: &Path, value: &str) -> PathBuf {
 }
 
 pub async fn start(options: CoreOptions) -> Result<CoreHandle, String> {
-    start_with_host(options, false, "core").await
+    start_inner(options, false).await
 }
 
 /// Starts the Core without putting managed VAD preparation on the critical path.
@@ -370,41 +409,23 @@ pub async fn start(options: CoreOptions) -> Result<CoreHandle, String> {
 /// background. Capture can start immediately with the existing energy fallback;
 /// a later capture start will use Silero after the model becomes available.
 pub async fn start_with_deferred_vad(options: CoreOptions) -> Result<CoreHandle, String> {
-    start_with_host(options, true, "desktop").await
+    start_inner(options, true).await
 }
 
-pub async fn start_with_host(
-    options: CoreOptions,
-    defer_managed_vad: bool,
-    host_kind: &str,
-) -> Result<CoreHandle, String> {
-    start_inner(options, defer_managed_vad, host_kind).await
-}
-
-async fn start_inner(
-    options: CoreOptions,
-    defer_managed_vad: bool,
-    host_kind: &str,
-) -> Result<CoreHandle, String> {
+async fn start_inner(options: CoreOptions, defer_managed_vad: bool) -> Result<CoreHandle, String> {
     ort_runtime::set_runtime_dir(
         options
             .config_path
             .with_file_name("runtimes")
             .join("onnxruntime"),
     );
-    start_inner_with_vad_preparation_and_host(
-        options,
-        defer_managed_vad,
-        host_kind,
-        |path, sources| async move {
-            ort_runtime::ensure_installed(&sources).await?;
-            vad::ensure_model_with_sources(&path, &sources).await
-        },
-    )
+    start_inner_with_vad_preparation(options, defer_managed_vad, |path, sources| async move {
+        ort_runtime::ensure_installed(&sources).await?;
+        vad::ensure_model_with_sources(&path, &sources).await
+    })
     .await
 }
 
-#[cfg(test)]
 async fn start_inner_with_vad_preparation<F>(
     options: CoreOptions,
     defer_managed_vad: bool,
@@ -413,21 +434,7 @@ async fn start_inner_with_vad_preparation<F>(
 where
     F: std::future::Future<Output = Result<(), String>> + Send + 'static,
 {
-    start_inner_with_vad_preparation_and_host(options, defer_managed_vad, "core", prepare_model)
-        .await
-}
-
-async fn start_inner_with_vad_preparation_and_host<F>(
-    options: CoreOptions,
-    defer_managed_vad: bool,
-    host_kind: &str,
-    prepare_model: impl FnOnce(PathBuf, Arc<downloads::DownloadSources>) -> F,
-) -> Result<CoreHandle, String>
-where
-    F: std::future::Future<Output = Result<(), String>> + Send + 'static,
-{
     let startup_started = Instant::now();
-    let config_path = options.config_path.clone();
     let plan = StartupPlan::resolve(options, defer_managed_vad)?;
     let RuntimeAssembly {
         requested_address,
@@ -466,16 +473,9 @@ where
             }
         };
     let address = runtime_tasks.address();
-    let session_guard = runtime_session::RuntimeSessionGuard::write(
-        &config_path,
-        address,
-        &session_token,
-        host_kind,
-    );
     tracing::info!(
         elapsed_ms = startup_started.elapsed().as_millis(),
         deferred_vad = defer_managed_vad,
-        host_kind,
         "vrcs-core startup ready"
     );
 
@@ -488,7 +488,6 @@ where
         model_manager,
         vad_runtime,
         vad_prepare_task,
-        session_guard,
     })
 }
 

@@ -144,11 +144,9 @@ test("every release manifest must agree on the version", (t) => {
   const tauri = join(root, "apps/desktop/src-tauri");
   mkdirSync(tauri, { recursive: true });
   mkdirSync(join(root, "core"), { recursive: true });
-  mkdirSync(join(root, "apps/cli"), { recursive: true });
   writeFileSync(join(tauri, "tauri.conf.json"), JSON.stringify({ version }));
   writeFileSync(join(tauri, "Cargo.toml"), `[package]\nversion = "${version}"\n`);
   writeFileSync(join(root, "core/Cargo.toml"), `[package]\nversion = "${version}"\n`);
-  writeFileSync(join(root, "apps/cli/Cargo.toml"), `[package]\nversion = "${version}"\n`);
   writeFileSync(join(root, "apps/desktop/package.json"), JSON.stringify({ version }));
   assert.doesNotThrow(() => checkProjectVersion(version, root));
   writeFileSync(join(root, "apps/desktop/package.json"), JSON.stringify({ version: "9.9.9" }));

@@ -46,7 +46,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = { git = "https://github.com/tauri-apps/plugins-workspace", rev = "f88a7fdae2e6467803a5ac7fd5cc58f066b4eb58" }
 tauri-plugin-store = "2"
 tauri-plugin-updater = "2"
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync"] }
+tokio = { workspace = true, features = ["macros", "sync"] }
 uuid = { workspace = true, features = ["v4"] }
 vrcs-core = { path = "../../../core", default-features = false }
 png.workspace = true
@@ -55,9 +55,6 @@ cosmic-text = "0.19"
 pulldown-cmark = { version = "0.13", default-features = false }
 unicode-segmentation = "1"
 resvg = { version = "0.51", default-features = false }
-
-[target.'cfg(unix)'.dependencies]
-vrcs-cli = { path = "../../cli" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 futures-util.workspace = true
