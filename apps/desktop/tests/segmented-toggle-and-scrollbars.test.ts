@@ -213,14 +213,28 @@ test("stylesheets use pure CSS scrollbar rules with zero --scrollbar-visibility 
 
   const baseCss = readFileSync(join(stylesDir, "base.css"), "utf8");
   assert.match(baseCss, /--scrollbar-thumb-rest:/);
-  assert.match(baseCss, /\*:hover::-webkit-scrollbar-thumb/);
-  assert.match(baseCss, /\*::-webkit-scrollbar-thumb:hover/);
-  assert.match(baseCss, /\*::-webkit-scrollbar-thumb:active/);
+  assert.match(baseCss, /\*::-webkit-scrollbar\s*\{\s*width:\s*12px;\s*height:\s*12px;\s*\}/);
+  assert.match(baseCss, /\*::-webkit-scrollbar-thumb\s*\{[^}]*border:\s*4px\s+solid\s+transparent;/);
+  assert.match(baseCss, /\*:hover::-webkit-scrollbar-thumb\s*\{[^}]*border-width:\s*3px;/);
+  assert.match(baseCss, /\*::-webkit-scrollbar-thumb:hover\s*\{[^}]*border-width:\s*2px;/);
+  assert.match(baseCss, /\*::-webkit-scrollbar-thumb:active\s*\{[^}]*border-width:\s*2px;/);
+
+  const shellCss = readFileSync(join(stylesDir, "layout", "shell.css"), "utf8");
+  assert.match(
+    shellCss,
+    /\.app-shell:has\(\.window-chrome-has-center\)\s+\.app-scroll-region::-webkit-scrollbar-track\s*\{[^}]*margin-top:\s*calc\(var\(--window-chrome-height,\s*54px\)\s*\+\s*6px\);/,
+  );
 
   const compactCss = readFileSync(join(stylesDir, "compact.css"), "utf8");
+  assert.match(compactCss, /\.compact-subtitle-stack:is\(\.compact-parallel,\s*\.compact-scrollable\)::-webkit-scrollbar\s*\{\s*width:\s*10px;\s*height:\s*10px;\s*\}/);
+  assert.match(compactCss, /\.compact-subtitle-stack:is\(\.compact-parallel,\s*\.compact-scrollable\):hover::-webkit-scrollbar-thumb\s*\{[^}]*border-width:\s*2px;/);
+  assert.match(compactCss, /\.compact-subtitle-stack:is\(\.compact-parallel,\s*\.compact-scrollable\)::-webkit-scrollbar-thumb:hover\s*\{[^}]*border-width:\s*1px;/);
   assert.match(compactCss, /\.compact-root-transparent\s+\.compact-subtitle-stack:is\(\.compact-parallel,\s*\.compact-scrollable\)::-webkit-scrollbar-thumb:active/);
 
   const dictionaryCss = readFileSync(join(stylesDir, "dictionary.css"), "utf8");
-  assert.match(dictionaryCss, /\.dictionary-scroll:hover::-webkit-scrollbar-thumb/);
+  assert.match(dictionaryCss, /@supports\s+not\s+selector\(::-webkit-scrollbar\)/);
+  assert.match(dictionaryCss, /\.dictionary-scroll::-webkit-scrollbar\s*\{\s*width:\s*10px;\s*height:\s*10px;\s*\}/);
+  assert.match(dictionaryCss, /\.dictionary-scroll:hover::-webkit-scrollbar-thumb\s*\{[^}]*border-width:\s*2px;/);
+  assert.match(dictionaryCss, /\.dictionary-scroll::-webkit-scrollbar-thumb:hover\s*\{[^}]*border-width:\s*1px;/);
   assert.match(dictionaryCss, /\.dictionary-scroll::-webkit-scrollbar-thumb:active/);
 });

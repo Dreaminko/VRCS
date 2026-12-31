@@ -319,6 +319,10 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 .app-shell:has(.window-chrome-has-center) .conversation-sidebar {
   margin-top: calc(var(--window-chrome-height, 54px) + 6px);
 }
+.app-shell:has(.window-chrome-has-center) .app-scroll-region::-webkit-scrollbar-track {
+  margin-top: calc(var(--window-chrome-height, 54px) + 6px);
+  margin-bottom: 8px;
+}
 .app-shell:has(.window-chrome-has-center) .live-toolbar {
   padding-top: calc(var(--window-chrome-height, 54px) + 6px);
 }
