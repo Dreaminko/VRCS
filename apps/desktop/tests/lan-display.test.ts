@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { createInstance } from "i18next";
 
 import {
   CONNECTIONS_COLLAPSED_STORAGE_KEY,
@@ -11,10 +12,13 @@ import {
 import { DEFAULT_RUBY_SETTINGS, normalizeRubySettings } from "../src/shared/protocol/ruby.ts";
 import { parseSubtitleStreamMessage } from "../src/subtitles/subtitle-stream.ts";
 import { translationLanguage } from "../src/shared/lib/language-catalog.ts";
+import { apiRequestJson, resolveLanApiError } from "../src/lan-display/api.ts";
 import {
+  buildInitialTransDraft,
   collectSubtitleTranslations,
   computeComposerSendState,
   isChatTranslationStale,
+  isTransDraftDirty,
   langLabel,
   langSearchText,
 } from "../src/lan-display/helpers.ts";
@@ -247,4 +251,251 @@ test("LAN display Vite entry, styles, locales, and built bundle uphold CSP, view
       "built LAN display JS must not reference @tauri-apps/",
     );
   }
+});
+
+test("apiRequestJson classifies ok, empty ok, parse, plain-text HTTP 500/502/503/429, structured JSON errors, and network failures", async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedInit: RequestInit | undefined;
+
+  try {
+    // 1. JSON ok + companion headers/credentials preservation
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      capturedInit = init;
+      return new Response(JSON.stringify({ ok: true, count: 2 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const okRes = await apiRequestJson<{ ok: boolean; count: number }>("/api/v1/test", {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(okRes.kind, "ok");
+    if (okRes.kind === "ok") {
+      assert.equal(okRes.status, 200);
+      assert.deepEqual(okRes.data, { ok: true, count: 2 });
+    }
+    assert.equal(capturedInit?.credentials, "same-origin");
+    assert.equal((capturedInit?.headers as Record<string, string>)["X-VRCS-Companion"], "1");
+
+    // 2. Empty 204 ok
+    globalThis.fetch = (async () => new Response(null, { status: 204 })) as typeof fetch;
+    const emptyRes = await apiRequestJson("/api/v1/chatbox/clear-unitext", {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(emptyRes.kind, "ok");
+    if (emptyRes.kind === "ok") {
+      assert.equal(emptyRes.status, 204);
+      assert.deepEqual(emptyRes.data, {});
+    }
+
+    // 3. Plain-text HTTP 500 / 502 / 503 / 429 must be classified as "http", never "network"
+    for (const status of [500, 502, 503, 429]) {
+      globalThis.fetch = (async () =>
+        new Response("Bad Gateway plain text", {
+          status,
+          headers: { "content-type": "text/plain" },
+        })) as typeof fetch;
+      const errRes = await apiRequestJson("/api/v1/chatbox/send", { method: "POST", body: "{}" });
+      assert.equal(errRes.kind, "http", `status ${status} should classify as http`);
+      if (errRes.kind === "http") {
+        assert.equal(errRes.status, status);
+        assert.equal(errRes.code, null);
+        assert.equal(errRes.detail, null);
+        assert.equal(errRes.rawBody, "Bad Gateway plain text");
+      }
+    }
+
+    // 4. Structured JSON HTTP error with code and detail
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({ code: "settings.stale", detail: "Settings updated on desktop" }),
+        { status: 409, headers: { "content-type": "application/json" } },
+      )) as typeof fetch;
+    const conflictRes = await apiRequestJson("/api/v1/translation-settings", {
+      method: "PATCH",
+      body: "{}",
+    });
+    assert.equal(conflictRes.kind, "http");
+    if (conflictRes.kind === "http") {
+      assert.equal(conflictRes.status, 409);
+      assert.equal(conflictRes.code, "settings.stale");
+      assert.equal(conflictRes.detail, "Settings updated on desktop");
+    }
+
+    // 5. Malformed JSON on HTTP 200 classifies as "parse"
+    globalThis.fetch = (async () =>
+      new Response("{not-valid-json", { status: 200 })) as typeof fetch;
+    const parseRes = await apiRequestJson("/api/v1/subtitles");
+    assert.equal(parseRes.kind, "parse");
+    if (parseRes.kind === "parse") {
+      assert.equal(parseRes.status, 200);
+    }
+
+    // 6. Rejected fetch classifies as "network"
+    globalThis.fetch = (async () => {
+      throw new TypeError("Failed to fetch");
+    }) as typeof fetch;
+    const netRes = await apiRequestJson("/api/v1/subtitles");
+    assert.equal(netRes.kind, "network");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("resolveLanApiError localizes structured codes, plain-text HTTP errors, and network failures across all 4 locales", async () => {
+  const locales = ["en-US", "ja-JP", "zh-CN", "zh-Hant"] as const;
+  const requiredNewKeys = [
+    "sendFailed",
+    "saveSettingsFailed",
+    "switchSessionFailed",
+    "settingsStaleReloaded",
+    "loadOlderFailed",
+    "clearUnitextFailed",
+    "wakeLockFailed",
+    "unsavedChanges",
+    "unsavedConfirmClose",
+    "unsavedConfirmSwitch",
+    "discardChangesBtn",
+    "keepEditingBtn",
+  ] as const;
+
+  const resources = Object.fromEntries(
+    locales.map((locale) => {
+      const doc = JSON.parse(
+        fs.readFileSync(path.join(LOCALES_DIR, `${locale}.json`), "utf8"),
+      ) as { translation: { lanDisplay: Record<string, string> } };
+      for (const key of requiredNewKeys) {
+        assert.ok(
+          typeof doc.translation.lanDisplay[key] === "string" &&
+            doc.translation.lanDisplay[key]!.trim().length > 0,
+          `${locale}: lanDisplay.${key} must be a non-empty string`,
+        );
+      }
+      return [locale, { translation: doc.translation }];
+    }),
+  );
+
+  const i18n = createInstance();
+  await i18n.init({
+    resources,
+    lng: "en-US",
+    fallbackLng: "en-US",
+    interpolation: { escapeValue: false },
+  });
+
+  for (const locale of locales) {
+    await i18n.changeLanguage(locale);
+    const t = i18n.t.bind(i18n);
+
+    // Plain-text HTTP 500 maps to localized fallback, NOT disconnected
+    const http500 = resolveLanApiError(
+      { kind: "http", status: 500, code: null, detail: null, rawBody: "Internal Server Error" },
+      t,
+      "lanDisplay.sendFailed",
+    );
+    assert.equal(http500, t("lanDisplay.sendFailed"));
+    assert.notEqual(http500, t("lanDisplay.disconnected"));
+
+    // Structured settings.stale maps to localized settingsStaleReloaded even if English detail is present
+    const stale = resolveLanApiError(
+      {
+        kind: "http",
+        status: 409,
+        code: "settings.stale",
+        detail: "Settings updated on desktop",
+        rawBody: "",
+      },
+      t,
+      "lanDisplay.saveSettingsFailed",
+    );
+    assert.equal(stale, t("lanDisplay.settingsStaleReloaded"));
+
+    // Explicit detail on unmapped HTTP error is preserved
+    const detailErr = resolveLanApiError(
+      { kind: "http", status: 400, code: "validation.bad_input", detail: "Custom detail", rawBody: "" },
+      t,
+      "lanDisplay.saveSettingsFailed",
+    );
+    assert.equal(detailErr, "Custom detail");
+
+    // Network error maps to disconnected
+    const netErr = resolveLanApiError(
+      { kind: "network", error: new TypeError("offline") },
+      t,
+      "lanDisplay.sendFailed",
+    );
+    assert.equal(netErr, t("lanDisplay.disconnected"));
+
+    // Parse error maps to localized fallback, NOT disconnected
+    const parseErr = resolveLanApiError(
+      { kind: "parse", status: 200, rawBody: "<html>", error: new SyntaxError("bad json") },
+      t,
+      "lanDisplay.loadOlderFailed",
+    );
+    assert.equal(parseErr, t("lanDisplay.loadOlderFailed"));
+  }
+
+  // Ensure no hardcoded English error fallbacks remain in LanDisplayApp.tsx
+  const appSource = fs.readFileSync(path.join(LAN_DISPLAY_SRC, "LanDisplayApp.tsx"), "utf8");
+  for (const forbidden of [
+    '"Send failed"',
+    '"Failed"',
+    '"Settings updated on desktop; reloaded"',
+    '"Failed to save settings"',
+  ]) {
+    assert.equal(
+      appSource.includes(forbidden),
+      false,
+      `LanDisplayApp.tsx must not contain hardcoded English fallback ${forbidden}`,
+    );
+  }
+});
+
+test("isTransDraftDirty detects changes across mode, targets, OSC switches, and preset name", () => {
+  const snapshot = {
+    translation_mode: "automatic" as const,
+    speaker_targets: [
+      { target_language: "ja", use_default_model: true, backend: "api", profile_id: null, model: "" },
+    ],
+    microphone_targets: [
+      { target_language: "en", use_default_model: true, backend: "api", profile_id: null, model: "" },
+    ],
+    osc: { enabled: true, preserve_original_text: false },
+    unitext: { feature_enabled: true, enabled: false },
+  };
+  const baseline = buildInitialTransDraft(snapshot);
+  const copy = buildInitialTransDraft(snapshot);
+
+  assert.equal(isTransDraftDirty(copy, baseline), false);
+  assert.equal(isTransDraftDirty({ ...copy, translation_mode: "manual" }, baseline), true);
+  assert.equal(isTransDraftDirty({ ...copy, osc_enabled: false }, baseline), true);
+  assert.equal(isTransDraftDirty({ ...copy, osc_preserve_original: true }, baseline), true);
+  assert.equal(isTransDraftDirty({ ...copy, unitext_enabled: true }, baseline), true);
+  assert.equal(isTransDraftDirty({ ...copy, new_preset_name: "VR Room" }, baseline), true);
+  assert.equal(
+    isTransDraftDirty(
+      {
+        ...copy,
+        speaker_targets: [{ ...copy.speaker_targets[0]!, target_language: "ko" }],
+      },
+      baseline,
+    ),
+    true,
+  );
+  assert.equal(
+    isTransDraftDirty(
+      {
+        ...copy,
+        microphone_targets: [
+          ...copy.microphone_targets,
+          { target_language: "zh-Hans", use_default_model: true, backend: "api" },
+        ],
+      },
+      baseline,
+    ),
+    true,
+  );
 });

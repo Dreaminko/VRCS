@@ -10,7 +10,9 @@ import type {
   LanSubtitle,
   PartialSubtitleEntry,
   SpeakerInfo,
+  TranslationDraftState,
   TranslationStateSnapshot,
+  TranslationTargetConfig,
   VisibleTranslation,
 } from "./types.ts";
 import {
@@ -457,4 +459,66 @@ export function buildCompactGroups(params: {
   }
 
   return groups;
+}
+
+export function buildInitialTransDraft(ts: TranslationStateSnapshot): TranslationDraftState {
+  return {
+    translation_mode: ts.translation_mode || "automatic",
+    speaker_targets: JSON.parse(JSON.stringify(ts.speaker_targets || [])),
+    microphone_targets: JSON.parse(JSON.stringify(ts.microphone_targets || [])),
+    osc_enabled: Boolean(ts.osc?.enabled),
+    osc_preserve_original: Boolean(ts.osc?.preserve_original_text),
+    unitext_enabled: Boolean(ts.unitext?.enabled),
+    new_preset_name: "",
+  };
+}
+
+function normalizeTargetForCompare(target: TranslationTargetConfig): Record<string, unknown> {
+  const modelByProfile = target.model_by_profile
+    ? Object.fromEntries(
+        Object.entries(target.model_by_profile).sort(([a], [b]) => a.localeCompare(b)),
+      )
+    : undefined;
+  return {
+    target_language: target.target_language || "",
+    use_default_model: Boolean(target.use_default_model),
+    backend: target.backend || "",
+    profile_id: target.profile_id ?? null,
+    model: target.model ?? "",
+    model_by_profile: modelByProfile ?? null,
+    thinking_enabled: Boolean(target.thinking_enabled),
+    reasoning_control: target.reasoning_control ?? null,
+  };
+}
+
+export function isTransDraftDirty(
+  draft: TranslationDraftState | null,
+  baseline: TranslationDraftState | null,
+): boolean {
+  if (!draft || !baseline) return false;
+  if (
+    draft.translation_mode !== baseline.translation_mode ||
+    draft.osc_enabled !== baseline.osc_enabled ||
+    draft.osc_preserve_original !== baseline.osc_preserve_original ||
+    draft.unitext_enabled !== baseline.unitext_enabled ||
+    draft.new_preset_name !== baseline.new_preset_name
+  ) {
+    return true;
+  }
+  const sameTargets = (a: TranslationTargetConfig[], b: TranslationTargetConfig[]): boolean => {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (
+        JSON.stringify(normalizeTargetForCompare(a[i]!)) !==
+        JSON.stringify(normalizeTargetForCompare(b[i]!))
+      ) {
+        return false;
+      }
+    }
+    return true;
+  };
+  return (
+    !sameTargets(draft.speaker_targets, baseline.speaker_targets) ||
+    !sameTargets(draft.microphone_targets, baseline.microphone_targets)
+  );
 }

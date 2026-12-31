@@ -1491,13 +1491,45 @@ button, [role="button"], [role="switch"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 13px 16px 11px;
   border-bottom: 1px solid var(--border);
+}
+.sheet-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 .sheet-header h2 {
   margin: 0;
   font-size: 15.5px;
   font-weight: 600;
+}
+.unsaved-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  color: var(--warning);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.unsaved-confirm-banner {
+  margin: 12px 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.unsaved-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .sheet-body {
   overflow-y: auto;
@@ -1560,6 +1592,10 @@ button, [role="button"], [role="switch"] {
   font-weight: 600;
   box-shadow: var(--control-shadow);
 }
+.segmented button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
 @media (max-width: 380px) {
   .segmented:not(.compact):has(> button:nth-child(4)) {
     grid-auto-flow: row;
@@ -1615,6 +1651,10 @@ button, [role="button"], [role="switch"] {
   transform: translateX(17px);
   background: var(--on-primary);
 }
+.switch-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
 
 .text-input, .textarea-input {
   width: 100%;
@@ -1638,6 +1678,10 @@ button, [role="button"], [role="switch"] {
   outline: none;
   border-color: var(--primary);
   box-shadow: var(--control-focus-shadow);
+}
+.text-input:disabled, .textarea-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .primary-btn, .secondary-btn {
@@ -1672,6 +1716,7 @@ button, [role="button"], [role="switch"] {
   background: var(--surface);
   color: var(--text);
 }
+.primary-btn.compact,
 .secondary-btn.compact {
   min-height: 30px;
   padding: 0 10px;
@@ -1724,6 +1769,10 @@ button, [role="button"], [role="switch"] {
   border-color: var(--primary);
   background: var(--primary-softer);
 }
+.preset-item:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
 .preset-item strong { font-size: 13px; display: block; }
 .preset-item small { font-size: 11px; color: var(--text-quiet); }
 
@@ -1761,11 +1810,15 @@ button, [role="button"], [role="switch"] {
   cursor: pointer;
   transition: color 130ms ease, background-color 130ms ease, border-color 130ms ease, transform 120ms ease;
 }
-.target-remove-btn:active {
+.target-remove-btn:active:not(:disabled) {
   transform: scale(0.95);
   color: var(--error);
   border-color: var(--error-border);
   background: var(--error-soft);
+}
+.target-remove-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 
 /* Auth PIN Screen */
@@ -1883,15 +1936,15 @@ button, [role="button"], [role="switch"] {
     color: var(--primary-ink);
     background: var(--surface);
   }
-  .segmented button:hover:not(.active) {
+  .segmented button:hover:not(.active):not(:disabled) {
     color: var(--text);
     background: var(--surface-hover);
   }
-  .preset-item:hover:not(.active) {
+  .preset-item:hover:not(.active):not(:disabled) {
     border-color: var(--border-strong);
     background: var(--surface-elevated);
   }
-  .target-remove-btn:hover {
+  .target-remove-btn:hover:not(:disabled) {
     color: var(--error);
     border-color: var(--error-border);
     background: var(--error-soft);

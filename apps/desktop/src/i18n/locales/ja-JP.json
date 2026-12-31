@@ -4479,7 +4479,19 @@
       "me": "自分",
       "speakerFallback": "話者",
       "trackFallback": "トラック",
-      "uiLang": "表示言語"
+      "uiLang": "表示言語",
+      "sendFailed": "メッセージの送信に失敗しました",
+      "saveSettingsFailed": "翻訳設定の保存に失敗しました",
+      "switchSessionFailed": "言語プリセットの切り替えに失敗しました",
+      "settingsStaleReloaded": "デスクトップ側で設定が更新されたため、最新の設定を再読み込みしました",
+      "loadOlderFailed": "過去のメッセージの読み込みに失敗しました",
+      "clearUnitextFailed": "UniText の消去に失敗しました",
+      "wakeLockFailed": "このブラウザでは画面常時オンを有効にできませんでした",
+      "unsavedChanges": "未保存",
+      "unsavedConfirmClose": "未保存の翻訳設定変更があります。破棄して閉じますか？",
+      "unsavedConfirmSwitch": "未保存の翻訳設定変更があります。破棄してプリセットを切り替えますか？",
+      "discardChangesBtn": "変更を破棄",
+      "keepEditingBtn": "編集を続ける"
     }
   }
 }

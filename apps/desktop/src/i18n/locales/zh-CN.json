@@ -4479,7 +4479,19 @@
       "me": "我",
       "speakerFallback": "说话人",
       "trackFallback": "音轨",
-      "uiLang": "界面语言"
+      "uiLang": "界面语言",
+      "sendFailed": "消息发送失败",
+      "saveSettingsFailed": "保存翻译设置失败",
+      "switchSessionFailed": "切换语言预设失败",
+      "settingsStaleReloaded": "桌面端已更新设置，已重新加载最新配置",
+      "loadOlderFailed": "加载更早消息失败",
+      "clearUnitextFailed": "清空 UniText 失败",
+      "wakeLockFailed": "当前浏览器无法保持屏幕常亮",
+      "unsavedChanges": "未保存",
+      "unsavedConfirmClose": "有未保存的翻译设置更改，确定放弃并关闭吗？",
+      "unsavedConfirmSwitch": "有未保存的翻译设置更改，确定放弃并切换预设吗？",
+      "discardChangesBtn": "放弃更改",
+      "keepEditingBtn": "继续编辑"
     }
   }
 }

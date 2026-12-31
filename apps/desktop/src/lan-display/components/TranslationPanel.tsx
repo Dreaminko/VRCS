@@ -5,6 +5,7 @@ import { DropdownField } from "../../shared/ui/DropdownField.tsx";
 import type { DropdownOption } from "../../shared/ui/DropdownField.tsx";
 import { langLabel, langSearchText } from "../helpers.ts";
 import type {
+  PendingTransDiscardAction,
   TranslationDraftState,
   TranslationMode,
   TranslationStateSnapshot,
@@ -15,11 +16,15 @@ export interface TranslationPanelProps {
   translationState: TranslationStateSnapshot;
   draft: TranslationDraftState;
   busy: boolean;
+  dirty: boolean;
   error: string;
+  pendingDiscard: PendingTransDiscardAction | null;
   onClose: () => void;
   onSwitchSession: (mode: "global" | "preset", presetId?: string) => void;
   onUpdateDraft: (updater: (prev: TranslationDraftState) => TranslationDraftState) => void;
   onCommit: () => void;
+  onConfirmDiscard: () => void;
+  onCancelDiscard: () => void;
 }
 
 type TargetGroupKey = "speaker_targets" | "microphone_targets";
@@ -28,11 +33,15 @@ export function TranslationPanel({
   translationState,
   draft,
   busy,
+  dirty,
   error,
+  pendingDiscard,
   onClose,
   onSwitchSession,
   onUpdateDraft,
   onCommit,
+  onConfirmDiscard,
+  onCancelDiscard,
 }: TranslationPanelProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage || i18n.language || "en-US";
@@ -55,6 +64,7 @@ export function TranslationPanel({
   const plamoReady = Boolean(translationState.plamo_ready);
 
   const handleAddTarget = (group: TargetGroupKey) => {
+    if (busy) return;
     onUpdateDraft((prev) => {
       const list = prev[group];
       if (list.length >= 3) return prev;
@@ -76,6 +86,7 @@ export function TranslationPanel({
   };
 
   const handleRemoveTarget = (group: TargetGroupKey, idx: number) => {
+    if (busy) return;
     onUpdateDraft((prev) => {
       const list = prev[group];
       if (list.length <= 1) return prev;
@@ -87,6 +98,7 @@ export function TranslationPanel({
   };
 
   const handleChangeTargetLang = (group: TargetGroupKey, idx: number, lang: string) => {
+    if (busy) return;
     onUpdateDraft((prev) => ({
       ...prev,
       [group]: prev[group].map((item, i) =>
@@ -96,6 +108,7 @@ export function TranslationPanel({
   };
 
   const handleChangeTargetRoute = (group: TargetGroupKey, idx: number, val: string) => {
+    if (busy) return;
     onUpdateDraft((prev) => ({
       ...prev,
       [group]: prev[group].map((entry, i) => {
@@ -148,6 +161,7 @@ export function TranslationPanel({
   };
 
   const handleChangeTargetModel = (group: TargetGroupKey, idx: number, model: string) => {
+    if (busy) return;
     onUpdateDraft((prev) => ({
       ...prev,
       [group]: prev[group].map((entry, i) => {
@@ -213,6 +227,7 @@ export function TranslationPanel({
               }
               value={target.target_language}
               options={langOptions}
+              disabled={busy}
               icon={<Languages size={14} />}
               floating
               floatingLayer="dialog"
@@ -225,6 +240,7 @@ export function TranslationPanel({
               <button
                 type="button"
                 className="target-remove-btn"
+                disabled={busy}
                 data-action="remove-target"
                 data-group={groupKey}
                 data-idx={idx}
@@ -241,6 +257,7 @@ export function TranslationPanel({
               label={t("lanDisplay.defaultRoute")}
               value={routeValue}
               options={routeOptions}
+              disabled={busy}
               icon={<Cpu size={14} />}
               floating
               floatingLayer="dialog"
@@ -253,6 +270,7 @@ export function TranslationPanel({
               <input
                 type="text"
                 className="text-input"
+                disabled={busy}
                 placeholder={t("lanDisplay.modelInputPlaceholder")}
                 value={target.model || ""}
                 onChange={(e) => handleChangeTargetModel(groupKey, idx, e.target.value)}
@@ -290,7 +308,14 @@ export function TranslationPanel({
         aria-label={t("lanDisplay.transDrawerTitle")}
       >
         <header className="sheet-header">
-          <h2>{t("lanDisplay.transDrawerTitle")}</h2>
+          <div className="sheet-header-title">
+            <h2>{t("lanDisplay.transDrawerTitle")}</h2>
+            {dirty && (
+              <span className="unsaved-badge" data-testid="trans-unsaved-badge">
+                {t("lanDisplay.unsavedChanges")}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             className="icon-btn"
@@ -301,6 +326,39 @@ export function TranslationPanel({
           </button>
         </header>
 
+        {pendingDiscard && (
+          <div
+            className="alert-banner warning unsaved-confirm-banner"
+            role="alert"
+            data-testid="trans-unsaved-confirm"
+          >
+            <span>
+              {pendingDiscard.kind === "switch"
+                ? t("lanDisplay.unsavedConfirmSwitch")
+                : t("lanDisplay.unsavedConfirmClose")}
+            </span>
+            <div className="unsaved-confirm-actions">
+              <button
+                type="button"
+                className="secondary-btn compact"
+                data-action="cancel-discard"
+                onClick={onCancelDiscard}
+              >
+                {t("lanDisplay.keepEditingBtn")}
+              </button>
+              <button
+                type="button"
+                className="primary-btn compact"
+                data-action="confirm-discard"
+                disabled={busy}
+                onClick={onConfirmDiscard}
+              >
+                {t("lanDisplay.discardChangesBtn")}
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="sheet-body" id="trans-panel-body">
           {error && <div className="alert-banner error">{error}</div>}
 
@@ -310,6 +368,7 @@ export function TranslationPanel({
               <button
                 type="button"
                 className={`preset-item${activeKind === "global" ? " active" : ""}`}
+                disabled={busy}
                 data-action="switch-session"
                 data-mode="global"
                 onClick={() => onSwitchSession("global")}
@@ -330,6 +389,7 @@ export function TranslationPanel({
                     key={p.id}
                     type="button"
                     className={`preset-item${activePresetId === p.id ? " active" : ""}`}
+                    disabled={busy}
                     data-action="switch-session"
                     data-mode="preset"
                     data-id={p.id}
@@ -356,11 +416,13 @@ export function TranslationPanel({
                   key={m.val}
                   type="button"
                   className={draft.translation_mode === m.val ? "active" : ""}
+                  disabled={busy}
                   data-action="set-trans-mode"
                   data-val={m.val}
-                  onClick={() =>
-                    onUpdateDraft((prev) => ({ ...prev, translation_mode: m.val }))
-                  }
+                  onClick={() => {
+                    if (busy) return;
+                    onUpdateDraft((prev) => ({ ...prev, translation_mode: m.val }));
+                  }}
                 >
                   {m.label}
                 </button>
@@ -375,6 +437,7 @@ export function TranslationPanel({
               <button
                 type="button"
                 className="secondary-btn compact"
+                disabled={busy}
                 data-action="add-target"
                 data-group="speaker_targets"
                 onClick={() => handleAddTarget("speaker_targets")}
@@ -391,6 +454,7 @@ export function TranslationPanel({
               <button
                 type="button"
                 className="secondary-btn compact"
+                disabled={busy}
                 data-action="add-target"
                 data-group="microphone_targets"
                 onClick={() => handleAddTarget("microphone_targets")}
@@ -410,10 +474,12 @@ export function TranslationPanel({
                 type="button"
                 className="switch-btn"
                 role="switch"
+                disabled={busy}
                 aria-checked={draft.osc_enabled}
-                onClick={() =>
-                  onUpdateDraft((prev) => ({ ...prev, osc_enabled: !prev.osc_enabled }))
-                }
+                onClick={() => {
+                  if (busy) return;
+                  onUpdateDraft((prev) => ({ ...prev, osc_enabled: !prev.osc_enabled }));
+                }}
               >
                 <span />
               </button>
@@ -426,13 +492,15 @@ export function TranslationPanel({
                 type="button"
                 className="switch-btn"
                 role="switch"
+                disabled={busy}
                 aria-checked={draft.osc_preserve_original}
-                onClick={() =>
+                onClick={() => {
+                  if (busy) return;
                   onUpdateDraft((prev) => ({
                     ...prev,
                     osc_preserve_original: !prev.osc_preserve_original,
-                  }))
-                }
+                  }));
+                }}
               >
                 <span />
               </button>
@@ -446,13 +514,15 @@ export function TranslationPanel({
                   type="button"
                   className="switch-btn"
                   role="switch"
+                  disabled={busy}
                   aria-checked={draft.unitext_enabled}
-                  onClick={() =>
+                  onClick={() => {
+                    if (busy) return;
                     onUpdateDraft((prev) => ({
                       ...prev,
                       unitext_enabled: !prev.unitext_enabled,
-                    }))
-                  }
+                    }));
+                  }}
                 >
                   <span />
                 </button>
@@ -466,11 +536,13 @@ export function TranslationPanel({
               className="text-input"
               id="new-preset-input"
               maxLength={40}
+              disabled={busy}
               placeholder={t("lanDisplay.savePresetPlaceholder")}
               value={draft.new_preset_name}
-              onChange={(e) =>
-                onUpdateDraft((prev) => ({ ...prev, new_preset_name: e.target.value }))
-              }
+              onChange={(e) => {
+                if (busy) return;
+                onUpdateDraft((prev) => ({ ...prev, new_preset_name: e.target.value }));
+              }}
             />
             <button
               type="button"
