@@ -72,6 +72,12 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  --scrollbar-thumb-color: var(--scrollbar-thumb-rest);
+  --scrollbar-thumb-inset: 3px;
+}
+.dictionary-scroll:hover {
+  --scrollbar-thumb-color: var(--scrollbar-thumb-subtle);
+  --scrollbar-thumb-inset: 2px;
 }
 @supports not selector(::-webkit-scrollbar) {
   .dictionary-scroll {
@@ -86,15 +92,10 @@
 .dictionary-scroll::-webkit-scrollbar-track { background: transparent; }
 .dictionary-scroll::-webkit-scrollbar-thumb {
   min-height: 36px;
-  border: 3px solid transparent;
+  border: var(--scrollbar-thumb-inset) solid transparent;
   border-radius: 999px;
-  background-color: var(--scrollbar-thumb-rest);
+  background-color: var(--scrollbar-thumb-color);
   background-clip: padding-box;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-standard), border-width var(--motion-duration-fast) var(--motion-ease-standard);
-}
-.dictionary-scroll:hover::-webkit-scrollbar-thumb {
-  border-width: 2px;
-  background-color: var(--scrollbar-thumb-subtle);
 }
 .dictionary-scroll::-webkit-scrollbar-thumb:hover {
   border-width: 1px;

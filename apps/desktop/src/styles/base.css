@@ -10,6 +10,18 @@
   initial-value: 0px;
 }
 
+@property --scrollbar-thumb-color {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --scrollbar-thumb-inset {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 4px;
+}
+
 :root {
   --font-ui-default: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Yu Gothic UI", "Meiryo UI", sans-serif;
   --font-ui-zh-hans-default: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Segoe UI", sans-serif;
@@ -86,6 +98,7 @@
   --scrollbar-thumb-active: rgba(116, 214, 255, 0.96);
   --scrollbar-thumb-subtle: rgba(116, 214, 255, 0.38);
   --scrollbar-thumb-subtle-hover: rgba(116, 214, 255, 0.68);
+  --scrollbar-transition-duration: var(--motion-duration-normal, 160ms);
   --selection-background: #dfe3e8;
   --surface-hover: rgba(255, 255, 255, 0.58);
   --surface-selected: #ffffff;
@@ -331,6 +344,15 @@
 
 * {
   box-sizing: border-box;
+  --scrollbar-thumb-color: var(--scrollbar-thumb-rest);
+  --scrollbar-thumb-inset: 4px;
+  transition:
+    --scrollbar-thumb-color var(--scrollbar-transition-duration) var(--motion-ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
+    --scrollbar-thumb-inset var(--scrollbar-transition-duration) var(--motion-ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+}
+*:hover {
+  --scrollbar-thumb-color: var(--scrollbar-thumb);
+  --scrollbar-thumb-inset: 3px;
 }
 
 *::-webkit-scrollbar { width: 12px; height: 12px; }
@@ -351,15 +373,10 @@
 *::-webkit-scrollbar-thumb {
   min-width: 36px;
   min-height: 36px;
-  border: 4px solid transparent;
+  border: var(--scrollbar-thumb-inset) solid transparent;
   border-radius: 999px;
-  background-color: var(--scrollbar-thumb-rest);
+  background-color: var(--scrollbar-thumb-color);
   background-clip: padding-box;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-standard), border-width var(--motion-duration-fast) var(--motion-ease-standard);
-}
-*:hover::-webkit-scrollbar-thumb {
-  border-width: 3px;
-  background-color: var(--scrollbar-thumb);
 }
 *::-webkit-scrollbar-thumb:hover {
   border-width: 2px;
@@ -371,7 +388,12 @@
 }
 *::-webkit-scrollbar-corner { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
-  *::-webkit-scrollbar-thumb { transition: none; }
+  :root {
+    --scrollbar-transition-duration: 0ms;
+  }
+}
+:root[data-reduced-motion="true"] {
+  --scrollbar-transition-duration: 0ms;
 }
 
 html, body, #root { width: 100%; height: 100%; min-width: 320px; }
