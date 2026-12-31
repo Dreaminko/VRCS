@@ -353,8 +353,8 @@
     --scrollbar-thumb-inset var(--scrollbar-transition-duration) var(--motion-ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
 }
 [data-scrollbar-hover="true"] {
-  --scrollbar-thumb-color: var(--scrollbar-thumb);
-  --scrollbar-thumb-inset: 3px;
+  --scrollbar-thumb-color: var(--scrollbar-thumb-hover);
+  --scrollbar-thumb-inset: 2px;
 }
 
 *::-webkit-scrollbar { width: 12px; height: 12px; }
@@ -380,12 +380,7 @@
   background-color: var(--scrollbar-thumb-color);
   background-clip: padding-box;
 }
-*::-webkit-scrollbar-thumb:hover {
-  border-width: 2px;
-  background-color: var(--scrollbar-thumb-hover);
-}
 *::-webkit-scrollbar-thumb:active {
-  border-width: 2px;
   background-color: var(--scrollbar-thumb-active);
 }
 *::-webkit-scrollbar-corner { background: transparent; }

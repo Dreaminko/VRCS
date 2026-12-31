@@ -461,8 +461,8 @@ html:has(.compact-root) #root {
   --scrollbar-thumb-inset: 3px;
 }
 .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)[data-scrollbar-hover="true"] {
-  --scrollbar-thumb-color: var(--scrollbar-thumb-subtle-hover);
-  --scrollbar-thumb-inset: 2px;
+  --scrollbar-thumb-color: var(--scrollbar-thumb-hover);
+  --scrollbar-thumb-inset: 1px;
 }
 .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)::-webkit-scrollbar { width: 10px; height: 10px; }
 .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)::-webkit-scrollbar-track { background: transparent; }
@@ -473,22 +473,14 @@ html:has(.compact-root) #root {
   background-color: var(--scrollbar-thumb-color);
   background-clip: padding-box;
 }
-.compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)::-webkit-scrollbar-thumb:hover {
-  border-width: 1px;
-  background-color: var(--scrollbar-thumb-hover);
-}
 .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)::-webkit-scrollbar-thumb:active {
-  border-width: 1px;
   background-color: var(--scrollbar-thumb-active);
 }
 .compact-root-transparent .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable) {
   --scrollbar-thumb-color: rgba(255, 255, 255, 0.24);
 }
 .compact-root-transparent .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)[data-scrollbar-hover="true"] {
-  --scrollbar-thumb-color: rgba(255, 255, 255, 0.60);
-}
-.compact-root-transparent .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(255, 255, 255, 0.84);
+  --scrollbar-thumb-color: rgba(255, 255, 255, 0.84);
 }
 .compact-root-transparent .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)::-webkit-scrollbar-thumb:active {
   background-color: rgba(255, 255, 255, 0.95);
