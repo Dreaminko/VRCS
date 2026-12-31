@@ -21,6 +21,7 @@ import {
 import {
   estimateSubtitleRowHeight,
   SUBTITLE_LIST_GAP,
+  SUBTITLE_OVERSCAN_ITEMS,
   subtitleRowKey,
 } from "../hooks/useSubtitleVirtualWindow";
 import { ConversationSkeleton } from "./ConversationSkeleton";
@@ -176,6 +177,7 @@ export const LiveView = memo(function LiveView({
     listRef: containerRef,
     estimateSize,
     getItemKey,
+    overscan: SUBTITLE_OVERSCAN_ITEMS,
     gap: SUBTITLE_LIST_GAP,
     pinnedIndices,
     disabled: transitionPhase === "waiting" || transitionPhase === "skeleton",

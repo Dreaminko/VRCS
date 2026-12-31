@@ -291,12 +291,15 @@ export function useVirtualList<TScrollElement extends HTMLElement = HTMLElement>
 
   // When reading history (!anchorBottom), adjust scroll position whenever an item
   // above the visible viewport changes size (e.g. delayed multiline translations or
-  // unmeasured rows mounted while scrolling upward). When following bottom, defer
-  // to onStickToBottom instead.
+  // unmeasured rows mounted while scrolling upward). On first measurement, also
+  // compensate rows straddling the top fold (item.start < currentOffset) so the
+  // estimate-to-actual delta does not shift visible rows below them. When following
+  // bottom, defer to onStickToBottom instead.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
     if (anchorBottomRef.current || pendingPrependAnchorRef.current) return false;
     const currentOffset = instance.scrollOffset ?? 0;
-    return item.end <= currentOffset;
+    const isFirstMeasure = !instance.itemSizeCache.has(item.key);
+    return isFirstMeasure ? item.start < currentOffset : item.end <= currentOffset;
   };
 
   // Keep scrollMargin synced when scroll container and list container differ.
@@ -477,7 +480,29 @@ export function useVirtualList<TScrollElement extends HTMLElement = HTMLElement>
     };
   }, [count, gap, scrollMargin, shouldVirtualize, totalHeight, virtualItems]);
 
-  const measureElement = shouldVirtualize ? virtualizer.measureElement : NOOP_MEASURE_ELEMENT;
+  const countRef = useRef(count);
+  countRef.current = count;
+
+  const measureElementSync = useCallback((node: HTMLElement | null) => {
+    virtualizer.measureElement(node);
+    // Because buildVirtualSegments renders rows in normal flex flow below a top spacer,
+    // mounting an unmeasured row above the viewport immediately shifts all bubbles below
+    // it by (actualHeight - estimatedHeight) on commit. TanStack Virtual skips its
+    // synchronous resizeItem() inside measureElement() while isScrolling is true (deferring
+    // to ResizeObserver), which paints a 1-frame shift before scrollTop snaps back.
+    // Measuring synchronously here applies the scrollTop compensation before paint.
+    if (!node || !node.isConnected || !virtualizer.isScrolling) return;
+    const indexAttr = node.getAttribute(virtualizer.options.indexAttribute);
+    if (indexAttr === null) return;
+    const index = Number(indexAttr);
+    if (!Number.isInteger(index) || index < 0 || index >= countRef.current) return;
+    const measuredSize = measureElementHeight(node);
+    if (measuredSize > 0) {
+      virtualizer.resizeItem(index, measuredSize);
+    }
+  }, [virtualizer]);
+
+  const measureElement = shouldVirtualize ? measureElementSync : NOOP_MEASURE_ELEMENT;
 
   return {
     virtualized: shouldVirtualize,

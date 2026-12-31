@@ -370,17 +370,21 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
           check(nearBottomDrift <= 1.5, 'Expected <=1.5px drift on delayed translation, got ' + nearBottomDrift);
           check(liveScrollApi.followingLiveSubtitles === false, 'Scroll anchoring must not falsely resume following near bottom');
 
-          // 9b. Continuous upward scroll across unmeasured virtual rows must not jump by 46-120px
-          for (let step = 0; step < 8; step++) {
+          // 9b. Continuous upward scroll across unmeasured virtual rows must not jump or double-adjust
+          check(
+            getComputedStyle(fRegion).overflowAnchor === 'none',
+            'Expected CSS overflow-anchor to be none on virtualized live scroll container, got ' + getComputedStyle(fRegion).overflowAnchor,
+          );
+          for (let step = 0; step < 18; step++) {
             const beforeStepAnchor = findFirstVisibleIn(fRegion);
-            fRegion.dispatchEvent(new WheelEvent('wheel', { deltaY: -180, bubbles: true }));
-            fRegion.scrollTop -= 180;
+            fRegion.dispatchEvent(new WheelEvent('wheel', { deltaY: -220, bubbles: true }));
+            fRegion.scrollTop -= 220;
             await new Promise((r) => setTimeout(r, 40));
             const sameRow = fRegion.querySelector('[data-subtitle-id="' + beforeStepAnchor.id + '"]');
             if (sameRow) {
               const actualDelta = (sameRow.getBoundingClientRect().top - fRegion.getBoundingClientRect().top) - beforeStepAnchor.offset;
-              check(Math.abs(actualDelta - 180) <= 2,
-                'Upward step ' + step + ' expected ~180px visual delta without unmeasured row jump, got ' + actualDelta);
+              check(Math.abs(actualDelta - 220) <= 2,
+                'Upward step ' + step + ' expected ~220px visual delta without unmeasured row jump, got ' + actualDelta);
             }
           }
 
@@ -403,6 +407,69 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
           fRegion.dispatchEvent(new WheelEvent('wheel', { deltaY: 50000, bubbles: true }));
           fRegion.scrollTop = fRegion.scrollHeight;
           await wait(() => liveScrollApi.followingLiveSubtitles === true, 'Downward wheel to bottom resumes following');
+
+          // 9e. Prepare heterogeneous unmeasured rows for real CDP mouseWheel upward scroll jitter check
+          const makeMixedSub = (id) => ({
+            id,
+            conversation_id: 'virtual-test',
+            text: id % 3 === 0
+              ? 'Very long mixed utterance #' + id + ' that wraps across multiple lines in the chat bubble area so actual height diverges sharply from estimated height when scrolling upward.'
+              : 'Short utterance #' + id,
+            source: id % 2 === 0 ? 'microphone' : 'speaker',
+            language: 'en',
+            created_at: '2026-10-31T00:00:00Z',
+            started_at: null,
+            ended_at: null,
+            translations: id % 3 === 0 ? [{
+              text: '这是一段很长的多行翻译文本（编号 ' + id + '），用于在真实滚轮向上滚动时验证气泡区域不会出现单帧跳动或回弹抖动。',
+              source_language: 'en',
+              target_language: 'zh-CN',
+              provider: 'local',
+              model: null,
+              created_at: '2026-10-31T00:00:00Z',
+            }] : [],
+          });
+          setFocusHarnessSubs(() => Array.from({ length: 240 }, (_, i) => makeMixedSub(2000 - i)));
+          await wait(() => Boolean(focusRegion().querySelector('[data-subtitle-id="2000"]')), '240 mixed items mounted at bottom');
+          fRegion.scrollTop = fRegion.scrollHeight;
+          await new Promise((r) => setTimeout(r, 80));
+
+          window.__wheelJitterFrames = [];
+          window.__wheelJitterActive = false;
+          window.__startWheelJitterCheck = () => {
+            window.__wheelJitterFrames = [];
+            window.__wheelJitterActive = true;
+            let lastId = null;
+            let lastTop = null;
+            const tick = () => {
+              if (!window.__wheelJitterActive) return;
+              const rect = fRegion.getBoundingClientRect();
+              const rows = Array.from(fRegion.querySelectorAll('[data-subtitle-id]'));
+              let tracked = lastId ? fRegion.querySelector('[data-subtitle-id="' + lastId + '"]') : null;
+              let switched = false;
+              if (!tracked || tracked.getBoundingClientRect().top > rect.bottom - 40 || tracked.getBoundingClientRect().bottom < rect.top + 40) {
+                tracked = rows.find((r) => {
+                  const b = r.getBoundingClientRect();
+                  return b.top >= rect.top + 50 && b.top <= rect.bottom - 50;
+                }) || rows[Math.floor(rows.length / 2)];
+                switched = true;
+              }
+              const id = tracked?.dataset.subtitleId ?? null;
+              const top = tracked ? tracked.getBoundingClientRect().top - rect.top : null;
+              const dy = (!switched && lastTop !== null && top !== null) ? Number((top - lastTop).toFixed(2)) : null;
+              window.__wheelJitterFrames.push({ id, top, dy, scrollTop: fRegion.scrollTop });
+              lastId = id;
+              lastTop = top;
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+            const rect = fRegion.getBoundingClientRect();
+            return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+          };
+          window.__stopWheelJitterCheck = () => {
+            window.__wheelJitterActive = false;
+            return window.__wheelJitterFrames;
+          };
 
           document.getElementById('result').textContent = JSON.stringify({
             status: 'PASS',
@@ -525,6 +592,40 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
       assert.fail("Browser test failed:\n" + outcome);
     }
     assert.equal(parsed.status, "PASS");
+
+    // Verify real mouseWheel upward scrolling across unmeasured mixed-height rows produces
+    // zero backward bubble jumps (1-frame jump/snap-back jitter) on every animation frame.
+    const startWheel = await send("Runtime.evaluate", {
+      expression: "JSON.stringify(window.__startWheelJitterCheck())",
+      returnByValue: true,
+    }, sessionId);
+    const point = JSON.parse(startWheel.result.value);
+    for (let tick = 0; tick < 30; tick += 1) {
+      await send("Input.dispatchMouseEvent", {
+        type: "mouseWheel",
+        x: point.x,
+        y: point.y,
+        deltaX: 0,
+        deltaY: -120,
+      }, sessionId);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    const stopWheel = await send("Runtime.evaluate", {
+      expression: "JSON.stringify(window.__stopWheelJitterCheck())",
+      returnByValue: true,
+    }, sessionId);
+    const wheelFrames = JSON.parse(stopWheel.result.value);
+    assert.ok(wheelFrames.length >= 10, "Expected animation frames during upward wheel scroll");
+    const scrolledUp = wheelFrames[wheelFrames.length - 1].scrollTop < wheelFrames[0].scrollTop - 500;
+    assert.ok(scrolledUp, "Expected real mouseWheel ticks to scroll upward through virtualized history");
+    const backwardJumps = wheelFrames.filter((frame) => frame.dy !== null && frame.dy < -2);
+    assert.deepEqual(
+      backwardJumps,
+      [],
+      "Expected zero backward bubble jumps during upward wheel scroll, got: " + JSON.stringify(backwardJumps.slice(0, 5)),
+    );
+
     await send("Browser.close");
   } finally {
     socket?.close();

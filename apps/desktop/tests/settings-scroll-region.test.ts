@@ -78,10 +78,17 @@ test("live workspace keeps top and bottom capsules floating with exact measured 
   assert.match(liveRegionRule[1], /scroll-padding-bottom:\s*var\(--live-bottom-clearance\)/);
 
   const historyAnchorRule = shellCss.match(
-    /\.app-scroll-region-live\[data-following-live="false"\]\s*\{([^}]*)\}/,
+    /\.app-scroll-region-live\[data-following-live="false"\]:not\(:has\(\.conversation\[data-virtualized="true"\]\)\)\s*\{([^}]*)\}/,
   );
-  assert.ok(historyAnchorRule, "Expected history scroll anchoring rule");
+  assert.ok(historyAnchorRule, "Expected non-virtualized history scroll anchoring rule");
   assert.match(historyAnchorRule[1], /overflow-anchor:\s*auto;/);
+
+  const virtualizedAnchorRule = liveViewCss.match(
+    /\.conversation\[data-virtualized="true"\]\s*\{([^}]*)\}/,
+  );
+  assert.ok(virtualizedAnchorRule, "Expected virtualized conversation overflow-anchor exclusion rule");
+  assert.match(virtualizedAnchorRule[1], /overflow-anchor:\s*none;/);
+  assert.doesNotMatch(liveViewCss, /content-visibility:\s*auto;/);
 
   const spacerRule = liveViewCss.match(
     /\[data-virtual-spacer\],\s*\.streaming-message\s*\{([^}]*)\}/,

@@ -243,7 +243,7 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
   scroll-padding-bottom: var(--live-bottom-clearance);
 }
 
-.app-scroll-region-live[data-following-live="false"] {
+.app-scroll-region-live[data-following-live="false"]:not(:has(.conversation[data-virtualized="true"])) {
   overflow-anchor: auto;
 }
 
