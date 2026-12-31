@@ -634,7 +634,7 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
       </div>
       <div className="learning-material-actions">
         {onTranslate && subtitle.id !== null && (
-          <button className="translation-action" type="button" disabled={translating} onClick={() => onTranslate(subtitle.id!)}>
+          <button className="translation-action" type="button" aria-busy={translating || undefined} disabled={translating} onClick={() => onTranslate(subtitle.id!)}>
             <Languages size={13} />{t(translating ? "translation.translating" : subtitle.translations.length ? "translation.retry" : "translation.action")}
           </button>
         )}

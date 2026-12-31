@@ -29,13 +29,19 @@
   color: var(--text-secondary);
   background: var(--surface);
 }
-.secondary-button:disabled { opacity: 0.5; cursor: wait; }
+.secondary-button:disabled { opacity: 0.5; cursor: not-allowed; }
 .primary-button, .anki-button, .model-download-button {
   border: 1px solid var(--primary);
   color: var(--on-primary);
   background: var(--primary);
 }
-.primary-button:disabled, .anki-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.primary-button:disabled,
+.anki-button:disabled,
+.model-download-button:disabled,
+.model-delete-button:disabled { opacity: 0.45; cursor: not-allowed; }
+:is(.secondary-button, .primary-button, .anki-button, .model-download-button, .model-delete-button):disabled[aria-busy="true"] {
+  cursor: wait;
+}
 @media (hover: hover) {
   .secondary-button:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text); background: var(--surface-elevated); }
   .primary-button:hover:not(:disabled),

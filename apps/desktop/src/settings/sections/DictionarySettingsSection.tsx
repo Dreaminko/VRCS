@@ -59,7 +59,7 @@ export function DictionarySettingsSection({
         <section className="learning-settings-group dictionary-section" aria-labelledby="learning-dictionary-title">
           <div className="section-heading">
             <div><BookOpen size={18} /><h3 id="learning-dictionary-title">{t("settings.dictionary.title")}</h3><span>{dictionaries.length ? t("settings.dictionary.importedCount", { count: dictionaries.length }) : t("settings.dictionary.noneImported")}</span></div>
-            <button className="secondary-button" type="button" disabled={dictionaryBusy} onClick={() => dictionaryFileRef.current?.click()}><Upload size={15} />{t("settings.dictionary.importYomitan")}</button>
+            <button className="secondary-button" type="button" aria-busy={(dictionaryBusy && !removing) || undefined} disabled={dictionaryBusy} onClick={() => dictionaryFileRef.current?.click()}><Upload size={15} />{t("settings.dictionary.importYomitan")}</button>
             <input
               ref={dictionaryFileRef}
               className="dictionary-file-input"
@@ -87,6 +87,7 @@ export function DictionarySettingsSection({
                   </div>
                   <button
                     type="button"
+                    aria-busy={(removing && pendingRemoval?.id === dictionary.id) || undefined}
                     disabled={dictionaryBusy}
                     aria-label={t("settings.dictionary.removeNamed", { title: dictionary.title })}
                     data-tooltip={t("settings.dictionary.remove")}

@@ -170,11 +170,11 @@
   flex: 0 0 auto;
 }
 @media (hover: hover) {
-  .model-download-button:hover { border-color: var(--primary-hover); }
-  .model-delete-button:hover { border-color: var(--error-border); color: var(--error); background: var(--error-soft); }
+  .model-download-button:hover:not(:disabled) { border-color: var(--primary-hover); }
+  .model-delete-button:hover:not(:disabled) { border-color: var(--error-border); color: var(--error); background: var(--error-soft); }
 }
-.model-download-button:active,
-.model-delete-button:active { transform: scale(0.96); }
+.model-download-button:active:not(:disabled),
+.model-delete-button:active:not(:disabled) { transform: scale(0.96); }
 .model-download-state {
   display: inline-flex;
   min-height: var(--settings-control-compact-height);

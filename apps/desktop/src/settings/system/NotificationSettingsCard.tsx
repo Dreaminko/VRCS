@@ -99,6 +99,7 @@ export function NotificationSettingsCard({
         <button
           className="secondary-button"
           type="button"
+          aria-busy={testing || undefined}
           disabled={!prefs.enabled || testing}
           onClick={() => void handleSendTest()}
         >

@@ -300,7 +300,7 @@ export function VrcxIntegrationSettingsCard({ config, saveState, collapsed = fal
         </div>
         <div className="connections-heading-actions">
           {expanded && (
-            <button className="secondary-button" type="button" disabled={testing || tokenBusy || saveState === "saving"} onClick={() => void testConnection()}>
+            <button className="secondary-button" type="button" aria-busy={testing || undefined} disabled={testing || tokenBusy || saveState === "saving"} onClick={() => void testConnection()}>
               <RefreshCw className={testing ? "spin" : undefined} size={14} aria-hidden="true" />
               {testing ? t("settings.vrcx.testing") : t("settings.vrcx.test")}
             </button>

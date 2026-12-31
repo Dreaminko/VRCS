@@ -8,7 +8,7 @@ import type { DropdownOption } from "./DropdownField";
 
 export { NumericStepperFrame, NumericStepperInput } from "./NumericStepper";
 
-export function PreferenceToggle({ title, description, tooltip, hideLabel = false, className, checked, disabled, onChange }: {
+export function PreferenceToggle({ title, description, tooltip, hideLabel = false, className, checked, disabled, busy = false, onChange }: {
   title: string;
   description?: string;
   tooltip?: string;
@@ -16,6 +16,7 @@ export function PreferenceToggle({ title, description, tooltip, hideLabel = fals
   className?: string;
   checked: boolean;
   disabled: boolean;
+  busy?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   const rowClassName = ["settings-toggle-row", disabled && "disabled", className]
@@ -41,6 +42,7 @@ export function PreferenceToggle({ title, description, tooltip, hideLabel = fals
         aria-checked={checked}
         aria-label={title}
         aria-description={tooltip}
+        aria-busy={busy || undefined}
         disabled={disabled}
         onClick={() => onChange(!checked)}
       >

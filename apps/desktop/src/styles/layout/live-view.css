@@ -314,8 +314,9 @@
   overflow-wrap: anywhere;
 }
 .translation-action { display: inline-flex; align-items: center; gap: 5px; margin: 6px 8px 0; padding: 3px 7px; border: 0; color: var(--text-secondary); background: transparent; font-size: 11px; cursor: pointer; }
-.translation-action:hover { color: var(--primary-ink); }
-.translation-action:disabled { opacity: 0.55; cursor: wait; }
+.translation-action:hover:not(:disabled) { color: var(--primary-ink); }
+.translation-action:disabled { opacity: 0.55; cursor: not-allowed; }
+.translation-action:disabled[aria-busy="true"] { cursor: wait; }
 .subtitle-actions-reveal {
   display: grid;
   max-width: 100%;
@@ -421,7 +422,8 @@
 }
 .subtitle-anki-send .spinning { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .subtitle-anki-send:active:not(:disabled) { transform: scale(0.96); }
-.subtitle-anki-send:disabled { opacity: 0.65; cursor: wait; }
+.subtitle-anki-send:disabled { opacity: 0.65; cursor: not-allowed; }
+.subtitle-anki-send:disabled[aria-busy="true"] { cursor: wait; }
 @media (hover: hover) {
   .subtitle-analysis-feedback.analyzing:hover {
     border-color: color-mix(in srgb, var(--primary) 42%, var(--border));

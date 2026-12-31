@@ -317,7 +317,8 @@
   background: transparent;
   cursor: pointer;
 }
-.settings-switch-button:disabled { cursor: wait; }
+.settings-switch-button:disabled { cursor: not-allowed; }
+.settings-switch-button:disabled[aria-busy="true"] { cursor: wait; }
 .settings-switch-button[aria-checked="true"] .switch-track { background: var(--primary); }
 .settings-switch-button[aria-checked="true"] .switch-track > span { transform: translateX(16px); }
 .settings-switch-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }

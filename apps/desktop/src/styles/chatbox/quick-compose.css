@@ -52,6 +52,10 @@
   background: var(--surface-subtle);
 }
 
+.chatbox-send-button:disabled[aria-busy="true"] {
+  cursor: wait;
+}
+
 .chatbox-quick-input {
   position: relative;
   display: grid;
@@ -95,8 +99,12 @@
 }
 
 .chatbox-quick-input textarea:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.7;
+}
+
+.chatbox-quick-input textarea:disabled[aria-busy="true"] {
+  cursor: wait;
 }
 
 .chatbox-quick-meta {

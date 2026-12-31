@@ -369,7 +369,7 @@ export function LearningInbox({
           )}
           {!workspace.loading && workspace.hasMore && (
             <footer className="learning-inbox-pagination">
-              <button className="secondary-button" type="button" disabled={workspace.loadingMore} onClick={() => void workspace.loadMore()}>
+              <button className="secondary-button" type="button" aria-busy={workspace.loadingMore || undefined} disabled={workspace.loadingMore} onClick={() => void workspace.loadMore()}>
                 {t(workspace.loadingMore ? "learning.inbox.loadingMore" : "learning.inbox.loadMore")}
               </button>
             </footer>

@@ -89,7 +89,7 @@ export function AnkiSettingsSection({
         </div>
         <div className="connections-heading-actions">
           {expanded && (
-            <button className="secondary-button" type="button" disabled={ankiBusy} onClick={() => void loadAnkiStatus()}>
+            <button className="secondary-button" type="button" aria-busy={ankiBusy || undefined} disabled={ankiBusy} onClick={() => void loadAnkiStatus()}>
               <RefreshCw className={ankiBusy ? "spin" : ""} size={15} />
               {ankiBusy ? t("common.checking") : t("common.checkAgain")}
             </button>

@@ -247,6 +247,7 @@ export function SubtitleStage({
             <button
               type="button"
               className="older-btn"
+              aria-busy={loadingOlder || undefined}
               disabled={loadingOlder}
               data-action="load-older"
               onClick={onLoadOlder}

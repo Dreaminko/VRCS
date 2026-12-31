@@ -236,6 +236,7 @@ function PopconfirmSurface({
             style={confirmButtonLock.minWidthStyle}
             className={tone === "primary" ? "primary-button" : "secondary-button popconfirm-danger-button"}
             type="button"
+            aria-busy={busy || undefined}
             disabled={busy}
             onClick={() => void onConfirm()}
           >

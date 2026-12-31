@@ -799,6 +799,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                     style={ankiButtonLock.minWidthStyle}
                     className="subtitle-anki-send"
                     type="button"
+                    aria-busy={ankiSending || undefined}
                     disabled={ankiSending}
                     onClick={() => void sendSelectedToAnki()}
                   >
