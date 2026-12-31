@@ -160,6 +160,7 @@ export function SelectionAiPopover({
                   <button
                     type="button"
                     className={`selection-ai-learning-button${saved ? " saved" : ""}`}
+                    aria-busy={learningState === "adding" || undefined}
                     disabled={learningState === "adding" || (saved && !onOpenLearning)}
                     onClick={() => void addLearning()}
                   >
@@ -194,7 +195,7 @@ export function SelectionAiPopover({
                         {t(copiedIndex === index ? "selection.ai.copied" : "selection.ai.copy")}
                       </button>
                       {index === query.turns.length - 1 && (
-                        <button type="button" disabled={busy} onClick={() => ask(lastQuestion || turn.question)}>
+                        <button type="button" aria-busy={busy || undefined} disabled={busy} onClick={() => ask(lastQuestion || turn.question)}>
                           <RotateCcw size={14} />{t("selection.ai.retry")}
                         </button>
                       )}
@@ -240,7 +241,7 @@ export function SelectionAiPopover({
             <div className="selection-ai-quick-actions" aria-label={t("selection.ai.quickQuestions")}>
               {QUICK_QUESTION_KEYS.map((key) => {
                 const text = t(`selection.ai.quick.${key}`);
-                return <button key={key} type="button" disabled={busy} onClick={() => ask(text)}>{text}</button>;
+                return <button key={key} type="button" aria-busy={busy || undefined} disabled={busy} onClick={() => ask(text)}>{text}</button>;
               })}
             </div>
             <div className="selection-ai-input-row">
@@ -258,7 +259,7 @@ export function SelectionAiPopover({
                   }
                 }}
               />
-              <button type="submit" disabled={!question.trim() || busy} aria-label={t("selection.ai.send")}>
+              <button type="submit" aria-busy={busy || undefined} disabled={!question.trim() || busy} aria-label={t("selection.ai.send")}>
                 {busy ? <LoaderCircle className="spinning" size={17} /> : <Send size={17} />}
               </button>
             </div>

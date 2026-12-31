@@ -388,7 +388,7 @@ export function ConnectionSettingsSection({
               </div>
               <div className="connections-heading-actions">
                 {oscExpanded && (
-                  <button className="secondary-button" type="button" disabled={testing || saveState === "saving"} onClick={() => void test()}>
+                  <button className="secondary-button" type="button" aria-busy={testing || undefined} disabled={testing || saveState === "saving"} onClick={() => void test()}>
                     <Send size={15} />
                     {testing ? t("settings.osc.testing") : t("settings.osc.test")}
                   </button>

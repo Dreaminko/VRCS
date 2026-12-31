@@ -15,8 +15,9 @@
 .dictionary-source-row strong { overflow: hidden; font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); text-overflow: ellipsis; white-space: nowrap; }
 .dictionary-source-row span { color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .dictionary-source-row > button { display: grid; width: 34px; height: 34px; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--text-quiet); background: transparent; cursor: pointer; }
-.dictionary-source-row > button:hover { color: var(--error); background: var(--error-soft); }
-.dictionary-source-row > button:disabled { opacity: 0.45; cursor: wait; }
+.dictionary-source-row > button:hover:not(:disabled) { color: var(--error); background: var(--error-soft); }
+.dictionary-source-row > button:disabled { opacity: 0.45; cursor: not-allowed; }
+.dictionary-source-row > button:disabled[aria-busy="true"] { cursor: wait; }
 .dictionary-empty {
   display: grid;
   justify-items: center;

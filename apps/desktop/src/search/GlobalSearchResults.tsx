@@ -365,6 +365,7 @@ export function GlobalSearchResults({
               <button
                 type="button"
                 className="global-search-load-more"
+                aria-busy={subtitleLoadingMore || undefined}
                 disabled={subtitleLoadingMore}
                 onClick={() => void onLoadMoreSubtitles()}
               >

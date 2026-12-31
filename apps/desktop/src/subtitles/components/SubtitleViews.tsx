@@ -313,6 +313,7 @@ export const LiveView = memo(function LiveView({
               <button
                 className="secondary-button"
                 type="button"
+                aria-busy={loadingOlder || undefined}
                 disabled={loadingOlder}
                 onClick={() => void loadOlderMessages()}
               >

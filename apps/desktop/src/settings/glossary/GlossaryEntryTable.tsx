@@ -683,6 +683,7 @@ const GlossaryEntryRow = memo(function GlossaryEntryRow({
             role="switch"
             aria-checked={keepOriginal}
             aria-label={t("settings.glossary.table.keepOriginalAtRow", { row: position })}
+            aria-busy={saving || undefined}
             disabled={saving}
             onClick={() => onUpdate(entry.rowId, {
               keep_original: !keepOriginal,
@@ -699,6 +700,7 @@ const GlossaryEntryRow = memo(function GlossaryEntryRow({
             role="switch"
             aria-checked={entry.case_sensitive}
             aria-label={t("settings.glossary.table.caseSensitiveAtRow", { row: position })}
+            aria-busy={saving || undefined}
             disabled={saving}
             onClick={() => onUpdate(entry.rowId, { case_sensitive: !entry.case_sensitive })}
           >
@@ -777,6 +779,7 @@ const GlossaryEntryRow = memo(function GlossaryEntryRow({
                   role="switch"
                   aria-checked={entry.bidirectional}
                   aria-label={t("settings.glossary.bidirectional")}
+                  aria-busy={saving || undefined}
                   disabled={saving}
                   onClick={() => onUpdate(entry.rowId, { bidirectional: !entry.bidirectional })}
                 >

@@ -23,7 +23,7 @@ export function MemoryCompressionControls({ memory }: { memory: Memory }) {
       <small>{t(`settings.audio.memory.${statusKey(memory)}`)}</small>
     </div></div>
     <div className="settings-inline-actions memory-compression-actions">
-      <button type="button" className="secondary-button" disabled={memory.busy} onClick={memory.refresh}><RefreshCw size={15} />{t("settings.audio.memory.refresh")}</button>
+      <button type="button" className="secondary-button" aria-busy={memory.busy || undefined} disabled={memory.busy} onClick={memory.refresh}><RefreshCw size={15} />{t("settings.audio.memory.refresh")}</button>
       {memory.status?.supported && (!memory.status.elevated
         ? <button type="button" className="primary-button" disabled={memory.busy} onClick={memory.authorize}>{t("settings.audio.memory.authorize")}</button>
         : memory.status.enabled !== null && <button type="button" className="primary-button" disabled={memory.busy} aria-haspopup="dialog"
@@ -67,7 +67,7 @@ export function MemoryCompressionDialog({ memory }: { memory: Memory }) {
           <button type="button" className="secondary-button" disabled={memory.changing} onClick={memory.cancelChange}>{t("common.cancel")}</button>
           <button type="button" className="primary-button" disabled={memory.busy} onClick={memory.confirmChange}>{t(`settings.audio.memory.${enable ? "confirmEnable" : "confirmDisable"}`)}</button>
         </div> : <>
-          <button type="button" className="secondary-button" disabled={memory.busy} onClick={memory.refresh}><RefreshCw size={15} />{t("settings.audio.memory.refresh")}</button>
+          <button type="button" className="secondary-button" aria-busy={memory.busy || undefined} disabled={memory.busy} onClick={memory.refresh}><RefreshCw size={15} />{t("settings.audio.memory.refresh")}</button>
           <div className="settings-inline-actions">
             <button type="button" className="secondary-button" disabled={memory.changing} onClick={memory.close}>{t("common.close")}</button>
             {memory.status?.supported && !memory.status.elevated

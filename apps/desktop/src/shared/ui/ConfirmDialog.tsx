@@ -67,6 +67,7 @@ export function ConfirmDialog({
                   style={confirmWidthLock.minWidthStyle}
                   className="secondary-button api-danger-button"
                   type="button"
+                  aria-busy={busy || undefined}
                   disabled={busy}
                   onClick={() => void onConfirm()}
                 >

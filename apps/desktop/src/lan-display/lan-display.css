@@ -823,6 +823,9 @@ button, [role="button"], [role="switch"] {
 }
 .older-btn:disabled {
   opacity: 0.6;
+  cursor: not-allowed;
+}
+.older-btn:disabled[aria-busy="true"] {
   cursor: wait;
 }
 
@@ -919,6 +922,9 @@ button, [role="button"], [role="switch"] {
 }
 .meta-action-btn:disabled {
   opacity: 0.55;
+  cursor: not-allowed;
+}
+.meta-action-btn:disabled[aria-busy="true"] {
   cursor: wait;
 }
 
@@ -1213,6 +1219,9 @@ button, [role="button"], [role="switch"] {
 }
 .chatbox-quick-input textarea:disabled {
   opacity: 0.65;
+  cursor: not-allowed;
+}
+.chatbox-quick-input textarea:disabled[aria-busy="true"] {
   cursor: wait;
 }
 
@@ -1885,9 +1894,13 @@ button, [role="button"], [role="switch"] {
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
-.pin-key:active {
+.pin-key:active:not(:disabled) {
   background: var(--primary-soft);
   border-color: var(--primary);
+}
+.pin-key:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 @media (hover: hover) {
@@ -1949,7 +1962,7 @@ button, [role="button"], [role="switch"] {
     border-color: var(--error-border);
     background: var(--error-soft);
   }
-  .pin-key:hover {
+  .pin-key:hover:not(:disabled) {
     border-color: var(--primary-border-subtle);
     background: var(--surface);
   }

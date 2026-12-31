@@ -445,6 +445,7 @@ export function ChatboxComposer({
               rows={1}
               maxLength={5000}
               placeholder={t("lanDisplay.composerPlaceholder")}
+              aria-busy={controlsDisabled || undefined}
               disabled={controlsDisabled}
               value={chatDraft.original}
               onChange={(e) => onOriginalChange(e.target.value)}

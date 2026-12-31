@@ -97,6 +97,10 @@ body:has(.app-shell:not([hidden]) .bottom-dock):not(:has(.api-profile-dialog-bac
   cursor: not-allowed;
 }
 
+.undo-toast-action:disabled[aria-busy="true"] {
+  cursor: wait;
+}
+
 .undo-toast-dismiss {
   display: grid;
   width: 28px;
@@ -112,9 +116,14 @@ body:has(.app-shell:not([hidden]) .bottom-dock):not(:has(.api-profile-dialog-bac
   transition: color 120ms ease-out, background-color 120ms ease-out;
 }
 
-.undo-toast-dismiss:hover {
+.undo-toast-dismiss:hover:not(:disabled) {
   color: var(--text);
   background: var(--surface-subtle);
+}
+
+.undo-toast-dismiss:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 @keyframes undo-toast-in {

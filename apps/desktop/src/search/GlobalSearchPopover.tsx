@@ -806,6 +806,7 @@ export function GlobalSearchPopover({
             className="global-search-ai-send-btn"
             aria-label={t("globalSearch.ai.sendFollowUp")}
             title={t("globalSearch.ai.sendFollowUp")}
+            aria-busy={ai.state.planning || undefined}
             disabled={ai.state.planning || !ai.state.draft.trim()}
             onClick={handleAskAi}
           >

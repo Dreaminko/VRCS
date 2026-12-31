@@ -152,13 +152,13 @@ export function SubtitleContextMenu({
       )}
       {(onTranslate || onAnalyze || onBreakdown || onLearning) && <div className="subtitle-context-menu-separator" role="separator" />}
       {onTranslate && (
-        <button type="button" role="menuitem" disabled={translating} onClick={() => choose(onTranslate)}>
+        <button type="button" role="menuitem" aria-busy={translating || undefined} disabled={translating} onClick={() => choose(onTranslate)}>
           {translating ? <LoaderCircle className="spinning" size={15} /> : <Languages size={15} />}
           {t(translating ? "translation.translating" : translation ? "translation.retry" : "translation.action")}
         </button>
       )}
       {onAnalyze && (
-        <button type="button" role="menuitem" disabled={analyzing} onClick={() => choose(onAnalyze)}>
+        <button type="button" role="menuitem" aria-busy={analyzingSentence || undefined} disabled={analyzing} onClick={() => choose(onAnalyze)}>
           {analyzingSentence ? <LoaderCircle className="spinning" size={15} /> : analysisComplete ? <RefreshCw size={15} /> : <Sparkles size={15} />}
           {t(analyzingSentence
             ? "live.contextMenu.analyzing"
@@ -168,13 +168,13 @@ export function SubtitleContextMenu({
         </button>
       )}
       {onBreakdown && (
-        <button type="button" role="menuitem" disabled={analyzing} onClick={() => choose(onBreakdown)}>
+        <button type="button" role="menuitem" aria-busy={analyzingBreakdown || undefined} disabled={analyzing} onClick={() => choose(onBreakdown)}>
           {analyzingBreakdown ? <LoaderCircle className="spinning" size={15} /> : <WholeWord size={15} />}
           {t("learning.ai.tasks.word_for_word_breakdown")}
         </button>
       )}
       {onLearning && (
-        <button type="button" role="menuitem" disabled={learningBusy} onClick={() => choose(onLearning)}>
+        <button type="button" role="menuitem" aria-busy={learningBusy || undefined} disabled={learningBusy} onClick={() => choose(onLearning)}>
           {learningBusy ? <LoaderCircle className="spinning" size={15} /> : learningCaptured ? <BookOpenText size={15} /> : <BookPlus size={15} />}
           {t(learningBusy
             ? "learning.actions.adding"

@@ -153,6 +153,7 @@ export function CaptureSettingsSection({
             <button
               className="secondary-button"
               type="button"
+              aria-busy={refreshingDevices || undefined}
               disabled={refreshingDevices}
               onClick={() => void refreshDevices()}
             >

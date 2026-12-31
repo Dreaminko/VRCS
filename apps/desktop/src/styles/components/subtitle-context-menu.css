@@ -43,7 +43,8 @@
   transition: color var(--motion-duration-fast) var(--motion-ease-standard), background-color var(--motion-duration-fast) var(--motion-ease-standard), transform var(--motion-duration-fast) var(--motion-ease-snappy);
 }
 .subtitle-context-menu > button svg { flex: 0 0 auto; }
-.subtitle-context-menu > button:disabled { color: var(--text-quiet); opacity: 0.65; cursor: wait; }
+.subtitle-context-menu > button:disabled { color: var(--text-quiet); opacity: 0.65; cursor: not-allowed; }
+.subtitle-context-menu > button:disabled[aria-busy="true"] { cursor: wait; }
 .subtitle-context-menu > button:focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: -1px;

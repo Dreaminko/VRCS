@@ -109,6 +109,7 @@ export function SoftwareUpdateSettings({
           <button
             className="secondary-button"
             type="button"
+            aria-busy={updater.phase === "checking" || undefined}
             disabled={busy || !updater.buildInfo?.updaterAvailable}
             onClick={() => void updater.check(true)}
           >

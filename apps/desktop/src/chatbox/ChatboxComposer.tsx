@@ -317,6 +317,7 @@ export function ChatboxComposer({
             value={draft.original}
             maxLength={5000}
             placeholder={t("chatbox.originalPlaceholder")}
+            aria-busy={controlsDisabled || undefined}
             disabled={controlsDisabled}
             onChange={(event) => update({ original: event.target.value })}
             onKeyDown={(event) => {
@@ -343,6 +344,7 @@ export function ChatboxComposer({
         <button
           className="chatbox-send-button"
           type="button"
+          aria-busy={controlsDisabled || undefined}
           disabled={!canSend}
           aria-label={sendLabel}
           data-tooltip={!controlsDisabled && sendDisabledReason ? sendDisabledReason : sendLabel}

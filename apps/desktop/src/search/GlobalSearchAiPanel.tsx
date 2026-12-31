@@ -693,6 +693,7 @@ function AssistantTurnCard({
             style={confirmButtonLock.minWidthStyle}
             type="button"
             className="global-search-ai-btn is-primary"
+            aria-busy={executing || undefined}
             disabled={executing}
             onClick={onConfirm}
           >
