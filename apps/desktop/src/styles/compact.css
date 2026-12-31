@@ -460,7 +460,7 @@ html:has(.compact-root) #root {
   --scrollbar-thumb-color: var(--scrollbar-thumb-rest);
   --scrollbar-thumb-inset: 3px;
 }
-.compact-subtitle-stack:is(.compact-parallel, .compact-scrollable):hover {
+.compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)[data-scrollbar-hover="true"] {
   --scrollbar-thumb-color: var(--scrollbar-thumb-subtle-hover);
   --scrollbar-thumb-inset: 2px;
 }
@@ -484,7 +484,7 @@ html:has(.compact-root) #root {
 .compact-root-transparent .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable) {
   --scrollbar-thumb-color: rgba(255, 255, 255, 0.24);
 }
-.compact-root-transparent .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable):hover {
+.compact-root-transparent .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)[data-scrollbar-hover="true"] {
   --scrollbar-thumb-color: rgba(255, 255, 255, 0.60);
 }
 .compact-root-transparent .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)::-webkit-scrollbar-thumb:hover {

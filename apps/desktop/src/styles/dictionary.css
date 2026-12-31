@@ -75,7 +75,7 @@
   --scrollbar-thumb-color: var(--scrollbar-thumb-rest);
   --scrollbar-thumb-inset: 3px;
 }
-.dictionary-scroll:hover {
+.dictionary-scroll[data-scrollbar-hover="true"] {
   --scrollbar-thumb-color: var(--scrollbar-thumb-subtle);
   --scrollbar-thumb-inset: 2px;
 }
@@ -84,7 +84,7 @@
     scrollbar-color: var(--scrollbar-thumb-rest) transparent;
     scrollbar-width: thin;
   }
-  .dictionary-scroll:hover {
+  .dictionary-scroll[data-scrollbar-hover="true"] {
     scrollbar-color: var(--scrollbar-thumb-subtle) transparent;
   }
 }
