@@ -30,6 +30,24 @@
   line-height: 2.15;
 }
 
+:is(.bubble-original, .bubble-translation):has(.bubble-word-token):has(:is(.has-ruby, .vrcs-ruby-reserved)) {
+  line-height: calc(1.85 + var(--vrcs-ruby-scale, 0.55) * 1.15);
+}
+
+:is(.bubble-original, .bubble-translation):has(:is(.has-ruby, .vrcs-ruby-reserved)) .bubble-word-token {
+  line-height: inherit;
+}
+
+.bubble-word-token .vrcs-ruby rt {
+  margin-bottom: 6px;
+  color: color-mix(in srgb, var(--text) 76%, transparent);
+}
+
+.bubble-translation .bubble-word-token .vrcs-ruby rt {
+  margin-bottom: 5px;
+  color: color-mix(in srgb, var(--text-secondary) 76%, transparent);
+}
+
 .compact-original:is(.compact-ruby-line, :has(:is(.has-ruby, .vrcs-ruby-reserved))) {
   line-height: var(--compact-original-ruby-line, 1.98);
 }
