@@ -50,6 +50,7 @@ pub(crate) fn llm_hooks_for_behavior(behavior: OpenAiProtocolBehavior) -> &'stat
         OpenAiProtocolBehavior::Mimo => llm_hooks(MIMO_PROVIDER),
         OpenAiProtocolBehavior::IndexTranslate => llm_hooks(INDEX_TRANSLATE_PROVIDER),
         OpenAiProtocolBehavior::LlamaCpp => llm_hooks(LOCAL_LLAMA_PROVIDER),
+        OpenAiProtocolBehavior::Ollama => llm_hooks(OLLAMA_PROVIDER),
     }
 }
 
@@ -119,6 +120,7 @@ pub const SERVICE_GROQ_TRANSCRIPTION: &str = "groq_transcription";
 pub const SERVICE_MIMO_TRANSCRIPTION: &str = "mimo_transcription";
 pub const SERVICE_OPENROUTER_TRANSCRIPTION: &str = "openrouter_transcription";
 pub const SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION: &str = "openai_compatible_transcription";
+pub const SERVICE_OLLAMA_TRANSCRIPTION: &str = "ollama_transcription";
 pub const SERVICE_GEMINI_TRANSCRIBE: &str = "gemini_transcribe";
 pub const SERVICE_GEMINI_LIVE_TRANSLATE: &str = "gemini_live_translate";
 pub const SERVICE_QWEN_LOCAL_TRANSCRIPTION: &str = "qwen_local_transcription";
@@ -252,6 +254,7 @@ pub enum OpenAiProtocolBehavior {
     Mimo,
     IndexTranslate,
     LlamaCpp,
+    Ollama,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1362,5 +1365,100 @@ mod tests {
         assert_eq!(built_in.auth_mode, ApiAuthMode::None);
         assert!(!built_in.is_local);
         assert_eq!(built_in.timeout_ms, 15_000);
+    }
+
+    #[test]
+    fn ollama_exposes_shared_llm_vision_and_segmented_asr() {
+        let provider = definition(OLLAMA_PROVIDER).unwrap();
+        assert_eq!(provider.category, ProviderCategory::LocalService);
+        assert_eq!(provider.purposes, SHARED_PURPOSES);
+        assert_eq!(provider.connection.auth_mode, ApiAuthMode::None);
+        assert!(provider.capabilities.is_local);
+        assert!(!provider.capabilities.requires_api_key);
+        assert!(provider.capabilities.supports_asr);
+        assert!(provider.capabilities.supports_text_generation);
+        assert!(provider.capabilities.supports_translation);
+        assert!(provider.capabilities.supports_image_understanding);
+        assert!(provider.capabilities.supports_model_listing);
+        assert_eq!(
+            endpoint(OLLAMA_PROVIDER).unwrap().default_timeout_ms,
+            30_000
+        );
+        assert!(endpoint(OLLAMA_PROVIDER).unwrap().supports_thinking_mode());
+
+        let mut shared = profile(
+            OLLAMA_PROVIDER,
+            &[
+                CAPABILITY_TEXT_GENERATION,
+                CAPABILITY_TEXT_TRANSLATION,
+                CAPABILITY_IMAGE_UNDERSTANDING,
+                CAPABILITY_SPEECH_TO_TEXT,
+            ],
+        );
+        shared.auth_mode = ApiAuthMode::None;
+        shared.is_local = true;
+        validation::validate_profile(&shared).unwrap();
+        assert_eq!(
+            effective_base_url(&shared).unwrap(),
+            "http://127.0.0.1:11434/v1"
+        );
+
+        let chat = resolve_profile_capability(&shared, CAPABILITY_TEXT_GENERATION).unwrap();
+        assert_eq!(
+            chat.service.adapter,
+            ServiceAdapter::OpenAiChatCompletions {
+                behavior: OpenAiProtocolBehavior::Ollama
+            }
+        );
+
+        let asr = resolve_profile_service(&shared, SERVICE_OLLAMA_TRANSCRIPTION).unwrap();
+        assert_eq!(
+            asr.service.adapter,
+            ServiceAdapter::OpenAiAudioTranscriptions
+        );
+        assert_eq!(
+            asr.service.recognition_transport,
+            Some(RecognitionTransport::SegmentedUpload)
+        );
+        assert_eq!(
+            asr.service.recognition_language_mode,
+            RecognitionLanguageSupport::Single
+        );
+        assert!(asr.service.supports_model_listing);
+        assert_eq!(asr.service.context_max_chars, Some(400));
+        assert!(asr.service.models.is_empty());
+
+        // Any valid installed Ollama model name is accepted for ASR model listing.
+        assert_eq!(
+            compatible_service_models(
+                asr.service,
+                vec![
+                    "whisper:latest".into(),
+                    "qwen3-asr:0.6b".into(),
+                    "custom/audio-model:q8_0".into(),
+                    " ".into(),
+                ]
+            ),
+            vec![
+                "whisper:latest",
+                "qwen3-asr:0.6b",
+                "custom/audio-model:q8_0"
+            ]
+        );
+
+        // Root Ollama URLs normalize to /v1 while preserving explicit subpaths.
+        for (input, expected) in [
+            ("http://127.0.0.1:11434", "http://127.0.0.1:11434/v1"),
+            ("http://127.0.0.1:11434/", "http://127.0.0.1:11434/v1"),
+            ("http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/v1"),
+            (
+                "https://ollama.example.com/ollama/v1",
+                "https://ollama.example.com/ollama/v1",
+            ),
+        ] {
+            let mut p = shared.clone();
+            p.base_url = Some(input.into());
+            assert_eq!(effective_base_url(&p).unwrap(), expected, "{input}");
+        }
     }
 }

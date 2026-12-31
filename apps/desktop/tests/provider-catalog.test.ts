@@ -199,3 +199,53 @@ test("isAlibabaChinaMainland distinguishes Token Plan Singapore from China Mainl
   assert.equal(isAlibabaChinaMainland("alibaba_cloud", "singapore"), false);
   assert.equal(isAlibabaChinaMainland("alibaba_cloud", "germany_frankfurt"), false);
 });
+
+test("ollama profile drafts default to 30s timeout, enable ASR and LLM capabilities, and carry thinking_mode", async () => {
+  const { apiProfileDraftErrors, apiProfileFromEditorDraft, createApiProfileDraft } = await import("../src/providers/api-profile-draft.ts");
+  const ollama: ProviderDefinition = {
+    ...definition("ollama", "local_service", [
+      "text_generation",
+      "text_translation",
+      "image_understanding",
+      "speech_to_text",
+    ]),
+    connection: {
+      base_url: { mode: "editable", default: "http://127.0.0.1:11434/v1" },
+      auth_modes: ["none"],
+      default_auth_mode: "none",
+      fields: [
+        {
+          id: "thinking_mode",
+          label: "Thinking mode",
+          type: "select",
+          required: false,
+          default: "default",
+          options: [
+            { value: "default", label: "Endpoint default" },
+            { value: "enabled", label: "Enabled" },
+            { value: "disabled", label: "Disabled" },
+          ],
+        },
+      ],
+    },
+  };
+
+  const draft = createApiProfileDraft([ollama], "ollama");
+  assert.equal(draft.timeout_ms, 30_000);
+  assert.equal(draft.base_url, "http://127.0.0.1:11434/v1");
+  assert.equal(draft.auth_mode, "none");
+  assert.deepEqual(draft.enabled_capabilities, [
+    "text_generation",
+    "text_translation",
+    "image_understanding",
+    "speech_to_text",
+  ]);
+  assert.equal(draft.fields.thinking_mode, "default");
+
+  draft.base_url = "http://127.0.0.1:11434";
+  draft.fields.thinking_mode = "disabled";
+  assert.deepEqual(apiProfileDraftErrors(draft, ollama, false, true), {});
+  const payload = apiProfileFromEditorDraft(draft);
+  assert.equal(payload.thinking_mode, "disabled");
+  assert.equal(payload.base_url, "http://127.0.0.1:11434");
+});

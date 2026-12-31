@@ -185,7 +185,10 @@ fn infer_branded_provider(preset: Option<&str>, base_url: Option<&str>) -> Optio
         || !is_loopback
         || url.query().is_some()
         || url.fragment().is_some()
-        || !matches!(path, "" | "/v1" | "/v1/chat/completions")
+        || !matches!(
+            path,
+            "" | "/v1" | "/v1/chat/completions" | "/v1/audio/transcriptions"
+        )
     {
         return None;
     }
