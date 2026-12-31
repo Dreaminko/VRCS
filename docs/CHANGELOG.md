@@ -8,6 +8,47 @@
 
 # Changelog
 
+## [0.7.7] - 2026-12-31
+
+#### Features & Improvements
+
+- **Ollama ASR**: Added Ollama speech recognition support and improved endpoint adaptation.
+- **LAN secondary display**: Improved error feedback, panel locking, and unsaved draft protection.
+- **Scrollbars & desktop UI**: Refined scrollbar hover and hit-target interactions, and updated disabled and busy control cursors.
+
+#### Bug Fixes & Reliability
+
+- **Subtitles & layout**: Fixed scroll jitter in subtitle history, rendered Ruby annotations outside word frames, and enabled scrolling for height-constrained Popconfirm dialogs.
+- **Global Search & dependencies**: Preserved AI conversation state across popover closes and updated `flate2` to `1.2.0`.
+
+---
+
+#### 新功能与体验优化
+
+- **Ollama 语音识别**：新增 Ollama 语音识别（ASR）支持，并改进端点适配。
+- **局域网副屏**：完善错误提示、面板锁定与未保存草稿保护体验。
+- **滚动条与界面交互**：优化滚动条悬停动画与点击热区，并统一禁用与忙碌状态的鼠标指针。
+
+#### 问题修复与稳定性
+
+- **字幕与排版**：修复历史字幕回看时的滚动抖动问题，将假名注音移出分词边框，并支持受限高度 Popconfirm 弹窗内部滚动。
+- **全局搜索与依赖**：关闭弹窗后保留全局搜索 AI 对话状态，并将 `flate2` 依赖更新至 `1.2.0`。
+
+---
+
+#### 新機能と改善
+
+- **Ollama 音声認識**: Ollama の音声認識（ASR）に対応し、エンドポイント適合性を改善しました。
+- **LAN サブディスプレイ**: エラー通知、パネルロック、および未保存ドラフトの保護を強化しました。
+- **スクロールバーと UI 操作**: スクロールバーのホバーアニメーションとクリック領域を改善し、無効・処理中コントロールのカーソル表示を統一しました。
+
+#### 不具合修正と安定性
+
+- **字幕とレイアウト**: 字幕履歴のスクロール時のガタつきを修正し、ルビ注釈を単語枠の外側に描画するよう調整したほか、高さ制限時の Popconfirm スクロールに対応しました。
+- **グローバル検索と依存関係**: ポップオーバーを閉じても AI 会話状態を保持するようにし、`flate2` 依存関係を `1.2.0` に更新しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.7.6...0.7.7](https://github.com/Dreaminko/VRCS/compare/0.7.6...0.7.7)
+
 ## [0.7.6] - 2026-12-30
 
 #### Features & Improvements
