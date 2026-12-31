@@ -196,7 +196,7 @@ export function GlobalSearchPopover({
   }, [ai, coreReady, focusSearchInput, search]);
 
   const handleExitAiMode = useCallback(() => {
-    ai.reset();
+    ai.exit();
     focusSearchInput();
   }, [ai, focusSearchInput]);
 
@@ -740,7 +740,7 @@ export function GlobalSearchPopover({
     <>
       <div
         ref={barRef}
-        className={`global-search-bar${search.open ? " is-open" : ""}${ai.active ? " is-ai-mode" : ""}${search.hasQuery || search.activeFilterCount > 0 || ai.active ? " has-state" : ""}`}
+        className={`global-search-bar${search.open ? " is-open" : ""}${ai.active ? " is-ai-mode" : ""}${search.hasQuery || search.activeFilterCount > 0 || ai.active || ai.hasThread ? " has-state" : ""}`}
         onKeyDown={handleSearchKeyDown}
       >
         {ai.active ? (
@@ -816,10 +816,10 @@ export function GlobalSearchPopover({
             )}
           </button>
         ) : (
-          coreReady && (search.open || search.hasQuery) && (
+          coreReady && (search.open || search.hasQuery || ai.hasThread) && (
             <button
               type="button"
-              className="global-search-ai-trigger"
+              className={`global-search-ai-trigger${ai.hasThread ? " has-thread" : ""}`}
               aria-label={search.hasQuery
                 ? t("globalSearch.ai.triggerTooltip", { shortcut: aiShortcutLabel })
                 : t("globalSearch.ai.openModeTooltip")}
@@ -831,6 +831,9 @@ export function GlobalSearchPopover({
             >
               <Bot size={13} aria-hidden="true" />
               <span>{t("globalSearch.ai.triggerLabel")}</span>
+              {ai.hasThread && (
+                <span className="global-search-ai-thread-dot" aria-hidden="true" />
+              )}
             </button>
           )
         )}
@@ -861,7 +864,7 @@ export function GlobalSearchPopover({
             )}
           </button>
         )}
-        {!ai.active && !search.open && !search.query && search.activeFilterCount === 0 && (
+        {!ai.active && !ai.hasThread && !search.open && !search.query && search.activeFilterCount === 0 && (
           <kbd className="global-search-trigger-kbd" aria-hidden="true">{shortcutLabel}</kbd>
         )}
       </div>
