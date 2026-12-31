@@ -4,7 +4,14 @@ import { ArrowDown } from "lucide-react";
 
 import type { JaRubyScript } from "../shared/protocol/ruby.ts";
 import { isImeComposingEvent } from "../shared/lib/ime.ts";
-import { apiFetch, consumeHashQrKey, copyTextUniversal, WakeLockController } from "./api.ts";
+import {
+  apiFetch,
+  apiRequestJson,
+  consumeHashQrKey,
+  copyTextUniversal,
+  resolveLanApiError,
+  WakeLockController,
+} from "./api.ts";
 import { AuthScreen } from "./components/AuthScreen.tsx";
 import { ChatboxComposer } from "./components/ChatboxComposer.tsx";
 import { CompactStage } from "./components/CompactStage.tsx";
@@ -14,10 +21,12 @@ import { TranslationPanel } from "./components/TranslationPanel.tsx";
 import { ViewSettingsPanel } from "./components/ViewSettingsPanel.tsx";
 import {
   buildCopyPayloadForSubtitle,
+  buildInitialTransDraft,
   collectActiveTargetLanguages,
   computeComposerSendState,
   effectiveChatTarget,
   isChatTranslationFresh,
+  isTransDraftDirty,
   preferredMicTarget,
   subtitleKey,
 } from "./helpers.ts";
@@ -53,22 +62,11 @@ import type {
   LanRubySnapshot,
   LanSubtitle,
   PartialSubtitleEntry,
+  PendingTransDiscardAction,
   ToastMessage,
   TranslationDraftState,
   TranslationStateSnapshot,
 } from "./types.ts";
-
-function buildInitialTransDraft(ts: TranslationStateSnapshot): TranslationDraftState {
-  return {
-    translation_mode: ts.translation_mode || "automatic",
-    speaker_targets: JSON.parse(JSON.stringify(ts.speaker_targets || [])),
-    microphone_targets: JSON.parse(JSON.stringify(ts.microphone_targets || [])),
-    osc_enabled: Boolean(ts.osc?.enabled),
-    osc_preserve_original: Boolean(ts.osc?.preserve_original_text),
-    unitext_enabled: Boolean(ts.unitext?.enabled),
-    new_preset_name: "",
-  };
-}
 
 export function LanDisplayApp() {
   const { t, i18n } = useTranslation();
@@ -124,9 +122,14 @@ export function LanDisplayApp() {
 
   // Chatbox & translation drafts
   const [chatDraft, setChatDraft] = useState<ChatDraftState>(INITIAL_CHAT_DRAFT);
+  const [clearingUnitext, setClearingUnitext] = useState(false);
   const [transDraft, setTransDraft] = useState<TranslationDraftState | null>(null);
+  const [transBaseline, setTransBaseline] = useState<TranslationDraftState | null>(null);
   const [transBusy, setTransBusy] = useState(false);
   const [transError, setTransError] = useState("");
+  const [pendingTransDiscard, setPendingTransDiscard] = useState<PendingTransDiscardAction | null>(
+    null,
+  );
 
   // Ruby engine
   const rubyEngineRef = useRef<LanRubyEngine | null>(null);
@@ -166,6 +169,16 @@ export function LanDisplayApp() {
   compactPinnedBottomRef.current = compactPinnedBottom;
   const activePanelRef = useRef(activePanel);
   activePanelRef.current = activePanel;
+  const clearingUnitextRef = useRef(false);
+  const transBusyRef = useRef(false);
+  const transDirty = useMemo(
+    () => isTransDraftDirty(transDraft, transBaseline),
+    [transDraft, transBaseline],
+  );
+  const transDirtyRef = useRef(transDirty);
+  transDirtyRef.current = transDirty;
+  const pendingTransDiscardRef = useRef(pendingTransDiscard);
+  pendingTransDiscardRef.current = pendingTransDiscard;
   const filterMenuOpenRef = useRef(filterMenuOpen);
   filterMenuOpenRef.current = filterMenuOpen;
   const composerDetailsOpenRef = useRef(composerDetailsOpen);
@@ -218,6 +231,12 @@ export function LanDisplayApp() {
       void i18n.changeLanguage(prefs.locale);
     }
   }, [prefs, i18n]);
+
+  useEffect(() => {
+    if (!transDirty && pendingTransDiscard !== null) {
+      setPendingTransDiscard(null);
+    }
+  }, [transDirty, pendingTransDiscard]);
 
   // Apply theme, scale, compact font vars, and landscape class to document
   useLayoutEffect(() => {
@@ -1350,7 +1369,17 @@ export function LanDisplayApp() {
         wakeCompactHeader();
       } else if (activePanelRef.current) {
         event.preventDefault();
-        setActivePanel(null);
+        if (activePanelRef.current === "translation") {
+          if (pendingTransDiscardRef.current) {
+            setPendingTransDiscard(null);
+          } else if (transDirtyRef.current) {
+            setPendingTransDiscard({ kind: "close" });
+          } else {
+            setActivePanel(null);
+          }
+        } else {
+          setActivePanel(null);
+        }
       } else if (filterMenuOpenRef.current) {
         event.preventDefault();
         setFilterMenuOpen(false);
@@ -1444,9 +1473,13 @@ export function LanDisplayApp() {
 
   // Actions
   const handleToggleAwake = useCallback(async () => {
-    const next = await wakeLockRef.current!.setEnabled(!keepAwake);
+    const wantEnable = !keepAwake;
+    const next = await wakeLockRef.current!.setEnabled(wantEnable);
     setKeepAwake(next);
-  }, [keepAwake]);
+    if (wantEnable && !next) {
+      showToast(t("lanDisplay.wakeLockFailed"), "error");
+    }
+  }, [keepAwake, showToast, t]);
 
   const handleLoadOlder = useCallback(async () => {
     if (loadingOlder || !hasMoreHistory || nextBeforeId == null) return;
@@ -1454,35 +1487,31 @@ export function LanDisplayApp() {
     const stage = stageRef.current;
     const prevScrollHeight = stage ? stage.scrollHeight : 0;
     const prevScrollTop = stage ? stage.scrollTop : 0;
-    try {
-      const res = await apiFetch(
-        `/api/v1/subtitles?before_id=${encodeURIComponent(nextBeforeId)}`,
-      );
-      if (res.ok) {
-        const data = (await res.json()) as {
-          subtitles?: LanSubtitle[];
-          has_more?: boolean;
-          next_before_id?: number | null;
-        };
-        const older = Array.isArray(data.subtitles) ? data.subtitles : [];
-        setSubtitles((prev) => {
-          const existingIds = new Set(prev.map((s) => s.id).filter((id) => id != null));
-          const uniqueOlder = older.filter((s) => s.id == null || !existingIds.has(s.id));
-          if (uniqueOlder.length > 0) {
-            cancelStageReturnAnimation();
-            pendingOlderAnchorRef.current = { prevScrollHeight, prevScrollTop };
-            return uniqueOlder.concat(prev);
-          }
-          return prev;
-        });
-        setHasMoreHistory(Boolean(data.has_more));
-        setNextBeforeId(data.next_before_id ?? null);
-      }
-    } catch {
-      // Ignore transient error
+    const result = await apiRequestJson<{
+      subtitles?: LanSubtitle[];
+      has_more?: boolean;
+      next_before_id?: number | null;
+    }>(`/api/v1/subtitles?before_id=${encodeURIComponent(nextBeforeId)}`);
+    if (result.kind === "ok") {
+      const data = result.data;
+      const older = Array.isArray(data.subtitles) ? data.subtitles : [];
+      setSubtitles((prev) => {
+        const existingIds = new Set(prev.map((s) => s.id).filter((id) => id != null));
+        const uniqueOlder = older.filter((s) => s.id == null || !existingIds.has(s.id));
+        if (uniqueOlder.length > 0) {
+          cancelStageReturnAnimation();
+          pendingOlderAnchorRef.current = { prevScrollHeight, prevScrollTop };
+          return uniqueOlder.concat(prev);
+        }
+        return prev;
+      });
+      setHasMoreHistory(Boolean(data.has_more));
+      setNextBeforeId(data.next_before_id ?? null);
+    } else {
+      showToast(resolveLanApiError(result, t, "lanDisplay.loadOlderFailed"), "error");
     }
     setLoadingOlder(false);
-  }, [cancelStageReturnAnimation, hasMoreHistory, loadingOlder, nextBeforeId]);
+  }, [cancelStageReturnAnimation, hasMoreHistory, loadingOlder, nextBeforeId, showToast, t]);
 
   const handleCopySubtitle = useCallback(
     async (sub: LanSubtitle) => {
@@ -1516,18 +1545,17 @@ export function LanDisplayApp() {
         next.add(id);
         return next;
       });
-      try {
-        const res = await apiFetch(`/api/v1/subtitles/${id}/translate`, {
-          method: "POST",
-          body: "{}",
+      const result = await apiRequestJson(`/api/v1/subtitles/${id}/translate`, {
+        method: "POST",
+        body: "{}",
+      });
+      if (result.kind !== "ok") {
+        setTranslatingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
         });
-        if (!res.ok) {
-          const data = (await res.json().catch(() => ({}))) as { detail?: string };
-          setTranslatingIds((prev) => {
-            const next = new Set(prev);
-            next.delete(id);
-            return next;
-          });
+        if (result.kind !== "network") {
           setFailedTranslations((prev) => {
             const next = new Map(prev);
             const set = new Set(next.get(id) || []);
@@ -1535,15 +1563,8 @@ export function LanDisplayApp() {
             next.set(id, set);
             return next;
           });
-          showToast(data.detail || t("lanDisplay.transFailed"), "error");
         }
-      } catch {
-        setTranslatingIds((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
-        showToast(t("lanDisplay.disconnected"), "error");
+        showToast(resolveLanApiError(result, t, "lanDisplay.transFailed"), "error");
       }
     },
     [showToast, t, translatingIds],
@@ -1556,48 +1577,39 @@ export function LanDisplayApp() {
     const reqOriginal = d.original;
     const reqTarget = effectiveChatTarget(translationStateRef.current, d);
     setChatDraft((prev) => ({ ...prev, busyStage: "translate", error: "" }));
-    try {
-      const res = await apiFetch("/api/v1/chatbox/translate", {
-        method: "POST",
-        body: JSON.stringify({
-          text: reqOriginal,
-          target_language: reqTarget,
-        }),
+    const result = await apiRequestJson<{
+      text?: string;
+      provider?: string;
+      model?: string | null;
+      source_language?: string | null;
+    }>("/api/v1/chatbox/translate", {
+      method: "POST",
+      body: JSON.stringify({
+        text: reqOriginal,
+        target_language: reqTarget,
+      }),
+    });
+    if (result.kind === "ok") {
+      const data = result.data;
+      setChatDraft((prev) => {
+        const next: ChatDraftState = {
+          ...prev,
+          translation: data.text || "",
+          translationOrigin: { provider: data.provider || "api", model: data.model || null },
+          sourceLanguage: data.source_language || null,
+          translationBasis: { original: reqOriginal, targetLanguage: reqTarget },
+          busyStage: null,
+        };
+        scheduleChatPreview(next);
+        return next;
       });
-      const data = (await res.json()) as {
-        text?: string;
-        provider?: string;
-        model?: string | null;
-        source_language?: string | null;
-        detail?: string;
-      };
-      if (res.ok) {
-        setChatDraft((prev) => {
-          const next: ChatDraftState = {
-            ...prev,
-            translation: data.text || "",
-            translationOrigin: { provider: data.provider || "api", model: data.model || null },
-            sourceLanguage: data.source_language || null,
-            translationBasis: { original: reqOriginal, targetLanguage: reqTarget },
-            busyStage: null,
-          };
-          scheduleChatPreview(next);
-          return next;
-        });
-        return;
-      }
-      setChatDraft((prev) => ({
-        ...prev,
-        busyStage: null,
-        error: data.detail || t("lanDisplay.transFailed"),
-      }));
-    } catch {
-      setChatDraft((prev) => ({
-        ...prev,
-        busyStage: null,
-        error: t("lanDisplay.disconnected"),
-      }));
+      return;
     }
+    setChatDraft((prev) => ({
+      ...prev,
+      busyStage: null,
+      error: resolveLanApiError(result, t, "lanDisplay.transFailed"),
+    }));
   }, [scheduleChatPreview, t]);
 
   const handleChatSubmit = useCallback(async () => {
@@ -1617,124 +1629,180 @@ export function LanDisplayApp() {
       error: "",
     }));
 
-    try {
-      const res = await apiFetch("/api/v1/chatbox/send", {
-        method: "POST",
-        body: JSON.stringify({
-          original: d.original,
-          translation: !usesTranslation ? null : fresh ? d.translation : null,
-          translation_origin: fresh ? d.translationOrigin : null,
-          source_language: fresh ? d.sourceLanguage : null,
-          target_language: usesTranslation ? targetLang : null,
-          send_mode: d.sendMode,
-          output_target: d.outputTarget,
-          auto_translate: autoTranslate,
-        }),
-      });
-      const data = (await res.json()) as {
-        original?: string;
-        translation?: string;
-        detail?: string;
-      };
-      if (res.ok) {
-        setChatDraft((prev) => ({
-          ...prev,
-          recent: [
-            {
-              original: data.original || d.original,
-              translation: data.translation || (fresh ? d.translation : ""),
-            },
-            ...prev.recent,
-          ].slice(0, 5),
-          original: "",
-          translation: "",
-          translationOrigin: null,
-          sourceLanguage: null,
-          translationBasis: null,
-          preview: null,
-          busyStage: null,
-        }));
-        requestAnimationFrame(() => composerInputRef.current?.focus());
-        if (landscapeModeRef.current) {
-          setCompactPinned(true);
-          autoScrollCompactToBottom();
-        } else {
-          scrollToBottom(true);
-        }
-        showToast(t("lanDisplay.sentToast"));
-        return;
+    const result = await apiRequestJson<{
+      original?: string;
+      translation?: string;
+    }>("/api/v1/chatbox/send", {
+      method: "POST",
+      body: JSON.stringify({
+        original: d.original,
+        translation: !usesTranslation ? null : fresh ? d.translation : null,
+        translation_origin: fresh ? d.translationOrigin : null,
+        source_language: fresh ? d.sourceLanguage : null,
+        target_language: usesTranslation ? targetLang : null,
+        send_mode: d.sendMode,
+        output_target: d.outputTarget,
+        auto_translate: autoTranslate,
+      }),
+    });
+    if (result.kind === "ok") {
+      const data = result.data;
+      setChatDraft((prev) => ({
+        ...prev,
+        recent: [
+          {
+            original: data.original || d.original,
+            translation: data.translation || (fresh ? d.translation : ""),
+          },
+          ...prev.recent,
+        ].slice(0, 5),
+        original: "",
+        translation: "",
+        translationOrigin: null,
+        sourceLanguage: null,
+        translationBasis: null,
+        preview: null,
+        busyStage: null,
+      }));
+      requestAnimationFrame(() => composerInputRef.current?.focus());
+      if (landscapeModeRef.current) {
+        setCompactPinned(true);
+        autoScrollCompactToBottom();
+      } else {
+        scrollToBottom(true);
       }
-      setChatDraft((prev) => ({
-        ...prev,
-        busyStage: null,
-        error: data.detail || "Send failed",
-      }));
-    } catch {
-      setChatDraft((prev) => ({
-        ...prev,
-        busyStage: null,
-        error: t("lanDisplay.disconnected"),
-      }));
+      showToast(t("lanDisplay.sentToast"));
+      return;
     }
+    setChatDraft((prev) => ({
+      ...prev,
+      busyStage: null,
+      error: resolveLanApiError(result, t, "lanDisplay.sendFailed"),
+    }));
   }, [autoScrollCompactToBottom, scrollToBottom, setCompactPinned, showToast, t]);
 
   const handleClearUnitext = useCallback(async () => {
+    if (clearingUnitextRef.current) return;
+    clearingUnitextRef.current = true;
+    setClearingUnitext(true);
     try {
-      const res = await apiFetch("/api/v1/chatbox/clear-unitext", {
+      const result = await apiRequestJson("/api/v1/chatbox/clear-unitext", {
         method: "POST",
         body: "{}",
       });
-      if (res.ok) showToast(t("lanDisplay.unitextClearedToast"));
-    } catch {
-      // Ignore
+      if (result.kind === "ok") {
+        showToast(t("lanDisplay.unitextClearedToast"));
+      } else {
+        showToast(resolveLanApiError(result, t, "lanDisplay.clearUnitextFailed"), "error");
+      }
+    } finally {
+      clearingUnitextRef.current = false;
+      setClearingUnitext(false);
     }
   }, [showToast, t]);
 
   // Translation settings panel actions
-  const handleOpenPanel = useCallback((panel: "view" | "translation") => {
-    if (panel === "translation" && translationStateRef.current) {
-      setTransDraft(buildInitialTransDraft(translationStateRef.current));
-      setTransError("");
-    }
-    setActivePanel((prev) => (prev === panel ? null : panel));
-    setFilterMenuOpen(false);
-    setComposerDetailsOpen(false);
+  const resetTransDraftFromSnapshot = useCallback((snapshot: TranslationStateSnapshot) => {
+    const initial = buildInitialTransDraft(snapshot);
+    setTransDraft(initial);
+    setTransBaseline(initial);
+    setPendingTransDiscard(null);
   }, []);
+
+  const requestCloseTranslationPanel = useCallback(() => {
+    if (transDirtyRef.current) {
+      setPendingTransDiscard({ kind: "close" });
+      return;
+    }
+    setPendingTransDiscard(null);
+    setActivePanel(null);
+  }, []);
+
+  const handleOpenPanel = useCallback(
+    (panel: "view" | "translation") => {
+      if (activePanelRef.current === "translation" && panel === "translation" && transDirtyRef.current) {
+        setPendingTransDiscard({ kind: "close" });
+        return;
+      }
+      if (panel === "translation" && translationStateRef.current) {
+        resetTransDraftFromSnapshot(translationStateRef.current);
+        setTransError("");
+      } else {
+        setPendingTransDiscard(null);
+      }
+      setActivePanel((prev) => (prev === panel ? null : panel));
+      setFilterMenuOpen(false);
+      setComposerDetailsOpen(false);
+    },
+    [resetTransDraftFromSnapshot],
+  );
 
   const handleSwitchSession = useCallback(
     async (mode: "global" | "preset", presetId?: string) => {
-      const body = mode === "preset" ? { mode: "preset", preset_id: presetId } : { mode: "global" };
+      if (transBusyRef.current) return;
+      transBusyRef.current = true;
       setTransBusy(true);
       setTransError("");
+      setPendingTransDiscard(null);
       try {
-        const res = await apiFetch("/api/v1/language-session", {
+        const body =
+          mode === "preset" ? { mode: "preset", preset_id: presetId } : { mode: "global" };
+        const result = await apiRequestJson<ControlSnapshotPayload>("/api/v1/language-session", {
           method: "POST",
           body: JSON.stringify(body),
         });
-        const data = (await res.json()) as ControlSnapshotPayload & { detail?: string };
-        if (res.ok) {
-          applyControlSnapshot(data);
-          if (data.translation_state) {
-            setTransDraft(buildInitialTransDraft(data.translation_state));
+        if (result.kind === "ok") {
+          applyControlSnapshot(result.data);
+          if (result.data.translation_state) {
+            resetTransDraftFromSnapshot(result.data.translation_state);
           }
           showToast(t("lanDisplay.savedToast"));
         } else {
-          setTransError(data.detail || "Failed");
+          setTransError(resolveLanApiError(result, t, "lanDisplay.switchSessionFailed"));
         }
-      } catch {
-        setTransError(t("lanDisplay.disconnected"));
+      } finally {
+        transBusyRef.current = false;
+        setTransBusy(false);
+        scheduleChatPreview();
       }
-      setTransBusy(false);
-      scheduleChatPreview();
     },
-    [applyControlSnapshot, scheduleChatPreview, showToast, t],
+    [applyControlSnapshot, resetTransDraftFromSnapshot, scheduleChatPreview, showToast, t],
   );
+
+  const requestSwitchSession = useCallback(
+    (mode: "global" | "preset", presetId?: string) => {
+      if (transBusyRef.current) return;
+      if (transDirtyRef.current) {
+        setPendingTransDiscard({ kind: "switch", mode, presetId });
+        return;
+      }
+      void handleSwitchSession(mode, presetId);
+    },
+    [handleSwitchSession],
+  );
+
+  const handleConfirmTransDiscard = useCallback(() => {
+    const action = pendingTransDiscardRef.current;
+    if (!action || transBusyRef.current) return;
+    setPendingTransDiscard(null);
+    if (action.kind === "close") {
+      setActivePanel(null);
+      return;
+    }
+    void handleSwitchSession(action.mode, action.presetId);
+  }, [handleSwitchSession]);
+
+  const handleCancelTransDiscard = useCallback(() => {
+    setPendingTransDiscard(null);
+  }, []);
 
   const handleCommitTransSettings = useCallback(async () => {
     const ts = translationStateRef.current;
-    if (!transDraft || !ts) return;
+    if (!transDraft || !ts || transBusyRef.current) return;
+    transBusyRef.current = true;
     setTransBusy(true);
     setTransError("");
+    setPendingTransDiscard(null);
     const payload: Record<string, unknown> = {
       expected_revision: ts.revision,
       translation_mode: transDraft.translation_mode,
@@ -1750,35 +1818,38 @@ export function LanDisplayApp() {
       payload.save_as_preset_name = transDraft.new_preset_name.trim();
     }
     try {
-      const res = await apiFetch("/api/v1/translation-settings", {
+      const result = await apiRequestJson<ControlSnapshotPayload>("/api/v1/translation-settings", {
         method: "PATCH",
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as ControlSnapshotPayload & {
-        code?: string;
-        detail?: string;
-      };
-      if (res.ok) {
-        applyControlSnapshot(data);
-        if (data.translation_state) {
-          setTransDraft(buildInitialTransDraft(data.translation_state));
+      if (result.kind === "ok") {
+        applyControlSnapshot(result.data);
+        if (result.data.translation_state) {
+          resetTransDraftFromSnapshot(result.data.translation_state);
         }
         showToast(t("lanDisplay.savedToast"));
-      } else if (res.status === 409 && data.code === "settings.stale") {
+      } else if (result.kind === "http" && result.status === 409 && result.code === "settings.stale") {
         await loadBootstrapRef.current();
         if (translationStateRef.current) {
-          setTransDraft(buildInitialTransDraft(translationStateRef.current));
+          resetTransDraftFromSnapshot(translationStateRef.current);
         }
-        setTransError(data.detail || "Settings updated on desktop; reloaded");
+        setTransError(resolveLanApiError(result, t, "lanDisplay.settingsStaleReloaded"));
       } else {
-        setTransError(data.detail || "Failed to save settings");
+        setTransError(resolveLanApiError(result, t, "lanDisplay.saveSettingsFailed"));
       }
-    } catch {
-      setTransError(t("lanDisplay.disconnected"));
+    } finally {
+      transBusyRef.current = false;
+      setTransBusy(false);
+      scheduleChatPreview();
     }
-    setTransBusy(false);
-    scheduleChatPreview();
-  }, [applyControlSnapshot, scheduleChatPreview, showToast, t, transDraft]);
+  }, [
+    applyControlSnapshot,
+    resetTransDraftFromSnapshot,
+    scheduleChatPreview,
+    showToast,
+    t,
+    transDraft,
+  ]);
 
   const activeTargetLanguages = useMemo(
     () => collectActiveTargetLanguages(translationState, subtitles),
@@ -2008,6 +2079,7 @@ export function LanDisplayApp() {
           chatDraft={chatDraft}
           chatboxState={chatboxState}
           translationState={translationState}
+          clearingUnitext={clearingUnitext}
           onToggleDetails={() => {
             setComposerDetailsOpen((prev) => {
               const next = !prev;
@@ -2127,13 +2199,17 @@ export function LanDisplayApp() {
             translationState={translationState}
             draft={transDraft}
             busy={transBusy}
+            dirty={transDirty}
             error={transError}
-            onClose={() => setActivePanel(null)}
-            onSwitchSession={(mode, presetId) => void handleSwitchSession(mode, presetId)}
+            pendingDiscard={pendingTransDiscard}
+            onClose={requestCloseTranslationPanel}
+            onSwitchSession={requestSwitchSession}
             onUpdateDraft={(updater) =>
               setTransDraft((prev) => (prev ? updater(prev) : prev))
             }
             onCommit={() => void handleCommitTransSettings()}
+            onConfirmDiscard={handleConfirmTransDiscard}
+            onCancelDiscard={handleCancelTransDiscard}
           />
         )}
       </div>

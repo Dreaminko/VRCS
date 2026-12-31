@@ -1,6 +1,38 @@
+import type { TFunction } from "i18next";
+
 export const COMPANION_HEADERS: Readonly<Record<string, string>> = {
   "Content-Type": "application/json",
   "X-VRCS-Companion": "1",
+};
+
+export type ApiRequestResult<T> =
+  | {
+      kind: "ok";
+      status: number;
+      data: T;
+    }
+  | {
+      kind: "http";
+      status: number;
+      code: string | null;
+      detail: string | null;
+      rawBody: string;
+    }
+  | {
+      kind: "network";
+      error: unknown;
+    }
+  | {
+      kind: "parse";
+      status: number;
+      rawBody: string;
+      error: unknown;
+    };
+
+export type LanApiErrorResult = Exclude<ApiRequestResult<unknown>, { kind: "ok" }>;
+
+const LAN_API_ERROR_CODE_KEYS: Readonly<Record<string, string>> = {
+  "settings.stale": "lanDisplay.settingsStaleReloaded",
 };
 
 export async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
@@ -19,6 +51,110 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
     headers,
     credentials: "same-origin",
   });
+}
+
+function extractErrorPayloadFields(rawBody: string): { code: string | null; detail: string | null } {
+  const trimmed = rawBody.trim();
+  if (!trimmed) return { code: null, detail: null };
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { code: null, detail: null };
+    }
+    const record = parsed as Record<string, unknown>;
+    const code = typeof record.code === "string" && record.code.trim() ? record.code.trim() : null;
+    const detail =
+      typeof record.detail === "string" && record.detail.trim() ? record.detail.trim() : null;
+    return { code, detail };
+  } catch {
+    return { code: null, detail: null };
+  }
+}
+
+export async function apiRequestJson<T = Record<string, unknown>>(
+  path: string,
+  options: RequestInit = {},
+): Promise<ApiRequestResult<T>> {
+  let res: Response;
+  try {
+    res = await apiFetch(path, options);
+  } catch (error) {
+    return { kind: "network", error };
+  }
+
+  let rawBody = "";
+  try {
+    rawBody = await res.text();
+  } catch (error) {
+    if (!res.ok) {
+      return {
+        kind: "http",
+        status: res.status,
+        code: null,
+        detail: null,
+        rawBody: "",
+      };
+    }
+    return { kind: "network", error };
+  }
+
+  if (!res.ok) {
+    const { code, detail } = extractErrorPayloadFields(rawBody);
+    return {
+      kind: "http",
+      status: res.status,
+      code,
+      detail,
+      rawBody,
+    };
+  }
+
+  if (res.status === 204 || !rawBody.trim()) {
+    return {
+      kind: "ok",
+      status: res.status,
+      data: {} as T,
+    };
+  }
+
+  try {
+    const data = JSON.parse(rawBody) as T;
+    return {
+      kind: "ok",
+      status: res.status,
+      data,
+    };
+  } catch (error) {
+    return {
+      kind: "parse",
+      status: res.status,
+      rawBody,
+      error,
+    };
+  }
+}
+
+export function resolveLanApiError(
+  result: LanApiErrorResult,
+  t: TFunction,
+  fallbackKey: string,
+): string {
+  if (result.kind === "network") {
+    return t("lanDisplay.disconnected");
+  }
+  if (result.kind === "http") {
+    if (result.code && Object.prototype.hasOwnProperty.call(LAN_API_ERROR_CODE_KEYS, result.code)) {
+      return t(LAN_API_ERROR_CODE_KEYS[result.code]!);
+    }
+    if (result.detail) {
+      return result.detail;
+    }
+    if (result.status === 429) {
+      return t("lanDisplay.authRateLimited");
+    }
+    return t(fallbackKey);
+  }
+  return t(fallbackKey);
 }
 
 export function consumeHashQrKey(): string | null {

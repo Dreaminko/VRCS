@@ -4479,7 +4479,19 @@
       "me": "Me",
       "speakerFallback": "Speaker",
       "trackFallback": "Track",
-      "uiLang": "UI Language"
+      "uiLang": "UI Language",
+      "sendFailed": "Failed to send message",
+      "saveSettingsFailed": "Failed to save translation settings",
+      "switchSessionFailed": "Failed to switch language preset",
+      "settingsStaleReloaded": "Settings were updated on desktop; reloaded latest settings",
+      "loadOlderFailed": "Failed to load older messages",
+      "clearUnitextFailed": "Failed to clear UniText",
+      "wakeLockFailed": "Unable to keep screen awake in this browser",
+      "unsavedChanges": "Unsaved",
+      "unsavedConfirmClose": "You have unsaved translation changes. Discard them and close?",
+      "unsavedConfirmSwitch": "You have unsaved translation changes. Discard them and switch presets?",
+      "discardChangesBtn": "Discard changes",
+      "keepEditingBtn": "Keep editing"
     }
   }
 }

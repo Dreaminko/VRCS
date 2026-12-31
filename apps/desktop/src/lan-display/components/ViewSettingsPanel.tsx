@@ -45,6 +45,8 @@ export function ViewSettingsPanel({
   const rubyAvail = Boolean(ruby.dictionary_ready);
   const rubyOn = effectiveRubyEnabled(ruby, prefs);
   const rubyScript = effectiveRubyScript(ruby, prefs);
+  const hasAnySourceToggle =
+    hostConfig.include_speaker || hostConfig.include_microphone || hostConfig.include_chatbox;
 
   const displayModes: Array<{ val: LanDisplayMode; label: string }> = [
     { val: "translation_first", label: t("lanDisplay.modeTransFirst") },
@@ -242,63 +244,65 @@ export function ViewSettingsPanel({
             </div>
           )}
 
-          <div className="setting-card">
-            <span className="setting-card-title">{t("lanDisplay.sourceFilter")}</span>
-            {hostConfig.include_speaker && (
-              <div className="row-between">
-                <div className="row-label">
-                  <strong>{t("lanDisplay.srcSpeaker")}</strong>
+          {hasAnySourceToggle && (
+            <div className="setting-card">
+              <span className="setting-card-title">{t("lanDisplay.sourceFilter")}</span>
+              {hostConfig.include_speaker && (
+                <div className="row-between">
+                  <div className="row-label">
+                    <strong>{t("lanDisplay.srcSpeaker")}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="switch-btn"
+                    role="switch"
+                    aria-checked={prefs.showSpeaker}
+                    data-action="toggle-pref"
+                    data-key="showSpeaker"
+                    onClick={() => onTogglePref("showSpeaker")}
+                  >
+                    <span />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="switch-btn"
-                  role="switch"
-                  aria-checked={prefs.showSpeaker}
-                  data-action="toggle-pref"
-                  data-key="showSpeaker"
-                  onClick={() => onTogglePref("showSpeaker")}
-                >
-                  <span />
-                </button>
-              </div>
-            )}
-            {hostConfig.include_microphone && (
-              <div className="row-between">
-                <div className="row-label">
-                  <strong>{t("lanDisplay.srcMic")}</strong>
+              )}
+              {hostConfig.include_microphone && (
+                <div className="row-between">
+                  <div className="row-label">
+                    <strong>{t("lanDisplay.srcMic")}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="switch-btn"
+                    role="switch"
+                    aria-checked={prefs.showMic}
+                    data-action="toggle-pref"
+                    data-key="showMic"
+                    onClick={() => onTogglePref("showMic")}
+                  >
+                    <span />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="switch-btn"
-                  role="switch"
-                  aria-checked={prefs.showMic}
-                  data-action="toggle-pref"
-                  data-key="showMic"
-                  onClick={() => onTogglePref("showMic")}
-                >
-                  <span />
-                </button>
-              </div>
-            )}
-            {hostConfig.include_chatbox && (
-              <div className="row-between">
-                <div className="row-label">
-                  <strong>{t("lanDisplay.srcChatbox")}</strong>
+              )}
+              {hostConfig.include_chatbox && (
+                <div className="row-between">
+                  <div className="row-label">
+                    <strong>{t("lanDisplay.srcChatbox")}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="switch-btn"
+                    role="switch"
+                    aria-checked={prefs.showChatbox}
+                    data-action="toggle-pref"
+                    data-key="showChatbox"
+                    onClick={() => onTogglePref("showChatbox")}
+                  >
+                    <span />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="switch-btn"
-                  role="switch"
-                  aria-checked={prefs.showChatbox}
-                  data-action="toggle-pref"
-                  data-key="showChatbox"
-                  onClick={() => onTogglePref("showChatbox")}
-                >
-                  <span />
-                </button>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
           <div className="setting-card">
             <span className="setting-card-title">{t("lanDisplay.uiLang")}</span>

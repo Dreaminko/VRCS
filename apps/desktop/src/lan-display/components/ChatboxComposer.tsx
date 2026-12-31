@@ -31,6 +31,7 @@ export interface ChatboxComposerProps {
   chatDraft: ChatDraftState;
   chatboxState: ChatboxStateSnapshot | null;
   translationState: TranslationStateSnapshot | null;
+  clearingUnitext?: boolean;
   onToggleDetails: () => void;
   onCloseDetails: () => void;
   onOriginalChange: (value: string) => void;
@@ -54,6 +55,7 @@ export function ChatboxComposer({
   chatDraft,
   chatboxState,
   translationState,
+  clearingUnitext = false,
   onToggleDetails,
   onCloseDetails,
   onOriginalChange,
@@ -394,9 +396,11 @@ export function ChatboxComposer({
                       type="button"
                       className="secondary-btn compact"
                       data-action="clear-unitext"
+                      disabled={clearingUnitext}
                       onClick={onClearUnitext}
                     >
-                      {t("lanDisplay.clearUnitextBtn")}
+                      {clearingUnitext && <Loader2 className="spinning" aria-hidden="true" />}
+                      <span>{t("lanDisplay.clearUnitextBtn")}</span>
                     </button>
                   )}
                 </div>

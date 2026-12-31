@@ -4479,7 +4479,19 @@
       "me": "我",
       "speakerFallback": "說話者",
       "trackFallback": "音軌",
-      "uiLang": "介面語言"
+      "uiLang": "介面語言",
+      "sendFailed": "訊息傳送失敗",
+      "saveSettingsFailed": "儲存翻譯設定失敗",
+      "switchSessionFailed": "切換語言預設失敗",
+      "settingsStaleReloaded": "桌面端已更新設定，已重新載入最新設定",
+      "loadOlderFailed": "載入更早訊息失敗",
+      "clearUnitextFailed": "清空 UniText 失敗",
+      "wakeLockFailed": "目前瀏覽器無法保持螢幕常亮",
+      "unsavedChanges": "未儲存",
+      "unsavedConfirmClose": "有未儲存的翻譯設定變更，確定放棄並關閉嗎？",
+      "unsavedConfirmSwitch": "有未儲存的翻譯設定變更，確定放棄並切換預設嗎？",
+      "discardChangesBtn": "放棄變更",
+      "keepEditingBtn": "繼續編輯"
     }
   }
 }

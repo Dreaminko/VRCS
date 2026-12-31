@@ -240,6 +240,10 @@ export interface TranslationDraftState {
   new_preset_name: string;
 }
 
+export type PendingTransDiscardAction =
+  | { kind: "close" }
+  | { kind: "switch"; mode: "global" | "preset"; presetId?: string };
+
 export interface ToastMessage {
   text: string;
   tone: "normal" | "error";
