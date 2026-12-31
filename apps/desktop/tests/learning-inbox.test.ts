@@ -844,6 +844,27 @@ test("useVirtualList compensates height deltas above the viewport when reading h
     state = harness.flush(makeOpts(false));
     assert.equal(listEl.scrollTop, 1594 + 50, "item completely above viewport should compensate scrollTop");
 
+    // Simulate active user scrolling (native scroll event sets virtualizer.isScrolling = true
+    // without a programmatic scrollState). Mounting a newly visible row above the viewport must
+    // still measure and compensate scrollTop synchronously BEFORE ResizeObserver fires so
+    // flow-layout spacers never paint a 1-frame jump/snap-back jitter.
+    listEl.scrollTop = 1500;
+    for (const listener of scrollListeners) listener();
+    state = harness.flush(makeOpts(false));
+    const row17El = {
+      isConnected: true,
+      getAttribute: (name: string) => (name === "data-index" ? "17" : null),
+      offsetHeight: 136,
+      getBoundingClientRect: () => ({ height: 136 }),
+    };
+    state.measureElement(row17El as unknown as HTMLElement);
+    assert.equal(
+      listEl.scrollTop,
+      1500 + (136 - 76),
+      "measureElement must synchronously compensate scrollTop while actively scrolling before ResizeObserver fires",
+    );
+    state = harness.flush(makeOpts(false));
+
     // Prepending 10 older items while reading history should shift scrollTop by 10 * 76 = 760px.
     const scrollTopBeforePrepend = listEl.scrollTop;
     const prepended = Array.from({ length: 10 }, (_, i) => summary(1000 + i));
