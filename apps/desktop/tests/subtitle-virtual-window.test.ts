@@ -15,6 +15,7 @@ import {
   ESTIMATED_WORLD_MARKER_HEIGHT,
   estimateSubtitleRowHeight,
   SUBTITLE_LIST_GAP,
+  SUBTITLE_OVERSCAN_ITEMS,
   subtitleRowKey,
 } from "../src/subtitles/hooks/useSubtitleVirtualWindow.ts";
 
@@ -64,6 +65,53 @@ test("estimates bubble and world marker row heights matching live-view.css", () 
   assert.equal(SUBTITLE_LIST_GAP, 22);
   assert.equal(VIRTUALIZE_MIN_ITEMS, 40);
   assert.equal(DEFAULT_OVERSCAN_ITEMS, 6);
+  assert.equal(SUBTITLE_OVERSCAN_ITEMS, 10);
+});
+
+test("estimateSubtitleRowHeight scales cleanly for multiline text and translations", () => {
+  const shortEstimate = estimateSubtitleRowHeight({
+    source: "speaker",
+    text: "Hello there",
+    translations: [],
+  });
+  assert.equal(shortEstimate, ESTIMATED_BUBBLE_HEIGHT);
+
+  const multilineEstimate = estimateSubtitleRowHeight({
+    source: "speaker",
+    text: "Line one\nLine two\nLine three",
+    translations: [],
+  });
+  assert.ok(multilineEstimate > shortEstimate, "multiline text should increase estimated height");
+
+  const translatedEstimate = estimateSubtitleRowHeight({
+    source: "speaker",
+    text: "Hello there",
+    translations: [{
+      text: "こんにちは、これは翻訳されたメッセージです。",
+      source_language: "en",
+      target_language: "ja",
+      provider: "local",
+      model: null,
+      created_at: "2026-01-01T00:00:00Z",
+    }],
+  });
+  assert.ok(translatedEstimate > shortEstimate, "translation should increase estimated height");
+
+  const partialEstimate = estimateSubtitleRowHeight({
+    source: "speaker",
+    text: "Hello there",
+    translations: [],
+    translation_partial: { text: "Streaming translation", target_language: "ja" },
+  });
+  assert.ok(partialEstimate > shortEstimate, "translation partial should increase estimated height");
+
+  assert.equal(
+    estimateSubtitleRowHeight({
+      source: "world",
+      text: "Very long world name that should still use world marker height",
+    }),
+    ESTIMATED_WORLD_MARKER_HEIGHT,
+  );
 });
 
 test("subtitleRowKey produces stable keys for persisted and ephemeral subtitles", () => {

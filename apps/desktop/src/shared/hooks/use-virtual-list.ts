@@ -291,12 +291,15 @@ export function useVirtualList<TScrollElement extends HTMLElement = HTMLElement>
 
   // When reading history (!anchorBottom), adjust scroll position whenever an item
   // above the visible viewport changes size (e.g. delayed multiline translations or
-  // unmeasured rows mounted while scrolling upward). When following bottom, defer
-  // to onStickToBottom instead.
+  // unmeasured rows mounted while scrolling upward). On first measurement, also
+  // compensate rows straddling the top fold (item.start < currentOffset) so the
+  // estimate-to-actual delta does not shift visible rows below them. When following
+  // bottom, defer to onStickToBottom instead.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
     if (anchorBottomRef.current || pendingPrependAnchorRef.current) return false;
     const currentOffset = instance.scrollOffset ?? 0;
-    return item.end <= currentOffset;
+    const isFirstMeasure = !instance.itemSizeCache.has(item.key);
+    return isFirstMeasure ? item.start < currentOffset : item.end <= currentOffset;
   };
 
   // Keep scrollMargin synced when scroll container and list container differ.

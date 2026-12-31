@@ -69,8 +69,10 @@ export function usePrependScrollAnchor(
         pending.previousScrollHeight,
         scrollRegion.scrollHeight,
       );
-      scrollRegion.scrollTop += adjustment;
-      onScrollAdjusted?.(scrollRegion.scrollTop);
+      if (Math.abs(adjustment) > 0.5) {
+        scrollRegion.scrollTop += adjustment;
+        onScrollAdjusted?.(scrollRegion.scrollTop);
+      }
     }
 
     pendingRef.current = null;

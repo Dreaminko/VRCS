@@ -370,17 +370,21 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
           check(nearBottomDrift <= 1.5, 'Expected <=1.5px drift on delayed translation, got ' + nearBottomDrift);
           check(liveScrollApi.followingLiveSubtitles === false, 'Scroll anchoring must not falsely resume following near bottom');
 
-          // 9b. Continuous upward scroll across unmeasured virtual rows must not jump by 46-120px
-          for (let step = 0; step < 8; step++) {
+          // 9b. Continuous upward scroll across unmeasured virtual rows must not jump or double-adjust
+          check(
+            getComputedStyle(fRegion).overflowAnchor === 'none',
+            'Expected CSS overflow-anchor to be none on virtualized live scroll container, got ' + getComputedStyle(fRegion).overflowAnchor,
+          );
+          for (let step = 0; step < 18; step++) {
             const beforeStepAnchor = findFirstVisibleIn(fRegion);
-            fRegion.dispatchEvent(new WheelEvent('wheel', { deltaY: -180, bubbles: true }));
-            fRegion.scrollTop -= 180;
+            fRegion.dispatchEvent(new WheelEvent('wheel', { deltaY: -220, bubbles: true }));
+            fRegion.scrollTop -= 220;
             await new Promise((r) => setTimeout(r, 40));
             const sameRow = fRegion.querySelector('[data-subtitle-id="' + beforeStepAnchor.id + '"]');
             if (sameRow) {
               const actualDelta = (sameRow.getBoundingClientRect().top - fRegion.getBoundingClientRect().top) - beforeStepAnchor.offset;
-              check(Math.abs(actualDelta - 180) <= 2,
-                'Upward step ' + step + ' expected ~180px visual delta without unmeasured row jump, got ' + actualDelta);
+              check(Math.abs(actualDelta - 220) <= 2,
+                'Upward step ' + step + ' expected ~220px visual delta without unmeasured row jump, got ' + actualDelta);
             }
           }
 

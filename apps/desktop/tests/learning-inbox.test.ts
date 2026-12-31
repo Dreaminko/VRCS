@@ -743,6 +743,143 @@ test("useVirtualList prefers offsetHeight over transformed bounding rects and ke
   }
 });
 
+test("useVirtualList compensates height deltas above the viewport when reading history without interfering when pinned to bottom", async () => {
+  const observedEntries: Array<{ observer: MockResizeObserver; element: unknown }> = [];
+  const originalResizeObserver = globalThis.ResizeObserver;
+  class MockResizeObserver {
+    callback: ResizeObserverCallback;
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+    }
+    observe(element: Element) {
+      observedEntries.push({ observer: this, element });
+    }
+    unobserve() {}
+    disconnect() {}
+  }
+  globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+  const harness = await virtualWindowHarness();
+  try {
+    let items = Array.from({ length: 100 }, (_, i) => summary(i + 1));
+    const scrollListeners = new Set<() => void>();
+    const listEl = {
+      scrollTop: 0,
+      clientHeight: 500,
+      scrollHeight: 7600,
+      ownerDocument: {
+        defaultView: {
+          ResizeObserver: MockResizeObserver,
+          setTimeout: globalThis.setTimeout.bind(globalThis),
+          clearTimeout: globalThis.clearTimeout.bind(globalThis),
+          requestAnimationFrame: (cb: FrameRequestCallback) => globalThis.setTimeout(() => cb(Date.now()), 0),
+          cancelAnimationFrame: (id: number) => globalThis.clearTimeout(id),
+        },
+      },
+      scrollTo(arg: number | { top?: number }) {
+        const top = typeof arg === "number" ? arg : arg?.top;
+        if (typeof top === "number") {
+          this.scrollTop = top;
+          for (const listener of scrollListeners) listener();
+        }
+      },
+      addEventListener(type: string, listener: () => void) {
+        if (type === "scroll") scrollListeners.add(listener);
+      },
+      removeEventListener(type: string, listener: () => void) {
+        if (type === "scroll") scrollListeners.delete(listener);
+      },
+      getBoundingClientRect: () => ({ width: 320, height: 500, top: 0, left: 0, bottom: 500, right: 320 }),
+    };
+
+    const makeOpts = (anchorBottom: boolean, onStickToBottom?: () => void) => ({
+      count: items.length,
+      getScrollElement: () => listEl as unknown as HTMLDivElement,
+      estimateSize: () => 76,
+      getItemKey: (i: number) => items[i].id,
+      anchorBottom,
+      onStickToBottom,
+      initialViewportHeight: 500,
+    });
+
+    // Scroll into the middle of the list while reading history (!anchorBottom).
+    // Row 20 starts at 20 * 76 = 1520, ends at 1596. Set scrollTop = 1550 so row 20 straddles the top fold,
+    // and row 18 (1368..1444) is completely above the viewport.
+    let state = harness.flush(makeOpts(false));
+    listEl.scrollTop = 1550;
+    state.syncScroll(1550);
+    state = harness.flush(makeOpts(false));
+
+    // First measurement of row 20 (straddling top fold: item.start=1520 < 1550 < item.end=1596) growing +44px
+    const row20El = {
+      isConnected: true,
+      getAttribute: (name: string) => (name === "data-index" ? "20" : null),
+      offsetHeight: 120,
+      getBoundingClientRect: () => ({ height: 120 }),
+    };
+    state.measureElement(row20El as unknown as HTMLElement);
+    state = harness.flush(makeOpts(false));
+    assert.equal(listEl.scrollTop, 1550 + 44, "first-measured item straddling top fold should compensate scrollTop");
+
+    // Re-measurement of row 20 (still straddling top fold after scrollTop=1594: start=1520 < 1594 < end=1640)
+    // growing another +30px should NOT drag the viewport down.
+    const row20Observer = observedEntries.find((entry) => entry.element === row20El);
+    assert.ok(row20Observer, "expected ResizeObserver on row 20");
+    row20El.offsetHeight = 150;
+    row20Observer.observer.callback(
+      [{ target: row20El as unknown as Element, borderBoxSize: [{ blockSize: 150, inlineSize: 280 }] } as unknown as ResizeObserverEntry],
+      row20Observer.observer as unknown as ResizeObserver,
+    );
+    state = harness.flush(makeOpts(false));
+    assert.equal(listEl.scrollTop, 1594, "re-measured item straddling top fold must not shift scrollTop");
+
+    // First measurement of row 18 (completely above viewport) growing +50px should compensate scrollTop.
+    const row18El = {
+      isConnected: true,
+      getAttribute: (name: string) => (name === "data-index" ? "18" : null),
+      offsetHeight: 126,
+      getBoundingClientRect: () => ({ height: 126 }),
+    };
+    state.measureElement(row18El as unknown as HTMLElement);
+    state = harness.flush(makeOpts(false));
+    assert.equal(listEl.scrollTop, 1594 + 50, "item completely above viewport should compensate scrollTop");
+
+    // Prepending 10 older items while reading history should shift scrollTop by 10 * 76 = 760px.
+    const scrollTopBeforePrepend = listEl.scrollTop;
+    const prepended = Array.from({ length: 10 }, (_, i) => summary(1000 + i));
+    items = [...prepended, ...items];
+    state = harness.flush(makeOpts(false));
+    assert.equal(
+      listEl.scrollTop,
+      scrollTopBeforePrepend + 10 * 76,
+      "prepending older items should shift scrollTop to keep the reading anchor stable",
+    );
+
+    // When pinned to bottom (anchorBottom=true), measuring an item above the viewport must NOT
+    // interfere via shouldAdjustScrollPositionOnItemSizeChange; onStickToBottom stays in charge.
+    let stickCalls = 0;
+    const onStick = () => {
+      stickCalls += 1;
+      listEl.scrollTop = 7000;
+    };
+    state = harness.flush(makeOpts(true, onStick));
+    assert.ok(stickCalls >= 1, "anchorBottom should invoke onStickToBottom");
+    const bottomScrollTop = listEl.scrollTop;
+    const row19El = {
+      isConnected: true,
+      getAttribute: (name: string) => (name === "data-index" ? "29" : null),
+      offsetHeight: 140,
+      getBoundingClientRect: () => ({ height: 140 }),
+    };
+    state.measureElement(row19El as unknown as HTMLElement);
+    harness.flush(makeOpts(true, onStick));
+    assert.equal(listEl.scrollTop, bottomScrollTop, "anchorBottom must not apply upward-reading scroll compensation");
+  } finally {
+    harness.unmount();
+    globalThis.ResizeObserver = originalResizeObserver;
+  }
+});
+
 test("LearningInbox keeps handleSelectItem and filter options stable across itemEdits updates", async () => {
   const slots: unknown[] = [];
   let index = 0;
