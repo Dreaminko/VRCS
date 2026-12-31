@@ -2,8 +2,11 @@
   position: fixed;
   z-index: var(--z-floating-menu);
   display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
   gap: 11px;
+  box-sizing: border-box;
   padding: 13px 14px;
+  overflow: visible;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   color: var(--text);
@@ -38,6 +41,9 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   gap: 10px;
 }
 .popconfirm-body.no-icon {

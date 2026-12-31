@@ -721,3 +721,66 @@ test("ConversationHoverCard updates layout effect on floating.update rather than
     /floating\.update\(\);\s*\}, \[[^\]]*\bfloating,(?!\s*update)/,
   );
 });
+
+test("Popconfirm wires availableSize.height to maxHeight and scrolls popconfirm-body without clipping arrow", () => {
+  const popconfirmSource = readFileSync(
+    join(desktopDirectory, "src", "shared", "ui", "Popconfirm.tsx"),
+    "utf8",
+  );
+  assert.match(popconfirmSource, /\bsize:\s*true\b/);
+  assert.match(
+    popconfirmSource,
+    /maxHeight:\s*floating\.availableSize\s*\?\s*floating\.availableSize\.height\s*:\s*undefined/,
+  );
+
+  const popconfirmCss = readFileSync(
+    join(desktopDirectory, "src", "styles", "components", "popconfirm.css"),
+    "utf8",
+  );
+  const surfaceRule = popconfirmCss.match(/\.popconfirm-surface\s*\{([^}]*)\}/);
+  assert.ok(surfaceRule, "Expected .popconfirm-surface rule in popconfirm.css");
+  assert.match(surfaceRule[1], /grid-template-rows:\s*minmax\(0,\s*1fr\)\s+auto;/);
+  assert.match(surfaceRule[1], /box-sizing:\s*border-box;/);
+  assert.match(surfaceRule[1], /overflow:\s*visible;/);
+  assert.doesNotMatch(surfaceRule[1], /overflow(?:-[xy])?:\s*(?:hidden|auto|scroll|clip)/);
+
+  const bodyRule = popconfirmCss.match(/\.popconfirm-body\s*\{([^}]*)\}/);
+  assert.ok(bodyRule, "Expected .popconfirm-body rule in popconfirm.css");
+  assert.match(bodyRule[1], /min-height:\s*0;/);
+  assert.match(bodyRule[1], /overflow-y:\s*auto;/);
+  assert.match(bodyRule[1], /overscroll-behavior:\s*contain;/);
+});
+
+test("Floating UI size middleware bounds Popconfirm availableHeight on short viewports with insets", async () => {
+  const anchor = createRectVirtualElement({ top: 140, bottom: 172, left: 200, right: 280 });
+  const floatingEl = { width: 304, height: 320 } as unknown as HTMLElement;
+  const insets = { top: 40, bottom: 64 };
+  const margin = 16;
+  const padding = buildCollisionPadding(margin, insets);
+  let measuredAvailableHeight = 0;
+
+  const result = await computePosition(anchor, floatingEl, {
+    platform: createMockPlatform(640, 360) as never,
+    placement: "bottom",
+    middleware: [
+      offset(8),
+      flip({ padding, fallbackPlacements: ["top"] }),
+      shift({ padding }),
+      size({
+        padding,
+        apply({ availableHeight }) {
+          measuredAvailableHeight = Math.max(0, Math.floor(availableHeight));
+        },
+      }),
+    ],
+  });
+
+  // Viewport height is 360, top inset + margin = 56, bottom inset + margin = 80.
+  // Anchor bottom is 172 + offset 8 = 180; remaining below is 360 - 80 - 180 = 100.
+  // Anchor top is 140 - offset 8 = 132; remaining above is 132 - 56 = 76.
+  // Available height must be strictly smaller than the 320px popover height and fit within the insets.
+  assert.equal(resolveFloatingSide(result.placement), "below");
+  assert.equal(measuredAvailableHeight, 100);
+  assert.ok(result.y >= insets.top + margin);
+  assert.ok(result.y + measuredAvailableHeight <= 360 - insets.bottom - margin);
+});
