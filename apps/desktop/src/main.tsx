@@ -11,6 +11,7 @@ import {
 import { initializeI18n } from "./i18n";
 import { initializeCustomFont } from "./shared/custom-font";
 import { initializeMotionPreference } from "./shared/app-motion";
+import { installScrollbarProximityHover } from "./shared/scrollbar-proximity";
 import { installTouchWindowDrag } from "./shell/touch-window-drag";
 import "./styles.css";
 
@@ -53,6 +54,7 @@ async function render() {
 
 installGlobalErrorReporting();
 installTouchWindowDrag();
+installScrollbarProximityHover();
 void render().catch(async (reason) => {
   const error = normalizeFrontendError(reason);
   const reportId = await reportFrontendError({

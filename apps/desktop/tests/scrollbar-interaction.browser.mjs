@@ -40,10 +40,13 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
         import React, { useState } from 'react';
         import { createRoot } from 'react-dom/client';
         import { flushSync } from 'react-dom';
+        import { installScrollbarProximityHover } from './src/shared/scrollbar-proximity';
         import './src/styles.css';
         import './src/styles/app-shell.css';
         import './src/styles/dictionary.css';
         import './src/styles/compact.css';
+
+        installScrollbarProximityHover();
 
         let setPlatformState;
         let setSceneState;
@@ -117,6 +120,9 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
                 <div className="workspace-frame">
                   <div className="app-scroll-region app-scroll-region-live">
                     <main className="workspace workspace-live">
+                      <div className="non-scrollable-card" style={{ padding: '12px 16px', marginBottom: 8, borderRadius: 10, background: 'var(--surface)' }}>
+                        Non-scrollable header card for verifying zero scrollbar transitions on non-scrollable elements.
+                      </div>
                       {Array.from({ length: 80 }, (_, index) => (
                         <div key={index} style={{ padding: '12px 16px', marginBottom: 8, borderRadius: 10, background: 'var(--surface)' }}>
                           Message row #{index + 1} — verifying scrollbar top-position hit target and hover interaction.
@@ -192,6 +198,8 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
               inset: style.getPropertyValue('--scrollbar-thumb-inset').trim(),
               color: style.getPropertyValue('--scrollbar-thumb-color').trim(),
               transitionDuration: style.getPropertyValue('--scrollbar-transition-duration').trim(),
+              scrollbarHover: el.getAttribute('data-scrollbar-hover'),
+              transitionProperty: style.transitionProperty,
             };
           },
           sampleTransition(selector, durationMs = 260) {
@@ -377,7 +385,7 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
       assert.ok(afterDrag.scrollTop > 100, `Expected dragging top scrollbar thumb on macOS to scroll container, got scrollTop=${afterDrag.scrollTop}`);
     });
 
-    await t.test("global scrollbar smoothly interpolates inset and color on hover and unhover, and respects themes", async () => {
+    await t.test("global scrollbar stays thin in content center and smoothly animates ONLY near scrollbar edge, respecting themes", async () => {
       await evaluate("fixture.setScene('shell'); fixture.setPlatform(undefined); fixture.setTheme('light'); fixture.setReducedMotion(false);");
       // Move mouse outside scroll region and wait for rest state to settle.
       await input("dispatchMouseEvent", { type: "mouseMoved", x: 950, y: 650 });
@@ -387,9 +395,45 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
       assert.equal(rest.inset, "4px", `Expected 4px rest inset, got ${rest.inset}`);
       assert.ok(Math.abs(parseAlpha(rest.color) - 0.22) < 0.02, `Expected rest alpha ~0.22, got ${rest.color}`);
 
-      // Start sampling frames and move mouse into the scroll container.
+      // Moving mouse into the center of the main window / scroll container must keep scrollbar thin with NO animation.
+      const centerSamplePromise = evaluate("fixture.sampleTransition('.app-scroll-region', 220)");
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: rest.rect.left + 200, y: rest.rect.top + 200 });
+      const centerSamples = await centerSamplePromise;
+      assert.equal(
+        centerSamples.some(s => s.animations.some(prop => prop.startsWith("--scrollbar-thumb-"))),
+        false,
+        `Expected NO scrollbar transition when hovering content center, samples: ${JSON.stringify(centerSamples.slice(0, 6))}`,
+      );
+      const centerMetrics = await evaluate("fixture.elementMetrics('.app-scroll-region')");
+      assert.equal(centerMetrics.inset, "4px", `Expected scrollbar to remain at 4px rest inset in content center, got ${centerMetrics.inset}`);
+      assert.ok(Math.abs(parseAlpha(centerMetrics.color) - 0.22) < 0.02, `Expected scrollbar to remain at rest alpha ~0.22 in content center, got ${centerMetrics.color}`);
+      assert.notEqual(centerMetrics.scrollbarHover, "true", "Expected data-scrollbar-hover not to be true in content center");
+
+      // Non-scrollable elements must never run --scrollbar-thumb-* transitions on hover.
+      const cardRect = (await evaluate("fixture.elementMetrics('.non-scrollable-card')")).rect;
+      const nonScrollableSamplePromise = evaluate("fixture.sampleTransition('.non-scrollable-card', 180)");
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: cardRect.left + 80, y: cardRect.top + 12 });
+      const nonScrollableSamples = await nonScrollableSamplePromise;
+      assert.equal(
+        nonScrollableSamples.some(s => s.animations.some(prop => prop.startsWith("--scrollbar-thumb-"))),
+        false,
+        `Expected non-scrollable element to have zero --scrollbar-thumb-* transitions, samples: ${JSON.stringify(nonScrollableSamples.slice(0, 6))}`,
+      );
+      const nonScrollableMetrics = await evaluate("fixture.elementMetrics('.non-scrollable-card')");
+      assert.equal(nonScrollableMetrics.scrollbarHover, null, "Non-scrollable element should not receive data-scrollbar-hover");
+
+      // Hovering top-right window close button must NOT thicken the scrollbar.
+      const shellMetrics = await evaluate("fixture.metrics()");
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: shellMetrics.closeBtn.x, y: shellMetrics.closeBtn.y });
+      await new Promise(resolve => setTimeout(resolve, 80));
+      const afterCloseHover = await evaluate("fixture.elementMetrics('.app-scroll-region')");
+      assert.equal(afterCloseHover.inset, "4px", "Hovering window chrome close button must not thicken scrollbar");
+
+      // Move mouse near the scrollbar edge (within proximity band) and verify smooth frame-by-frame interpolation.
+      const nearScrollbarX = rest.rect.right - 18;
+      const nearScrollbarY = rest.rect.top + 200;
       const hoverSamplePromise = evaluate("fixture.sampleTransition('.app-scroll-region', 280)");
-      await input("dispatchMouseEvent", { type: "mouseMoved", x: rest.rect.left + 120, y: rest.rect.top + 160 });
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: nearScrollbarX, y: nearScrollbarY });
       const hoverSamples = await hoverSamplePromise;
 
       const sawInsetTransition = hoverSamples.some(s => s.animations.includes("--scrollbar-thumb-inset"));
@@ -397,24 +441,40 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
       assert.ok(sawInsetTransition, `Expected running CSS transition on --scrollbar-thumb-inset, samples: ${JSON.stringify(hoverSamples.slice(0, 6))}`);
       assert.ok(sawColorTransition, `Expected running CSS transition on --scrollbar-thumb-color, samples: ${JSON.stringify(hoverSamples.slice(0, 6))}`);
 
-      const intermediateInset = hoverSamples.some(s => s.inset > 3.05 && s.inset < 3.95);
+      const intermediateInset = hoverSamples.some(s => s.inset > 2.05 && s.inset < 3.95);
       const intermediateAlpha = hoverSamples.some(s => {
         const alpha = parseAlpha(s.color);
-        return alpha > 0.24 && alpha < 0.52;
+        return alpha > 0.24 && alpha < 0.82;
       });
-      assert.ok(intermediateInset, `Expected intermediate interpolated inset between 3px and 4px, got: ${hoverSamples.map(s => s.inset).join(", ")}`);
-      assert.ok(intermediateAlpha, `Expected intermediate interpolated color alpha between 0.22 and 0.54, got: ${hoverSamples.map(s => s.color).join(", ")}`);
+      assert.ok(intermediateInset, `Expected intermediate interpolated inset between 2px and 4px, got: ${hoverSamples.map(s => s.inset).join(", ")}`);
+      assert.ok(intermediateAlpha, `Expected intermediate interpolated color alpha between 0.22 and 0.84, got: ${hoverSamples.map(s => s.color).join(", ")}`);
 
       const settledHover = await evaluate("fixture.elementMetrics('.app-scroll-region')");
-      assert.equal(settledHover.inset, "3px", `Expected settled hover inset 3px, got ${settledHover.inset}`);
-      assert.ok(Math.abs(parseAlpha(settledHover.color) - 0.54) < 0.02, `Expected settled hover alpha ~0.54, got ${settledHover.color}`);
+      assert.equal(settledHover.inset, "2px", `Expected settled hover inset 2px, got ${settledHover.inset}`);
+      assert.ok(Math.abs(parseAlpha(settledHover.color) - 0.84) < 0.02, `Expected settled hover alpha ~0.84, got ${settledHover.color}`);
       assert.equal(settledHover.clientWidth, rest.clientWidth, "Smooth hover expansion must not reflow content width");
 
-      // Unhover and verify smooth return interpolation.
+      // While dragging the scrollbar thumb, drifting horizontally back over content keeps it thickened until release.
+      const thumbX = rest.rect.right - 6;
+      const thumbY = shellMetrics.chromeRect.bottom + 24;
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: thumbX, y: thumbY });
+      await input("dispatchMouseEvent", { type: "mousePressed", x: thumbX, y: thumbY, button: "left", buttons: 1, clickCount: 1 });
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: rest.rect.left + 200, y: thumbY + 80, button: "left", buttons: 1 });
+      await new Promise(resolve => setTimeout(resolve, 60));
+      const duringDrag = await evaluate("fixture.elementMetrics('.app-scroll-region')");
+      assert.equal(duringDrag.scrollbarHover, "true", "Expected scrollbar to stay thickened while dragging even if pointer drifts horizontally");
+      await input("dispatchMouseEvent", { type: "mouseReleased", x: rest.rect.left + 200, y: thumbY + 80, button: "left", buttons: 0, clickCount: 1 });
+      await new Promise(resolve => setTimeout(resolve, 260));
+      const afterDragRelease = await evaluate("fixture.elementMetrics('.app-scroll-region')");
+      assert.equal(afterDragRelease.inset, "4px", "Expected scrollbar to return to 4px rest after releasing drag away from scrollbar");
+
+      // Move back near scrollbar, then move back into content center and verify smooth return interpolation.
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: nearScrollbarX, y: nearScrollbarY });
+      await new Promise(resolve => setTimeout(resolve, 260));
       const leaveSamplePromise = evaluate("fixture.sampleTransition('.app-scroll-region', 280)");
-      await input("dispatchMouseEvent", { type: "mouseMoved", x: 950, y: 650 });
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: rest.rect.left + 200, y: rest.rect.top + 200 });
       const leaveSamples = await leaveSamplePromise;
-      assert.ok(leaveSamples.some(s => s.inset > 3.05 && s.inset < 3.95), `Expected intermediate inset on unhover, got: ${leaveSamples.map(s => s.inset).join(", ")}`);
+      assert.ok(leaveSamples.some(s => s.inset > 2.05 && s.inset < 3.95), `Expected intermediate inset on leaving scrollbar edge, got: ${leaveSamples.map(s => s.inset).join(", ")}`);
 
       const settledRest = await evaluate("fixture.elementMetrics('.app-scroll-region')");
       assert.equal(settledRest.inset, "4px");
@@ -430,28 +490,36 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
       await evaluate("fixture.setTheme('light')");
     });
 
-    await t.test("dictionary and compact scrollbars smoothly animate with 10px hit targets and zero reflow", async () => {
+    await t.test("dictionary and compact scrollbars stay thin in content center and smoothly animate near scrollbar edge with 10px hit targets", async () => {
       await evaluate("fixture.setScene('variants'); fixture.setTheme('light'); fixture.setReducedMotion(false);");
       await input("dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
       await new Promise(resolve => setTimeout(resolve, 260));
 
       for (const { selector, restAlpha, hoverAlpha } of [
-        { selector: ".dictionary-scroll", restAlpha: 0.22, hoverAlpha: 0.38 },
-        { selector: "#compact-solid", restAlpha: 0.22, hoverAlpha: 0.68 },
-        { selector: "#compact-transparent", restAlpha: 0.24, hoverAlpha: 0.60 },
+        { selector: ".dictionary-scroll", restAlpha: 0.22, hoverAlpha: 0.68 },
+        { selector: "#compact-solid", restAlpha: 0.22, hoverAlpha: 0.84 },
+        { selector: "#compact-transparent", restAlpha: 0.24, hoverAlpha: 0.84 },
       ]) {
         const before = await evaluate(`fixture.elementMetrics('${selector}')`);
         assert.equal(before.scrollbarWidth, 10, `Expected 10px scrollbar gutter on ${selector}, got ${before.scrollbarWidth}`);
         assert.equal(before.inset, "3px", `Expected 3px rest inset on ${selector}, got ${before.inset}`);
         assert.ok(Math.abs(parseAlpha(before.color) - restAlpha) < 0.02, `Expected rest alpha ~${restAlpha} on ${selector}, got ${before.color}`);
 
+        // Hovering content center of the container must keep scrollbar in rest state.
+        await input("dispatchMouseEvent", { type: "mouseMoved", x: before.rect.left + 40, y: before.rect.top + 80 });
+        await new Promise(resolve => setTimeout(resolve, 80));
+        const inContent = await evaluate(`fixture.elementMetrics('${selector}')`);
+        assert.equal(inContent.inset, "3px", `Hovering content center of ${selector} must keep 3px rest inset, got ${inContent.inset}`);
+        assert.ok(Math.abs(parseAlpha(inContent.color) - restAlpha) < 0.02, `Hovering content center of ${selector} must keep rest alpha ~${restAlpha}, got ${inContent.color}`);
+
+        // Approaching the right scrollbar edge smoothly animates directly to 1px inset and full hover alpha.
         const samplePromise = evaluate(`fixture.sampleTransition('${selector}', 280)`);
-        await input("dispatchMouseEvent", { type: "mouseMoved", x: before.rect.left + 40, y: before.rect.top + 40 });
+        await input("dispatchMouseEvent", { type: "mouseMoved", x: before.rect.right - 14, y: before.rect.top + 80 });
         const samples = await samplePromise;
-        assert.ok(samples.some(s => s.inset > 2.05 && s.inset < 2.95), `Expected smooth inset interpolation on ${selector}, got: ${samples.map(s => s.inset).join(", ")}`);
+        assert.ok(samples.some(s => s.inset > 1.05 && s.inset < 2.95), `Expected smooth inset interpolation on ${selector}, got: ${samples.map(s => s.inset).join(", ")}`);
 
         const after = await evaluate(`fixture.elementMetrics('${selector}')`);
-        assert.equal(after.inset, "2px", `Expected 2px hover inset on ${selector}, got ${after.inset}`);
+        assert.equal(after.inset, "1px", `Expected 1px hover inset on ${selector}, got ${after.inset}`);
         assert.ok(Math.abs(parseAlpha(after.color) - hoverAlpha) < 0.02, `Expected hover alpha ~${hoverAlpha} on ${selector}, got ${after.color}`);
         assert.equal(after.clientWidth, before.clientWidth, `Hovering ${selector} must not cause horizontal reflow`);
 
@@ -469,11 +537,11 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
       assert.equal(rest.transitionDuration, "0ms", `Expected 0ms scrollbar transition duration under app reduced motion, got ${rest.transitionDuration}`);
       assert.equal(rest.inset, "4px");
 
-      await input("dispatchMouseEvent", { type: "mouseMoved", x: rest.rect.left + 120, y: rest.rect.top + 160 });
-      // On the very next animation frame, reduced-motion scrollbar should already be at 3px with no multi-frame lag.
-      const nextFrame = await evaluate(`new Promise(resolve => requestAnimationFrame(() => resolve(fixture.elementMetrics('.app-scroll-region'))))`);
-      assert.equal(nextFrame.inset, "3px", `Expected immediate snap to 3px under app reduced motion, got ${nextFrame.inset}`);
-      assert.ok(Math.abs(parseAlpha(nextFrame.color) - 0.54) < 0.02, `Expected immediate snap to hover alpha under app reduced motion, got ${nextFrame.color}`);
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: rest.rect.right - 14, y: rest.rect.top + 160 });
+      // On the very next animation frame (after rAF proximity flush), reduced-motion scrollbar should already be at 2px with no multi-frame lag.
+      const nextFrame = await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(fixture.elementMetrics('.app-scroll-region')))))`);
+      assert.equal(nextFrame.inset, "2px", `Expected immediate snap to 2px under app reduced motion, got ${nextFrame.inset}`);
+      assert.ok(Math.abs(parseAlpha(nextFrame.color) - 0.84) < 0.02, `Expected immediate snap to hover alpha under app reduced motion, got ${nextFrame.color}`);
 
       // Also verify OS-level @media (prefers-reduced-motion: reduce).
       await evaluate("fixture.setReducedMotion(false);");
@@ -482,9 +550,9 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
       await new Promise(resolve => setTimeout(resolve, 50));
       const mediaRest = await evaluate("fixture.elementMetrics('.app-scroll-region')");
       assert.equal(mediaRest.transitionDuration, "0ms", `Expected 0ms scrollbar transition duration under prefers-reduced-motion: reduce, got ${mediaRest.transitionDuration}`);
-      await input("dispatchMouseEvent", { type: "mouseMoved", x: mediaRest.rect.left + 120, y: mediaRest.rect.top + 160 });
-      const mediaNext = await evaluate(`new Promise(resolve => requestAnimationFrame(() => resolve(fixture.elementMetrics('.app-scroll-region'))))`);
-      assert.equal(mediaNext.inset, "3px", `Expected immediate snap to 3px under prefers-reduced-motion: reduce, got ${mediaNext.inset}`);
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: mediaRest.rect.right - 14, y: mediaRest.rect.top + 160 });
+      const mediaNext = await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(fixture.elementMetrics('.app-scroll-region')))))`);
+      assert.equal(mediaNext.inset, "2px", `Expected immediate snap to 2px under prefers-reduced-motion: reduce, got ${mediaNext.inset}`);
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);
     });
   } finally {
