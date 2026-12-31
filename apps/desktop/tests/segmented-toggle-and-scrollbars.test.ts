@@ -212,12 +212,17 @@ test("stylesheets use pure CSS scrollbar rules with zero --scrollbar-visibility 
   }
 
   const baseCss = readFileSync(join(stylesDir, "base.css"), "utf8");
+  assert.match(baseCss, /@property\s+--scrollbar-thumb-color\s*\{[^}]*syntax:\s*"<color>";[^}]*inherits:\s*true;/);
+  assert.match(baseCss, /@property\s+--scrollbar-thumb-inset\s*\{[^}]*syntax:\s*"<length>";[^}]*inherits:\s*true;/);
   assert.match(baseCss, /--scrollbar-thumb-rest:/);
+  assert.match(baseCss, /--scrollbar-transition-duration:/);
+  assert.match(baseCss, /\*\s*\{[^}]*--scrollbar-thumb-color:\s*var\(--scrollbar-thumb-rest\);[^}]*--scrollbar-thumb-inset:\s*4px;[^}]*transition:[^}]*--scrollbar-thumb-color[^}]*--scrollbar-thumb-inset/);
+  assert.match(baseCss, /\*:hover\s*\{[^}]*--scrollbar-thumb-color:\s*var\(--scrollbar-thumb\);[^}]*--scrollbar-thumb-inset:\s*3px;/);
   assert.match(baseCss, /\*::-webkit-scrollbar\s*\{\s*width:\s*12px;\s*height:\s*12px;\s*\}/);
-  assert.match(baseCss, /\*::-webkit-scrollbar-thumb\s*\{[^}]*border:\s*4px\s+solid\s+transparent;/);
-  assert.match(baseCss, /\*:hover::-webkit-scrollbar-thumb\s*\{[^}]*border-width:\s*3px;/);
+  assert.match(baseCss, /\*::-webkit-scrollbar-thumb\s*\{[^}]*border:\s*var\(--scrollbar-thumb-inset\)\s+solid\s+transparent;[^}]*background-color:\s*var\(--scrollbar-thumb-color\);/);
   assert.match(baseCss, /\*::-webkit-scrollbar-thumb:hover\s*\{[^}]*border-width:\s*2px;/);
   assert.match(baseCss, /\*::-webkit-scrollbar-thumb:active\s*\{[^}]*border-width:\s*2px;/);
+  assert.match(baseCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*--scrollbar-transition-duration:\s*0ms;/);
 
   const shellCss = readFileSync(join(stylesDir, "layout", "shell.css"), "utf8");
   assert.match(
@@ -226,15 +231,19 @@ test("stylesheets use pure CSS scrollbar rules with zero --scrollbar-visibility 
   );
 
   const compactCss = readFileSync(join(stylesDir, "compact.css"), "utf8");
+  assert.match(compactCss, /\.compact-subtitle-stack:is\(\.compact-parallel,\s*\.compact-scrollable\)\s*\{[^}]*--scrollbar-thumb-inset:\s*3px;/);
+  assert.match(compactCss, /\.compact-subtitle-stack:is\(\.compact-parallel,\s*\.compact-scrollable\):hover\s*\{[^}]*--scrollbar-thumb-inset:\s*2px;/);
   assert.match(compactCss, /\.compact-subtitle-stack:is\(\.compact-parallel,\s*\.compact-scrollable\)::-webkit-scrollbar\s*\{\s*width:\s*10px;\s*height:\s*10px;\s*\}/);
-  assert.match(compactCss, /\.compact-subtitle-stack:is\(\.compact-parallel,\s*\.compact-scrollable\):hover::-webkit-scrollbar-thumb\s*\{[^}]*border-width:\s*2px;/);
+  assert.match(compactCss, /\.compact-subtitle-stack:is\(\.compact-parallel,\s*\.compact-scrollable\)::-webkit-scrollbar-thumb\s*\{[^}]*border:\s*var\(--scrollbar-thumb-inset\)\s+solid\s+transparent;/);
   assert.match(compactCss, /\.compact-subtitle-stack:is\(\.compact-parallel,\s*\.compact-scrollable\)::-webkit-scrollbar-thumb:hover\s*\{[^}]*border-width:\s*1px;/);
   assert.match(compactCss, /\.compact-root-transparent\s+\.compact-subtitle-stack:is\(\.compact-parallel,\s*\.compact-scrollable\)::-webkit-scrollbar-thumb:active/);
 
   const dictionaryCss = readFileSync(join(stylesDir, "dictionary.css"), "utf8");
+  assert.match(dictionaryCss, /\.dictionary-scroll\s*\{[^}]*--scrollbar-thumb-inset:\s*3px;/);
+  assert.match(dictionaryCss, /\.dictionary-scroll:hover\s*\{[^}]*--scrollbar-thumb-inset:\s*2px;/);
   assert.match(dictionaryCss, /@supports\s+not\s+selector\(::-webkit-scrollbar\)/);
   assert.match(dictionaryCss, /\.dictionary-scroll::-webkit-scrollbar\s*\{\s*width:\s*10px;\s*height:\s*10px;\s*\}/);
-  assert.match(dictionaryCss, /\.dictionary-scroll:hover::-webkit-scrollbar-thumb\s*\{[^}]*border-width:\s*2px;/);
+  assert.match(dictionaryCss, /\.dictionary-scroll::-webkit-scrollbar-thumb\s*\{[^}]*border:\s*var\(--scrollbar-thumb-inset\)\s+solid\s+transparent;/);
   assert.match(dictionaryCss, /\.dictionary-scroll::-webkit-scrollbar-thumb:hover\s*\{[^}]*border-width:\s*1px;/);
   assert.match(dictionaryCss, /\.dictionary-scroll::-webkit-scrollbar-thumb:active/);
 });

@@ -21,8 +21,15 @@ const browser = [
     ]),
 ].find(existsSync);
 
-test("scrollbar thumb at top position is clickable/draggable below window chrome without regressing chrome controls or layout", {
-  timeout: 45000,
+function parseAlpha(colorString) {
+  const rgbaMatch = colorString.match(/rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([0-9.]+)\s*\)/i);
+  if (rgbaMatch) return Number.parseFloat(rgbaMatch[1]);
+  if (/^rgb\(/i.test(colorString)) return 1;
+  return Number.NaN;
+}
+
+test("scrollbar thumb at top position is clickable/draggable below window chrome and smoothly animates on hover", {
+  timeout: 60000,
   skip: !browser && "No installed Chrome or Edge executable was found.",
 }, async t => {
   const bundle = await build({
@@ -35,12 +42,44 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
         import { flushSync } from 'react-dom';
         import './src/styles.css';
         import './src/styles/app-shell.css';
+        import './src/styles/dictionary.css';
+        import './src/styles/compact.css';
 
         let setPlatformState;
+        let setSceneState;
         function App() {
           const [platform, setPlatform] = useState(undefined);
+          const [scene, setScene] = useState('shell');
           setPlatformState = setPlatform;
+          setSceneState = setScene;
           const isMac = platform === 'macos';
+          if (scene === 'variants') {
+            return (
+              <div style={{ display: 'flex', gap: 24, padding: 24, width: 900, height: 560, background: 'var(--canvas)' }}>
+                <div style={{ width: 260, height: 320, display: 'flex', flexDirection: 'column', background: 'var(--surface)', borderRadius: 12, padding: 12 }}>
+                  <div className="dictionary-scroll" style={{ height: '100%' }}>
+                    {Array.from({ length: 40 }, (_, i) => (
+                      <div key={i} style={{ padding: '6px 8px' }}>Dictionary entry #{i + 1}</div>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ width: 260, height: 320, display: 'flex', flexDirection: 'column', background: 'var(--surface)', borderRadius: 12, padding: 12 }}>
+                  <div className="compact-subtitle-stack compact-scrollable" id="compact-solid" style={{ height: '100%' }}>
+                    {Array.from({ length: 40 }, (_, i) => (
+                      <div key={i} style={{ padding: '6px 8px' }}>Compact subtitle #{i + 1}</div>
+                    ))}
+                  </div>
+                </div>
+                <div className="compact-root-transparent" style={{ width: 260, height: 320, display: 'flex', flexDirection: 'column', background: '#18202c', borderRadius: 12, padding: 12 }}>
+                  <div className="compact-subtitle-stack compact-scrollable" id="compact-transparent" style={{ height: '100%' }}>
+                    {Array.from({ length: 40 }, (_, i) => (
+                      <div key={i} style={{ padding: '6px 8px', color: '#fff' }}>Transparent subtitle #{i + 1}</div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          }
           return (
             <div className="app-shell live-shell sidebar-collapsed" style={{ width: 900, height: 560 }}>
               <header
@@ -99,10 +138,27 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
         window.fixture = {
           setPlatform(platform) {
             flushSync(() => setPlatformState(platform));
-            region().scrollTop = 0;
+            if (region()) region().scrollTop = 0;
+          },
+          setScene(scene) {
+            flushSync(() => setSceneState(scene));
+          },
+          setTheme(theme) {
+            if (!theme || theme === 'light') {
+              document.documentElement.removeAttribute('data-theme');
+            } else {
+              document.documentElement.dataset.theme = theme;
+            }
+          },
+          setReducedMotion(enabled) {
+            if (enabled) {
+              document.documentElement.dataset.reducedMotion = 'true';
+            } else {
+              document.documentElement.removeAttribute('data-reduced-motion');
+            }
           },
           resetScroll() {
-            region().scrollTop = 0;
+            if (region()) region().scrollTop = 0;
           },
           metrics() {
             const r = region();
@@ -123,6 +179,43 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
               closeBtn: closeBtn ? { x: closeBtn.left + closeBtn.width / 2, y: closeBtn.top + closeBtn.height / 2 } : null,
               dragRegion: dragRegion ? { x: dragRegion.left + dragRegion.width / 2, y: dragRegion.top + dragRegion.height / 2 } : null,
             };
+          },
+          elementMetrics(selector) {
+            const el = document.querySelector(selector);
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return {
+              offsetWidth: el.offsetWidth,
+              clientWidth: el.clientWidth,
+              scrollbarWidth: el.offsetWidth - el.clientWidth,
+              rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+              inset: style.getPropertyValue('--scrollbar-thumb-inset').trim(),
+              color: style.getPropertyValue('--scrollbar-thumb-color').trim(),
+              transitionDuration: style.getPropertyValue('--scrollbar-transition-duration').trim(),
+            };
+          },
+          sampleTransition(selector, durationMs = 260) {
+            return new Promise(resolve => {
+              const el = document.querySelector(selector);
+              const samples = [];
+              const start = performance.now();
+              function tick() {
+                const style = getComputedStyle(el);
+                const animations = el.getAnimations().map(a => a.transitionProperty).filter(Boolean);
+                samples.push({
+                  t: Math.round(performance.now() - start),
+                  inset: Number.parseFloat(style.getPropertyValue('--scrollbar-thumb-inset')),
+                  color: style.getPropertyValue('--scrollbar-thumb-color').trim(),
+                  animations,
+                });
+                if (performance.now() - start < durationMs) {
+                  requestAnimationFrame(tick);
+                } else {
+                  resolve(samples);
+                }
+              }
+              requestAnimationFrame(tick);
+            });
           },
           hitTest(x, y) {
             const el = document.elementFromPoint(x, y);
@@ -164,7 +257,7 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
       "--window-size=1000,700",
       "--user-data-dir=" + join(directory, "profile"),
       pathToFileURL(html).href,
-    ], { timeout: 40000, windowsHide: true });
+    ], { timeout: 55000, windowsHide: true });
 
     const endpoint = await new Promise((resolve, reject) => {
       let stderr = "";
@@ -228,7 +321,7 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
     }
 
     await t.test("default (Windows/Linux) chrome: top-positioned thumb is hit-testable and draggable below chrome, with zero hover reflow", async () => {
-      await evaluate("fixture.setPlatform(undefined)");
+      await evaluate("fixture.setScene('shell'); fixture.setPlatform(undefined); fixture.setTheme('light'); fixture.setReducedMotion(false);");
       const before = await evaluate("fixture.metrics()");
       assert.equal(before.scrollbarWidth, 12, `Expected 12px scrollbar gutter, got ${before.scrollbarWidth}`);
       assert.equal(before.scrollTop, 0);
@@ -283,12 +376,128 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
       const afterDrag = await evaluate("fixture.metrics()");
       assert.ok(afterDrag.scrollTop > 100, `Expected dragging top scrollbar thumb on macOS to scroll container, got scrollTop=${afterDrag.scrollTop}`);
     });
+
+    await t.test("global scrollbar smoothly interpolates inset and color on hover and unhover, and respects themes", async () => {
+      await evaluate("fixture.setScene('shell'); fixture.setPlatform(undefined); fixture.setTheme('light'); fixture.setReducedMotion(false);");
+      // Move mouse outside scroll region and wait for rest state to settle.
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: 950, y: 650 });
+      await new Promise(resolve => setTimeout(resolve, 260));
+
+      const rest = await evaluate("fixture.elementMetrics('.app-scroll-region')");
+      assert.equal(rest.inset, "4px", `Expected 4px rest inset, got ${rest.inset}`);
+      assert.ok(Math.abs(parseAlpha(rest.color) - 0.22) < 0.02, `Expected rest alpha ~0.22, got ${rest.color}`);
+
+      // Start sampling frames and move mouse into the scroll container.
+      const hoverSamplePromise = evaluate("fixture.sampleTransition('.app-scroll-region', 280)");
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: rest.rect.left + 120, y: rest.rect.top + 160 });
+      const hoverSamples = await hoverSamplePromise;
+
+      const sawInsetTransition = hoverSamples.some(s => s.animations.includes("--scrollbar-thumb-inset"));
+      const sawColorTransition = hoverSamples.some(s => s.animations.includes("--scrollbar-thumb-color"));
+      assert.ok(sawInsetTransition, `Expected running CSS transition on --scrollbar-thumb-inset, samples: ${JSON.stringify(hoverSamples.slice(0, 6))}`);
+      assert.ok(sawColorTransition, `Expected running CSS transition on --scrollbar-thumb-color, samples: ${JSON.stringify(hoverSamples.slice(0, 6))}`);
+
+      const intermediateInset = hoverSamples.some(s => s.inset > 3.05 && s.inset < 3.95);
+      const intermediateAlpha = hoverSamples.some(s => {
+        const alpha = parseAlpha(s.color);
+        return alpha > 0.24 && alpha < 0.52;
+      });
+      assert.ok(intermediateInset, `Expected intermediate interpolated inset between 3px and 4px, got: ${hoverSamples.map(s => s.inset).join(", ")}`);
+      assert.ok(intermediateAlpha, `Expected intermediate interpolated color alpha between 0.22 and 0.54, got: ${hoverSamples.map(s => s.color).join(", ")}`);
+
+      const settledHover = await evaluate("fixture.elementMetrics('.app-scroll-region')");
+      assert.equal(settledHover.inset, "3px", `Expected settled hover inset 3px, got ${settledHover.inset}`);
+      assert.ok(Math.abs(parseAlpha(settledHover.color) - 0.54) < 0.02, `Expected settled hover alpha ~0.54, got ${settledHover.color}`);
+      assert.equal(settledHover.clientWidth, rest.clientWidth, "Smooth hover expansion must not reflow content width");
+
+      // Unhover and verify smooth return interpolation.
+      const leaveSamplePromise = evaluate("fixture.sampleTransition('.app-scroll-region', 280)");
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: 950, y: 650 });
+      const leaveSamples = await leaveSamplePromise;
+      assert.ok(leaveSamples.some(s => s.inset > 3.05 && s.inset < 3.95), `Expected intermediate inset on unhover, got: ${leaveSamples.map(s => s.inset).join(", ")}`);
+
+      const settledRest = await evaluate("fixture.elementMetrics('.app-scroll-region')");
+      assert.equal(settledRest.inset, "4px");
+
+      // Verify Dark and OLED theme scrollbar colors.
+      for (const theme of ["dark", "oled"]) {
+        await evaluate(`fixture.setTheme('${theme}')`);
+        await new Promise(resolve => setTimeout(resolve, 260));
+        const themedRest = await evaluate("fixture.elementMetrics('.app-scroll-region')");
+        assert.match(themedRest.color, /^rgba\(63,\s*185,\s*236,/, `Expected ${theme} theme scrollbar color token, got ${themedRest.color}`);
+        assert.ok(Math.abs(parseAlpha(themedRest.color) - 0.20) < 0.02, `Expected ${theme} rest alpha ~0.20, got ${themedRest.color}`);
+      }
+      await evaluate("fixture.setTheme('light')");
+    });
+
+    await t.test("dictionary and compact scrollbars smoothly animate with 10px hit targets and zero reflow", async () => {
+      await evaluate("fixture.setScene('variants'); fixture.setTheme('light'); fixture.setReducedMotion(false);");
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+      await new Promise(resolve => setTimeout(resolve, 260));
+
+      for (const { selector, restAlpha, hoverAlpha } of [
+        { selector: ".dictionary-scroll", restAlpha: 0.22, hoverAlpha: 0.38 },
+        { selector: "#compact-solid", restAlpha: 0.22, hoverAlpha: 0.68 },
+        { selector: "#compact-transparent", restAlpha: 0.24, hoverAlpha: 0.60 },
+      ]) {
+        const before = await evaluate(`fixture.elementMetrics('${selector}')`);
+        assert.equal(before.scrollbarWidth, 10, `Expected 10px scrollbar gutter on ${selector}, got ${before.scrollbarWidth}`);
+        assert.equal(before.inset, "3px", `Expected 3px rest inset on ${selector}, got ${before.inset}`);
+        assert.ok(Math.abs(parseAlpha(before.color) - restAlpha) < 0.02, `Expected rest alpha ~${restAlpha} on ${selector}, got ${before.color}`);
+
+        const samplePromise = evaluate(`fixture.sampleTransition('${selector}', 280)`);
+        await input("dispatchMouseEvent", { type: "mouseMoved", x: before.rect.left + 40, y: before.rect.top + 40 });
+        const samples = await samplePromise;
+        assert.ok(samples.some(s => s.inset > 2.05 && s.inset < 2.95), `Expected smooth inset interpolation on ${selector}, got: ${samples.map(s => s.inset).join(", ")}`);
+
+        const after = await evaluate(`fixture.elementMetrics('${selector}')`);
+        assert.equal(after.inset, "2px", `Expected 2px hover inset on ${selector}, got ${after.inset}`);
+        assert.ok(Math.abs(parseAlpha(after.color) - hoverAlpha) < 0.02, `Expected hover alpha ~${hoverAlpha} on ${selector}, got ${after.color}`);
+        assert.equal(after.clientWidth, before.clientWidth, `Hovering ${selector} must not cause horizontal reflow`);
+
+        await input("dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+        await new Promise(resolve => setTimeout(resolve, 260));
+      }
+    });
+
+    await t.test("reduced motion disables scrollbar hover transition delay", async () => {
+      await evaluate("fixture.setScene('shell'); fixture.setTheme('light'); fixture.setReducedMotion(true);");
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: 950, y: 650 });
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      const rest = await evaluate("fixture.elementMetrics('.app-scroll-region')");
+      assert.equal(rest.transitionDuration, "0ms", `Expected 0ms scrollbar transition duration under app reduced motion, got ${rest.transitionDuration}`);
+      assert.equal(rest.inset, "4px");
+
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: rest.rect.left + 120, y: rest.rect.top + 160 });
+      // On the very next animation frame, reduced-motion scrollbar should already be at 3px with no multi-frame lag.
+      const nextFrame = await evaluate(`new Promise(resolve => requestAnimationFrame(() => resolve(fixture.elementMetrics('.app-scroll-region'))))`);
+      assert.equal(nextFrame.inset, "3px", `Expected immediate snap to 3px under app reduced motion, got ${nextFrame.inset}`);
+      assert.ok(Math.abs(parseAlpha(nextFrame.color) - 0.54) < 0.02, `Expected immediate snap to hover alpha under app reduced motion, got ${nextFrame.color}`);
+
+      // Also verify OS-level @media (prefers-reduced-motion: reduce).
+      await evaluate("fixture.setReducedMotion(false);");
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: 950, y: 650 });
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const mediaRest = await evaluate("fixture.elementMetrics('.app-scroll-region')");
+      assert.equal(mediaRest.transitionDuration, "0ms", `Expected 0ms scrollbar transition duration under prefers-reduced-motion: reduce, got ${mediaRest.transitionDuration}`);
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: mediaRest.rect.left + 120, y: mediaRest.rect.top + 160 });
+      const mediaNext = await evaluate(`new Promise(resolve => requestAnimationFrame(() => resolve(fixture.elementMetrics('.app-scroll-region'))))`);
+      assert.equal(mediaNext.inset, "3px", `Expected immediate snap to 3px under prefers-reduced-motion: reduce, got ${mediaNext.inset}`);
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);
+    });
   } finally {
     socket?.close();
     if (browserProcess) {
       browserProcess.kill();
       await new Promise(resolve => (browserProcess.exitCode !== null ? resolve() : browserProcess.once("exit", resolve)));
+      await new Promise(resolve => setTimeout(resolve, 100));
     }
-    rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    try {
+      rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // Ignore transient profile lock races on headless Chrome teardown.
+    }
   }
 });
