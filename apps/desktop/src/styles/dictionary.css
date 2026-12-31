@@ -72,28 +72,36 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-color: var(--scrollbar-thumb-rest) transparent;
-  scrollbar-width: thin;
 }
-.dictionary-scroll:hover {
-  scrollbar-color: var(--scrollbar-thumb-subtle) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .dictionary-scroll {
+    scrollbar-color: var(--scrollbar-thumb-rest) transparent;
+    scrollbar-width: thin;
+  }
+  .dictionary-scroll:hover {
+    scrollbar-color: var(--scrollbar-thumb-subtle) transparent;
+  }
 }
-.dictionary-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.dictionary-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
 .dictionary-scroll::-webkit-scrollbar-track { background: transparent; }
 .dictionary-scroll::-webkit-scrollbar-thumb {
   min-height: 36px;
-  border: 2px solid transparent;
+  border: 3px solid transparent;
   border-radius: 999px;
   background-color: var(--scrollbar-thumb-rest);
   background-clip: padding-box;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-standard), border-width var(--motion-duration-fast) var(--motion-ease-standard);
 }
 .dictionary-scroll:hover::-webkit-scrollbar-thumb {
+  border-width: 2px;
   background-color: var(--scrollbar-thumb-subtle);
 }
 .dictionary-scroll::-webkit-scrollbar-thumb:hover {
+  border-width: 1px;
   background-color: var(--scrollbar-thumb-subtle-hover);
 }
 .dictionary-scroll::-webkit-scrollbar-thumb:active {
+  border-width: 1px;
   background-color: var(--scrollbar-thumb-active);
 }
 .dictionary-loading {
