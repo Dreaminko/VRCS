@@ -997,7 +997,8 @@
     transform var(--motion-duration-fast) ease-out;
 }
 .global-search-ai-trigger:hover:not(:disabled),
-.global-search-ai-trigger.is-active {
+.global-search-ai-trigger.is-active,
+.global-search-ai-trigger.has-thread {
   border-color: var(--primary);
   background: var(--primary-soft);
 }
@@ -1007,6 +1008,13 @@
 .global-search-ai-trigger:disabled {
   opacity: 0.6;
   cursor: wait;
+}
+.global-search-ai-thread-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--primary);
 }
 
 .global-search-ai-error-wrap {

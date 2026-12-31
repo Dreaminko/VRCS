@@ -716,7 +716,6 @@ function AssistantTurnCard({
           <button
             type="button"
             className="global-search-ai-btn"
-            disabled={executing}
             onClick={onDismiss}
           >
             <span>{t("common.cancel")}</span>

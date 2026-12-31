@@ -5,6 +5,7 @@ import type { SettingsCategory } from "../settings/settings-types";
 import { createPreviewBatcher } from "../shared/hooks/streaming-preview";
 import type { Page } from "../shared/protocol/lookup";
 import {
+  MAX_AI_SESSION_TURNS,
   applyLiveToolDone,
   applyLiveToolStart,
   buildCommandHistory,
@@ -62,7 +63,7 @@ function createTurnId(prefix: "u" | "a"): string {
 }
 
 export function useGlobalSearchAi({
-  open,
+  open: _open,
   coreReady,
   page,
   locale,
@@ -91,9 +92,11 @@ export function useGlobalSearchAi({
   const [state, setState] = useState<SearchAiState>(INITIAL_STATE);
   const turnsRef = useRef<SearchAiTurn[]>([]);
   const planControllerRef = useRef<AbortController | null>(null);
-  const executeControllerRef = useRef<AbortController | null>(null);
   const planSeqRef = useRef(0);
-  const executeSeqRef = useRef(0);
+  const sessionEpochRef = useRef(0);
+  const actionControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const actionQueueRef = useRef<Array<{ turnId: string; resolve: () => void }>>([]);
+  const activeExecuteRef = useRef<{ turnId: string; resolve: () => void } | null>(null);
   const replyBatcherRef = useRef<ReturnType<typeof createPreviewBatcher<string>> | null>(null);
 
   const cancelReplyBatcher = useCallback(() => {
@@ -107,35 +110,46 @@ export function useGlobalSearchAi({
     planControllerRef.current = null;
   }, [cancelReplyBatcher]);
 
-  const abortExecute = useCallback(() => {
-    executeControllerRef.current?.abort();
-    executeControllerRef.current = null;
+  const abortAllActions = useCallback(() => {
+    sessionEpochRef.current += 1;
+    const queued = actionQueueRef.current.splice(0);
+    for (const item of queued) {
+      item.resolve();
+    }
+    const active = activeExecuteRef.current;
+    activeExecuteRef.current = null;
+    if (active) {
+      active.resolve();
+    }
+    const controllers = [...actionControllersRef.current.values()];
+    actionControllersRef.current.clear();
+    for (const controller of controllers) {
+      controller.abort();
+    }
   }, []);
 
   const reset = useCallback(() => {
     planSeqRef.current += 1;
-    executeSeqRef.current += 1;
     abortPlan();
-    abortExecute();
+    abortAllActions();
     turnsRef.current = [];
     setState(INITIAL_STATE);
-  }, [abortExecute, abortPlan]);
-
-  useEffect(() => {
-    if (!open) {
-      reset();
-    }
-  }, [open, reset]);
+  }, [abortAllActions, abortPlan]);
 
   useEffect(() => () => {
+    planSeqRef.current += 1;
     abortPlan();
-    abortExecute();
-  }, [abortExecute, abortPlan]);
+    abortAllActions();
+  }, [abortAllActions, abortPlan]);
 
   const enter = useCallback(() => {
     if (!coreReady) return;
     setState((current) => (current.active ? current : { ...current, active: true }));
   }, [coreReady]);
+
+  const exit = useCallback(() => {
+    setState((current) => (current.active ? { ...current, active: false } : current));
+  }, []);
 
   const setDraft = useCallback((value: string) => {
     setState((current) => (current.draft === value ? current : { ...current, draft: value }));
@@ -143,15 +157,14 @@ export function useGlobalSearchAi({
 
   const clearConversation = useCallback(() => {
     planSeqRef.current += 1;
-    executeSeqRef.current += 1;
     abortPlan();
-    abortExecute();
+    abortAllActions();
     turnsRef.current = [];
     setState({
       ...INITIAL_STATE,
       active: true,
     });
-  }, [abortExecute, abortPlan]);
+  }, [abortAllActions, abortPlan]);
 
   const cancelPlanning = useCallback(() => {
     planSeqRef.current += 1;
@@ -338,13 +351,11 @@ export function useGlobalSearchAi({
       cancelReplyBatcher();
       planControllerRef.current = null;
 
-      if (response.action && !response.action.requires_confirmation) {
-        if (executeImmediateUiAction(response.action)) {
-          turnsRef.current = [];
-          setState(INITIAL_STATE);
-          return;
-        }
-      }
+      const immediateExecuted = Boolean(
+        response.action
+        && !response.action.requires_confirmation
+        && executeImmediateUiAction(response.action),
+      );
 
       const userTurn: SearchAiTurn = {
         id: createTurnId("u"),
@@ -359,15 +370,21 @@ export function useGlobalSearchAi({
         toolTraces: response.tool_traces ?? [],
         references: response.references ?? [],
         action: response.action ?? null,
-        actionStatus: response.action ? "pending" : undefined,
+        actionStatus: immediateExecuted
+          ? "executed"
+          : response.action
+            ? "pending"
+            : undefined,
         actionError: null,
       };
-      const nextTurns = [...turnsRef.current, userTurn, assistantTurn];
+      const combinedTurns = [...turnsRef.current, userTurn, assistantTurn];
+      const nextTurns = combinedTurns.length > MAX_AI_SESSION_TURNS
+        ? combinedTurns.slice(-MAX_AI_SESSION_TURNS)
+        : combinedTurns;
       turnsRef.current = nextTurns;
 
       setState((current) => ({
         ...current,
-        active: true,
         turns: nextTurns,
         planning: false,
         pendingQuery: null,
@@ -384,7 +401,6 @@ export function useGlobalSearchAi({
       const err = extractCommandAiError(reason);
       setState((current) => ({
         ...current,
-        active: true,
         planning: false,
         pendingQuery: null,
         streamStage: null,
@@ -398,65 +414,160 @@ export function useGlobalSearchAi({
     }
   }, [abortPlan, cancelReplyBatcher, coreReady, executeImmediateUiAction, locale, page, selectedConversationId]);
 
-  const confirmAction = useCallback(async (turnId: string) => {
-    const target = turnsRef.current.find((turn) => turn.id === turnId);
-    const action = target?.action;
-    if (!target || !action || !action.requires_confirmation) return;
-    if (target.actionStatus !== "pending" && target.actionStatus !== "error") return;
-
-    const seq = executeSeqRef.current + 1;
-    executeSeqRef.current = seq;
-    abortExecute();
-    const controller = new AbortController();
-    executeControllerRef.current = controller;
-
-    const markTurn = (patch: Partial<SearchAiTurn>) => {
-      const nextTurns = turnsRef.current.map((turn) => (
-        turn.id === turnId ? { ...turn, ...patch } : turn
-      ));
-      turnsRef.current = nextTurns;
-      setState((current) => ({ ...current, turns: nextTurns }));
-    };
-
-    markTurn({ actionStatus: "executing", actionError: null });
-
-    try {
-      await commandAiApi.execute(
-        {
-          kind: action.kind,
-          params: action.params,
-        },
-        controller.signal,
-      );
-      if (executeSeqRef.current !== seq) return;
-      executeControllerRef.current = null;
-      markTurn({ actionStatus: "executed", actionError: null });
-    } catch (reason) {
-      if (executeSeqRef.current !== seq || controller.signal.aborted) return;
-      executeControllerRef.current = null;
-      const err = extractCommandAiError(reason);
-      markTurn({ actionStatus: "error", actionError: err.message });
-    }
-  }, [abortExecute]);
-
-  const dismissAction = useCallback((turnId: string) => {
-    const nextTurns = turnsRef.current.map((turn) => (
-      turn.id === turnId && (turn.actionStatus === "pending" || turn.actionStatus === "error")
-        ? { ...turn, actionStatus: "dismissed" as const, actionError: null }
-        : turn
-    ));
+  const updateTurn = useCallback((turnId: string, updater: (turn: SearchAiTurn) => SearchAiTurn) => {
+    let changed = false;
+    const nextTurns = turnsRef.current.map((turn) => {
+      if (turn.id !== turnId) return turn;
+      const updated = updater(turn);
+      if (updated !== turn) changed = true;
+      return updated;
+    });
+    if (!changed) return;
     turnsRef.current = nextTurns;
     setState((current) => ({ ...current, turns: nextTurns }));
   }, []);
 
+  const drainActionQueue = useCallback(() => {
+    if (activeExecuteRef.current !== null) return;
+
+    while (actionQueueRef.current.length > 0) {
+      const entry = actionQueueRef.current.shift()!;
+      const target = turnsRef.current.find((turn) => turn.id === entry.turnId);
+      const action = target?.action;
+      if (!target || !action || !action.requires_confirmation || target.actionStatus !== "executing") {
+        entry.resolve();
+        continue;
+      }
+
+      const epoch = sessionEpochRef.current;
+      const controller = new AbortController();
+      activeExecuteRef.current = entry;
+      actionControllersRef.current.set(entry.turnId, controller);
+
+      void (async () => {
+        try {
+          await commandAiApi.execute(
+            {
+              kind: action.kind,
+              params: action.params,
+            },
+            controller.signal,
+          );
+          if (sessionEpochRef.current !== epoch) return;
+          if (actionControllersRef.current.get(entry.turnId) !== controller || controller.signal.aborted) {
+            return;
+          }
+          actionControllersRef.current.delete(entry.turnId);
+          updateTurn(entry.turnId, (turn) => (
+            turn.actionStatus === "executing"
+              ? { ...turn, actionStatus: "executed", actionError: null }
+              : turn
+          ));
+        } catch (reason) {
+          if (sessionEpochRef.current !== epoch) return;
+          const isCurrentController = actionControllersRef.current.get(entry.turnId) === controller;
+          if (isCurrentController) {
+            actionControllersRef.current.delete(entry.turnId);
+          }
+          if (controller.signal.aborted) {
+            updateTurn(entry.turnId, (turn) => (
+              turn.actionStatus === "executing"
+                ? { ...turn, actionStatus: "pending", actionError: null }
+                : turn
+            ));
+          } else if (isCurrentController) {
+            const err = extractCommandAiError(reason);
+            updateTurn(entry.turnId, (turn) => (
+              turn.actionStatus === "executing"
+                ? { ...turn, actionStatus: "error", actionError: err.message }
+                : turn
+            ));
+          }
+        } finally {
+          if (sessionEpochRef.current === epoch && activeExecuteRef.current === entry) {
+            activeExecuteRef.current = null;
+            entry.resolve();
+            drainActionQueue();
+          }
+        }
+      })();
+      return;
+    }
+  }, [updateTurn]);
+
+  const confirmAction = useCallback((turnId: string): Promise<void> => {
+    const target = turnsRef.current.find((turn) => turn.id === turnId);
+    const action = target?.action;
+    if (!target || !action || !action.requires_confirmation) return Promise.resolve();
+    if (target.actionStatus !== "pending" && target.actionStatus !== "error") return Promise.resolve();
+
+    updateTurn(turnId, (turn) => ({
+      ...turn,
+      actionStatus: "executing",
+      actionError: null,
+    }));
+
+    return new Promise<void>((resolve) => {
+      actionQueueRef.current.push({ turnId, resolve });
+      drainActionQueue();
+    });
+  }, [drainActionQueue, updateTurn]);
+
+  const cancelAction = useCallback((turnId: string) => {
+    const queuedIndex = actionQueueRef.current.findIndex((item) => item.turnId === turnId);
+    if (queuedIndex !== -1) {
+      const [removed] = actionQueueRef.current.splice(queuedIndex, 1);
+      removed?.resolve();
+    }
+
+    const controller = actionControllersRef.current.get(turnId);
+    if (controller) {
+      actionControllersRef.current.delete(turnId);
+      controller.abort();
+    }
+
+    updateTurn(turnId, (turn) => (
+      turn.actionStatus === "executing"
+        ? { ...turn, actionStatus: "pending", actionError: null }
+        : turn
+    ));
+
+    if (activeExecuteRef.current?.turnId === turnId) {
+      const active = activeExecuteRef.current;
+      activeExecuteRef.current = null;
+      active.resolve();
+      drainActionQueue();
+    }
+  }, [drainActionQueue, updateTurn]);
+
+  const dismissAction = useCallback((turnId: string) => {
+    const target = turnsRef.current.find((turn) => turn.id === turnId);
+    if (!target) return;
+    if (target.actionStatus === "executing") {
+      cancelAction(turnId);
+      return;
+    }
+    if (target.actionStatus !== "pending" && target.actionStatus !== "error") return;
+    updateTurn(turnId, (turn) => ({
+      ...turn,
+      actionStatus: "dismissed",
+      actionError: null,
+    }));
+  }, [cancelAction, updateTurn]);
+
+  const hasThread = state.turns.length > 0 || state.planning || state.error !== null;
+
   return {
     state,
     active: state.active,
+    hasThread,
     enter,
+    exit,
     setDraft,
     submit,
     cancelPlanning,
     confirmAction,
+    cancelAction,
     dismissAction,
     dismissError,
     clearConversation,

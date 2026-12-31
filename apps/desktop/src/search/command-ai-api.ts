@@ -9,6 +9,7 @@ import type {
 
 export {
   MAX_AI_SESSION_HISTORY_TURNS,
+  MAX_AI_SESSION_TURNS,
   applyLiveToolDone,
   applyLiveToolStart,
   buildCommandHistory,

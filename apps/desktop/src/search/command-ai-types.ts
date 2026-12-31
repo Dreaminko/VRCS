@@ -181,6 +181,7 @@ export interface SearchAiTurn {
 }
 
 export const MAX_AI_SESSION_HISTORY_TURNS = 6;
+export const MAX_AI_SESSION_TURNS = 40;
 
 export function buildCommandHistory(
   turns: ReadonlyArray<Pick<SearchAiTurn, "role" | "content" | "action" | "actionStatus">>,
