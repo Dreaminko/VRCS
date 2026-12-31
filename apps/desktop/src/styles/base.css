@@ -98,7 +98,12 @@
   --scrollbar-thumb-active: rgba(116, 214, 255, 0.96);
   --scrollbar-thumb-subtle: rgba(116, 214, 255, 0.38);
   --scrollbar-thumb-subtle-hover: rgba(116, 214, 255, 0.68);
+  --scrollbar-thumb-color: var(--scrollbar-thumb-rest);
+  --scrollbar-thumb-inset: 4px;
   --scrollbar-transition-duration: var(--motion-duration-normal, 160ms);
+  --scrollbar-thumb-transition:
+    --scrollbar-thumb-color var(--scrollbar-transition-duration) var(--motion-ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
+    --scrollbar-thumb-inset var(--scrollbar-transition-duration) var(--motion-ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
   --selection-background: #dfe3e8;
   --surface-hover: rgba(255, 255, 255, 0.58);
   --surface-selected: #ffffff;
@@ -342,15 +347,88 @@
   --font-ui-ko: var(--font-ui-custom), var(--font-ui-ko-default);
 }
 
-* {
-  box-sizing: border-box;
+* { box-sizing: border-box; }
+
+:where(
+  textarea,
+  .app-scroll-region,
+  .automation-library-scroll,
+  .chatbox-preview-chunks,
+  .compact-chatbox .chatbox-inline-message,
+  .compact-error-banner .error-banner-message,
+  .editable-dropdown-menu,
+  .deck-tree-list,
+  .dropdown-menu-floating,
+  .dropdown-options,
+  .popconfirm-body,
+  .selection-ai-scroll,
+  .selection-ai-quick-actions,
+  .subtitle-analysis-popover-scroll,
+  .conversation-sidebar-list,
+  .conversation-hover-body,
+  .conversation-hover-summary-body,
+  .error-detail-body,
+  .learning-item-list,
+  .learning-detail-scroll,
+  .learning-dictionary-entries,
+  .learning-material-scroll,
+  .update-notes-markdown pre,
+  .onboarding-sidebar,
+  .onboarding-content,
+  .api-profile-dialog .api-profile-editor-content,
+  .player-audio-start-copy,
+  .glossary-entry-table-scroll,
+  .learning-settings-dialog-body,
+  .model-selection-dialog-body,
+  .translation-prompt-preview pre,
+  .vision-window-content,
+  .vision-answer-markdown pre,
+  .vision-answer-table,
+  .ocr-window-content,
+  .vr-preview
+) {
   --scrollbar-thumb-color: var(--scrollbar-thumb-rest);
   --scrollbar-thumb-inset: 4px;
-  transition:
-    --scrollbar-thumb-color var(--scrollbar-transition-duration) var(--motion-ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
-    --scrollbar-thumb-inset var(--scrollbar-transition-duration) var(--motion-ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+  transition: var(--scrollbar-thumb-transition);
 }
-*:hover {
+:where(
+  textarea,
+  .app-scroll-region,
+  .automation-library-scroll,
+  .chatbox-preview-chunks,
+  .compact-chatbox .chatbox-inline-message,
+  .compact-error-banner .error-banner-message,
+  .editable-dropdown-menu,
+  .deck-tree-list,
+  .dropdown-menu-floating,
+  .dropdown-options,
+  .popconfirm-body,
+  .selection-ai-scroll,
+  .selection-ai-quick-actions,
+  .subtitle-analysis-popover-scroll,
+  .conversation-sidebar-list,
+  .conversation-hover-body,
+  .conversation-hover-summary-body,
+  .error-detail-body,
+  .learning-item-list,
+  .learning-detail-scroll,
+  .learning-dictionary-entries,
+  .learning-material-scroll,
+  .update-notes-markdown pre,
+  .onboarding-sidebar,
+  .onboarding-content,
+  .api-profile-dialog .api-profile-editor-content,
+  .player-audio-start-copy,
+  .glossary-entry-table-scroll,
+  .learning-settings-dialog-body,
+  .model-selection-dialog-body,
+  .translation-prompt-preview pre,
+  .vision-window-content,
+  .vision-answer-markdown pre,
+  .vision-answer-table,
+  .ocr-window-content,
+  .vr-preview
+):hover {
   --scrollbar-thumb-color: var(--scrollbar-thumb);
   --scrollbar-thumb-inset: 3px;
 }

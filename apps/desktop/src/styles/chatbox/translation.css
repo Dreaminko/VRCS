@@ -33,7 +33,7 @@
   font: inherit;
   font-size: 13px;
   line-height: 1.65;
-  transition: border-color 140ms ease-out, background-color 140ms ease-out, box-shadow 140ms ease-out;
+  transition: border-color 140ms ease-out, background-color 140ms ease-out, box-shadow 140ms ease-out, var(--scrollbar-thumb-transition);
 }
 
 .chatbox-text-field textarea::placeholder {

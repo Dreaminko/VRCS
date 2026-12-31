@@ -191,6 +191,7 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
               rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
               inset: style.getPropertyValue('--scrollbar-thumb-inset').trim(),
               color: style.getPropertyValue('--scrollbar-thumb-color').trim(),
+              transitionProperty: style.transitionProperty,
               transitionDuration: style.getPropertyValue('--scrollbar-transition-duration').trim(),
             };
           },
@@ -457,6 +458,51 @@ test("scrollbar thumb at top position is clickable/draggable below window chrome
 
         await input("dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
         await new Promise(resolve => setTimeout(resolve, 260));
+      }
+    });
+
+    await t.test("non-scrollable elements do not run --scrollbar-thumb-* transitions on hover", async () => {
+      await evaluate("fixture.setScene('shell'); fixture.setPlatform(undefined); fixture.setTheme('light'); fixture.setReducedMotion(false);");
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: 950, y: 650 });
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      for (const selector of ["body", ".window-chrome", ".window-close"]) {
+        const info = await evaluate(`fixture.elementMetrics('${selector}')`);
+        assert.doesNotMatch(
+          info.transitionProperty,
+          /--scrollbar-thumb-(?:color|inset)/,
+          `Non-scrollable ${selector} must not declare --scrollbar-thumb-* transition, got: ${info.transitionProperty}`,
+        );
+      }
+
+      const closeMetrics = await evaluate("fixture.elementMetrics('.window-close')");
+      const hoverX = closeMetrics.rect.left + (closeMetrics.rect.right - closeMetrics.rect.left) / 2;
+      const hoverY = closeMetrics.rect.top + (closeMetrics.rect.bottom - closeMetrics.rect.top) / 2;
+
+      const bodySamplePromise = evaluate("fixture.sampleTransition('body', 200)");
+      const chromeSamplePromise = evaluate("fixture.sampleTransition('.window-chrome', 200)");
+      const buttonSamplePromise = evaluate("fixture.sampleTransition('.window-close', 200)");
+      await input("dispatchMouseEvent", { type: "mouseMoved", x: hoverX, y: hoverY });
+      const [bodySamples, chromeSamples, buttonSamples] = await Promise.all([
+        bodySamplePromise,
+        chromeSamplePromise,
+        buttonSamplePromise,
+      ]);
+
+      for (const [label, samples] of [["body", bodySamples], [".window-chrome", chromeSamples], [".window-close", buttonSamples]]) {
+        const ranScrollbarTransition = samples.some(s =>
+          s.animations.includes("--scrollbar-thumb-inset") || s.animations.includes("--scrollbar-thumb-color"),
+        );
+        assert.equal(
+          ranScrollbarTransition,
+          false,
+          `Expected non-scrollable ${label} not to run --scrollbar-thumb-* transitions on hover, samples: ${JSON.stringify(samples.slice(0, 4))}`,
+        );
+        assert.equal(
+          samples.every(s => s.inset === 4),
+          true,
+          `Expected non-scrollable ${label} to stay at default 4px inset on hover, got: ${samples.map(s => s.inset).join(", ")}`,
+        );
       }
     });
 

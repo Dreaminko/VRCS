@@ -74,6 +74,7 @@
   overscroll-behavior: contain;
   --scrollbar-thumb-color: var(--scrollbar-thumb-rest);
   --scrollbar-thumb-inset: 3px;
+  transition: var(--scrollbar-thumb-transition);
 }
 .dictionary-scroll:hover {
   --scrollbar-thumb-color: var(--scrollbar-thumb-subtle);

@@ -459,6 +459,7 @@ html:has(.compact-root) #root {
   gap: 6px;
   --scrollbar-thumb-color: var(--scrollbar-thumb-rest);
   --scrollbar-thumb-inset: 3px;
+  transition: var(--scrollbar-thumb-transition);
 }
 .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable):hover {
   --scrollbar-thumb-color: var(--scrollbar-thumb-subtle-hover);

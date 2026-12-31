@@ -15,7 +15,12 @@
   transition: border-color 140ms ease-out, background-color 140ms ease-out, box-shadow 140ms ease-out;
 }
 .learning-field input { min-height: 38px; }
-.learning-field textarea { min-height: 88px; resize: vertical; line-height: 1.6; }
+.learning-field textarea {
+  min-height: 88px;
+  resize: vertical;
+  line-height: 1.6;
+  transition: border-color 140ms ease-out, background-color 140ms ease-out, box-shadow 140ms ease-out, var(--scrollbar-thumb-transition);
+}
 .learning-field input::placeholder, .learning-field textarea::placeholder { color: var(--text-quiet); }
 .learning-field input:hover:not(:disabled):not(:read-only), .learning-field textarea:hover:not(:disabled):not(:read-only) { border-color: var(--border-strong); }
 .learning-field input:focus, .learning-field textarea:focus { border-color: var(--primary); box-shadow: var(--control-focus-shadow); }
