@@ -435,8 +435,14 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   };
 
   const wordHoverAnchor = (target: HTMLElement): TooltipAnchorRect => {
-    const rect = target.getBoundingClientRect();
-    return { top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width };
+    const frame = target.querySelector<HTMLElement>(".bubble-word-frame") ?? target;
+    const frameRect = frame.getBoundingClientRect();
+    let top = frameRect.top;
+    for (const rt of target.querySelectorAll("rt")) {
+      const rtTop = rt.getBoundingClientRect().top;
+      if (rtTop < top) top = rtTop;
+    }
+    return { top, bottom: frameRect.bottom, left: frameRect.left, width: frameRect.width };
   };
 
   const handleBubbleWordClick = (event: { target: EventTarget | null }) => {
@@ -601,12 +607,14 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                     style={tokenStyle}
                     className={`bubble-word-token${ankiEnabled ? " is-selectable" : ""}${isSelectedWord ? " is-selected" : ""}${isSentWord ? " is-sent" : ""}${isHovered ? " is-hovered" : ""}${isAligned ? " is-aligned-hover" : ""}`}
                   >
-                    <RubyText
-                      text={run.text}
-                      language={subtitle.language}
-                      languageHint={originalRubyHint}
-                      overrideReading={run.segment.reading}
-                    />
+                    <span className="bubble-word-frame">
+                      <RubyText
+                        text={run.text}
+                        language={subtitle.language}
+                        languageHint={originalRubyHint}
+                        overrideReading={run.segment.reading}
+                      />
+                    </span>
                   </span>
                 );
               })
@@ -667,10 +675,12 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                             style={tokenStyle}
                             className={`bubble-word-token${ankiEnabled ? " is-selectable" : ""}${isSelectedWord ? " is-selected" : ""}${isHovered ? " is-hovered" : ""}${isAligned ? " is-aligned-hover" : ""}`}
                           >
-                            <RubyText
-                              text={run.text}
-                              language={translation.target_language}
-                            />
+                            <span className="bubble-word-frame">
+                              <RubyText
+                                text={run.text}
+                                language={translation.target_language}
+                              />
+                            </span>
                           </span>
                         );
                       })
