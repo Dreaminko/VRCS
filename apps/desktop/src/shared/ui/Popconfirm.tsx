@@ -178,6 +178,7 @@ function PopconfirmSurface({
   const style: CSSProperties = {
     ...floating.positionStyle,
     width,
+    maxHeight: floating.availableSize ? floating.availableSize.height : undefined,
     ...(isHorizontalSide
       ? { "--arrow-top": `${Math.round(floating.arrowY ?? 16)}px` }
       : { "--arrow-left": `${Math.round(floating.arrowX ?? 18)}px` }),
