@@ -35,7 +35,7 @@ pub(crate) fn validate_profile_fields(profile: &ApiProfile) -> Result<(), Profil
     validate_capabilities(profile)
         .map_err(|detail| ProfileValidationError::new("enabled_capabilities", detail))?;
 
-    if profile.provider != super::OPENAI_COMPATIBLE_PROVIDER && profile.thinking_mode.is_some() {
+    if !endpoint.supports_thinking_mode() && profile.thinking_mode.is_some() {
         return Err(ProfileValidationError::new(
             "thinking_mode",
             format!(
@@ -512,6 +512,17 @@ mod tests {
         }
         custom.thinking_mode = Some("invalid".into());
         let err = validate_profile_fields(&custom).unwrap_err();
+        assert_eq!(err.field, "thinking_mode");
+
+        let mut ollama = profile(OLLAMA_PROVIDER);
+        ollama.auth_mode = ApiAuthMode::None;
+        ollama.is_local = true;
+        for mode in ["default", "enabled", "disabled"] {
+            ollama.thinking_mode = Some(mode.into());
+            assert!(validate_profile(&ollama).is_ok(), "ollama {mode}");
+        }
+        ollama.thinking_mode = Some("invalid".into());
+        let err = validate_profile_fields(&ollama).unwrap_err();
         assert_eq!(err.field, "thinking_mode");
 
         let mut openai = profile(super::super::OPENAI_PROVIDER);

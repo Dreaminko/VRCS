@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::providers::{
     SERVICE_FUN_ASR_REALTIME, SERVICE_GEMINI_TRANSCRIBE, SERVICE_GROQ_TRANSCRIPTION,
-    SERVICE_MIMO_TRANSCRIPTION, SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION, SERVICE_OPENAI_REALTIME,
+    SERVICE_MIMO_TRANSCRIPTION, SERVICE_OLLAMA_TRANSCRIPTION,
+    SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION, SERVICE_OPENAI_REALTIME,
     SERVICE_OPENROUTER_TRANSCRIPTION, SERVICE_QWEN_LOCAL_TRANSCRIPTION, SERVICE_QWEN_REALTIME,
     SERVICE_TOKEN_PLAN_REALTIME, SERVICE_VRCS_LAN_ASR,
 };
@@ -216,6 +217,13 @@ pub fn default_service_settings() -> BTreeMap<String, RecognitionServiceSettings
             SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION,
             RecognitionServiceSettings {
                 model: "whisper-1".into(),
+                context: String::new(),
+            },
+        ),
+        (
+            SERVICE_OLLAMA_TRANSCRIPTION,
+            RecognitionServiceSettings {
+                model: "whisper".into(),
                 context: String::new(),
             },
         ),

@@ -442,4 +442,64 @@ mod tests {
         );
         assert!(status_error(reqwest::StatusCode::TOO_MANY_REQUESTS, "").contains("rate limit"));
     }
+
+    #[test]
+    fn ollama_transcription_url_normalizes_root_and_v1_base_urls() {
+        for base_url in [
+            None,
+            Some("http://127.0.0.1:11434"),
+            Some("http://127.0.0.1:11434/"),
+            Some("http://127.0.0.1:11434/v1"),
+            Some("http://127.0.0.1:11434/v1/"),
+            Some("http://127.0.0.1:11434/v1/chat/completions"),
+            Some("http://127.0.0.1:11434/v1/audio/transcriptions"),
+        ] {
+            let profile = ApiProfile {
+                provider: providers::OLLAMA_PROVIDER.into(),
+                base_url: base_url.map(str::to_owned),
+                auth_mode: ApiAuthMode::None,
+                is_local: true,
+                ..ApiProfile::default()
+            };
+            assert_eq!(
+                transcriptions_url(&profile).unwrap(),
+                "http://127.0.0.1:11434/v1/audio/transcriptions",
+                "{base_url:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn ollama_transcription_uploads_without_auth_and_normalizes_language() {
+        let (v1_url, request) = mock_server(r#"{"text":"你好"}"#).await;
+        let root_url = v1_url.trim_end_matches("/v1").to_owned();
+        let profile = ApiProfile {
+            provider: providers::OLLAMA_PROVIDER.into(),
+            base_url: Some(root_url),
+            auth_mode: ApiAuthMode::None,
+            is_local: true,
+            ..ApiProfile::default()
+        };
+        let settings = RecognitionServiceSettings {
+            model: "qwen3-asr:0.6b".into(),
+            context: "VRChat".into(),
+        };
+        let text = transcribe(
+            &crate::http_client_builder().no_proxy().build().unwrap(),
+            &profile,
+            "",
+            &settings,
+            "yue",
+            &[0.1; 320],
+        )
+        .await
+        .unwrap();
+        assert_eq!(text, "你好");
+        let request_bytes = request.await.unwrap();
+        let request = String::from_utf8_lossy(&request_bytes);
+        assert!(request.starts_with("POST /v1/audio/transcriptions HTTP/1.1"));
+        assert!(!request.to_ascii_lowercase().contains("authorization:"));
+        assert!(request.contains("qwen3-asr:0.6b"));
+        assert!(request.contains("\r\n\r\nzh\r\n"));
+    }
 }

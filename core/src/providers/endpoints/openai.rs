@@ -178,7 +178,10 @@ pub fn openai_translation_language(language: &str) -> Result<&str, String> {
 
 pub fn openai_asr_wire_language(language: &str) -> &str {
     match language {
-        "yue" => "zh",
+        "yue" | "yue-Hant" | "zh-Hans" | "zh-Hant" => "zh",
+        "pt-BR" | "pt-PT" => "pt",
+        "fil" => "tl",
+        "nb" => "no",
         other => other,
     }
 }
@@ -196,5 +199,25 @@ mod tests {
         assert!(builtin_reasoning_options("gpt-5-2025-13-01").is_none());
         assert!(builtin_reasoning_options("gpt-5-2025-8-07").is_none());
         assert!(builtin_reasoning_options("gpt-5-latest").is_none());
+    }
+
+    #[test]
+    fn openai_asr_wire_language_normalizes_bcp47_and_dialect_tags() {
+        for (input, expected) in [
+            ("zh", "zh"),
+            ("zh-Hans", "zh"),
+            ("zh-Hant", "zh"),
+            ("yue", "zh"),
+            ("yue-Hant", "zh"),
+            ("pt-BR", "pt"),
+            ("pt-PT", "pt"),
+            ("fil", "tl"),
+            ("nb", "no"),
+            ("en", "en"),
+            ("ja", "ja"),
+            ("ko", "ko"),
+        ] {
+            assert_eq!(openai_asr_wire_language(input), expected, "{input}");
+        }
     }
 }

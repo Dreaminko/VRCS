@@ -4,20 +4,23 @@ use crate::providers::{ApiAuthMode, ApiProfile};
 
 use super::super::spec::{
     ConnectionFieldSpec, EndpointSpec, LLM_PURPOSES, LlmHooks, RecognitionServiceSpec,
-    SHARED_PURPOSES, ThinkingControl, connection, multimodal_service,
-    recognition_service_definition,
+    SHARED_PURPOSES, THINKING_MODE_CONNECTION_FIELDS, ThinkingControl, connection,
+    multimodal_service, normalize_thinking_mode, recognition_service_definition,
+    validate_thinking_mode,
 };
 use super::super::validation::{
-    ProfileValidationError, is_loopback_url, validate_editable_base_url,
+    ProfileValidationError, is_loopback_url, validate_connection_fields, validate_editable_base_url,
 };
 use super::super::{
     BaseUrlPolicy, CAPABILITY_IMAGE_UNDERSTANDING, CAPABILITY_TEXT_GENERATION,
     CAPABILITY_TEXT_TRANSLATION, LM_STUDIO_PROVIDER, LOCAL_LLAMA_PROVIDER,
     MANAGED_LLAMA_PROFILE_ID, OLLAMA_PROVIDER, OpenAiProtocolBehavior, ProviderCategory,
     ProviderServiceDefinition, QWEN_LOCAL_PROVIDER, RecognitionLanguageSupport,
-    RecognitionTransport, SERVICE_QWEN_LOCAL_TRANSCRIPTION, SERVICE_VRCS_LAN_ASR,
-    SERVICE_VRCS_LAN_LLM, ServiceAdapter, SupportLevel, VRCS_LAN_PROVIDER,
+    RecognitionTransport, SERVICE_OLLAMA_TRANSCRIPTION, SERVICE_QWEN_LOCAL_TRANSCRIPTION,
+    SERVICE_VRCS_LAN_ASR, SERVICE_VRCS_LAN_LLM, ServiceAdapter, SupportLevel, VRCS_LAN_PROVIDER,
 };
+
+const OLLAMA_DEFAULT_BASE_URL: &str = "http://127.0.0.1:11434/v1";
 
 const QWEN_LOCAL_ASR_MODELS: &[&str] = &["Qwen/Qwen3-ASR-0.6B", "Qwen/Qwen3-ASR-1.7B"];
 
@@ -30,14 +33,33 @@ const LM_STUDIO_SERVICES: &[ProviderServiceDefinition] = &[multimodal_service(
     SupportLevel::ProtocolCompatible,
 )];
 
-const OLLAMA_SERVICES: &[ProviderServiceDefinition] = &[multimodal_service(
-    "ollama_chat_completions",
-    "Ollama Chat Completions",
-    ServiceAdapter::OpenAiChatCompletions {
-        behavior: OpenAiProtocolBehavior::Standard,
+const OLLAMA_SERVICES: &[ProviderServiceDefinition] = &[
+    multimodal_service(
+        "ollama_chat_completions",
+        "Ollama Chat Completions",
+        ServiceAdapter::OpenAiChatCompletions {
+            behavior: OpenAiProtocolBehavior::Ollama,
+        },
+        SupportLevel::ProtocolCompatible,
+    ),
+    ProviderServiceDefinition {
+        supports_model_listing: true,
+        ..recognition_service_definition(
+            SERVICE_OLLAMA_TRANSCRIPTION,
+            "Ollama Transcription",
+            ServiceAdapter::OpenAiAudioTranscriptions,
+            RecognitionServiceSpec {
+                transport: RecognitionTransport::SegmentedUpload,
+                language_mode: RecognitionLanguageSupport::Single,
+                partial_results: false,
+                models: &[],
+                context_max_chars: Some(400),
+                support: SupportLevel::ProtocolCompatible,
+                min_silence_seconds: 0.1,
+            },
+        )
     },
-    SupportLevel::ProtocolCompatible,
-)];
+];
 
 const QWEN_LOCAL_SERVICES: &[ProviderServiceDefinition] = &[recognition_service_definition(
     SERVICE_QWEN_LOCAL_TRANSCRIPTION,
@@ -79,21 +101,33 @@ pub(crate) const LM_STUDIO_ENDPOINT: EndpointSpec = EndpointSpec {
     )
 };
 
+const OLLAMA_HOOKS: LlmHooks = LlmHooks {
+    should_filter_inline_reasoning: Some(ollama_should_filter_inline_reasoning),
+    ..LlmHooks::DEFAULT
+};
+
 pub(crate) const OLLAMA_ENDPOINT: EndpointSpec = EndpointSpec {
+    connection_fields: THINKING_MODE_CONNECTION_FIELDS,
+    default_timeout_ms: 30_000,
     allow_unverified_diagnostic_models: true,
+    normalize_profile: Some(normalize_ollama_profile),
+    validate_profile: Some(validate_ollama_profile),
+    resolve_base_url: Some(resolve_ollama_base_url),
+    filter_service_model: Some(filter_ollama_service_model),
+    llm: &OLLAMA_HOOKS,
     ..EndpointSpec::base(
         OLLAMA_PROVIDER,
         "Ollama",
         ProviderCategory::LocalService,
         connection(
             ApiAuthMode::None,
-            BaseUrlPolicy::Editable("http://127.0.0.1:11434/v1"),
+            BaseUrlPolicy::Editable(OLLAMA_DEFAULT_BASE_URL),
             &[],
             &["VRCS_OPENAI_COMPATIBLE_API_KEY"],
             true,
         ),
         OLLAMA_SERVICES,
-        LLM_PURPOSES,
+        SHARED_PURPOSES,
     )
 };
 
@@ -198,6 +232,52 @@ pub(crate) const LOCAL_LLAMA_ENDPOINT: EndpointSpec = EndpointSpec {
         LLM_PURPOSES,
     )
 };
+
+fn ollama_should_filter_inline_reasoning(_model: &str) -> bool {
+    true
+}
+
+fn normalize_ollama_base_url(base_url: &str) -> String {
+    let trimmed = base_url.trim();
+    let Ok(mut url) = reqwest::Url::parse(trimmed) else {
+        return trimmed.to_owned();
+    };
+    if matches!(url.path(), "" | "/") {
+        url.set_path("/v1");
+        return url.into();
+    }
+    trimmed.to_owned()
+}
+
+fn normalize_ollama_profile(profile: &mut ApiProfile) {
+    normalize_thinking_mode(profile);
+    if let Some(base_url) = profile.base_url.as_deref() {
+        profile.base_url = Some(normalize_ollama_base_url(base_url));
+    }
+}
+
+fn validate_ollama_profile(profile: &ApiProfile) -> Result<(), ProfileValidationError> {
+    validate_connection_fields(profile)?;
+    validate_thinking_mode(profile)
+}
+
+fn resolve_ollama_base_url(profile: &ApiProfile) -> Result<String, String> {
+    let base_url = profile
+        .base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(OLLAMA_DEFAULT_BASE_URL);
+    Ok(normalize_ollama_base_url(base_url))
+}
+
+fn filter_ollama_service_model(service: &ProviderServiceDefinition, model: &str) -> bool {
+    if service.id == SERVICE_OLLAMA_TRANSCRIPTION {
+        super::super::recognition_model_supported(service, model)
+    } else {
+        true
+    }
+}
 
 fn llama_thinking_control(_model: &str) -> ThinkingControl {
     ThinkingControl::DisableSupported

@@ -162,6 +162,50 @@ pub(crate) struct ConnectionFieldSpec {
     pub options: &'static [ConnectionFieldOption],
 }
 
+pub(crate) const THINKING_MODE_OPTIONS: &[ConnectionFieldOption] = &[
+    ConnectionFieldOption {
+        value: "default",
+        label: "Endpoint default",
+    },
+    ConnectionFieldOption {
+        value: "enabled",
+        label: "Enabled",
+    },
+    ConnectionFieldOption {
+        value: "disabled",
+        label: "Disabled",
+    },
+];
+
+pub(crate) const THINKING_MODE_CONNECTION_FIELDS: &[ConnectionFieldSpec] = &[ConnectionFieldSpec {
+    id: "thinking_mode",
+    label_key: "settings.apiManagement.connectionFields.thinking_mode",
+    field_type: "select",
+    required: false,
+    default: Some("default"),
+    options: THINKING_MODE_OPTIONS,
+}];
+
+pub(crate) fn normalize_thinking_mode(profile: &mut ApiProfile) {
+    profile.thinking_mode = profile
+        .thinking_mode
+        .take()
+        .map(|mode| mode.trim().to_ascii_lowercase())
+        .filter(|mode| !mode.is_empty() && mode != "default");
+}
+
+pub(crate) fn validate_thinking_mode(profile: &ApiProfile) -> Result<(), ProfileValidationError> {
+    if let Some(mode) = profile.thinking_mode.as_deref()
+        && !matches!(mode, "default" | "enabled" | "disabled")
+    {
+        return Err(ProfileValidationError::new(
+            "thinking_mode",
+            format!("Unsupported thinking_mode for {}: {mode}", profile.provider),
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RecognitionServiceSpec {
     pub transport: RecognitionTransport,
@@ -234,6 +278,11 @@ impl EndpointSpec {
             resolve_chat_base_url: None,
             llm: &LlmHooks::DEFAULT,
         }
+    }
+    pub(crate) fn supports_thinking_mode(&self) -> bool {
+        self.connection_fields
+            .iter()
+            .any(|field| field.id == "thinking_mode")
     }
 }
 

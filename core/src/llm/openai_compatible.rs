@@ -584,7 +584,7 @@ fn apply_streaming_usage_options(
 }
 
 fn apply_profile_thinking_mode(body: &mut Value, profile: &ApiProfile) {
-    if profile.provider != providers::OPENAI_COMPATIBLE_PROVIDER {
+    if !providers::endpoint(&profile.provider).is_some_and(|spec| spec.supports_thinking_mode()) {
         return;
     }
     match profile.thinking_mode.as_deref() {
@@ -2417,6 +2417,96 @@ mod tests {
             assert!(req.get("enable_thinking").is_none());
             assert!(req.get("chat_template_kwargs").is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn ollama_profile_honors_thinking_mode_root_url_and_strips_inline_think_tags() {
+        use axum::{Json, Router, routing::post};
+
+        let base_profile = ApiProfile {
+            provider: providers::OLLAMA_PROVIDER.into(),
+            enabled_capabilities: vec![providers::CAPABILITY_TEXT_GENERATION.into()],
+            auth_mode: ApiAuthMode::None,
+            is_local: true,
+            ..ApiProfile::default()
+        };
+        let resolved = providers::resolve_profile_capability(
+            &base_profile,
+            providers::CAPABILITY_TEXT_GENERATION,
+        )
+        .unwrap();
+        let providers::ServiceAdapter::OpenAiChatCompletions { behavior } =
+            resolved.service.adapter
+        else {
+            panic!("ollama must use OpenAiChatCompletions");
+        };
+        assert_eq!(behavior, OpenAiProtocolBehavior::Ollama);
+
+        let captured = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let captured_post = Arc::clone(&captured);
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let captured_post = Arc::clone(&captured_post);
+                async move {
+                    captured_post.lock().unwrap().push(body);
+                    Json(json!({
+                        "choices": [{
+                            "finish_reason": "stop",
+                            "message": {"content": "<think>internal reasoning</think>OK"}
+                        }]
+                    }))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let http = crate::http_client_builder().no_proxy().build().unwrap();
+        for (thinking_mode, thinking_enabled) in [
+            (None, false),
+            (Some("default"), false),
+            (Some("disabled"), true),
+            (Some("enabled"), false),
+        ] {
+            let profile = ApiProfile {
+                // Deliberately omit /v1 to verify root Ollama URL normalization.
+                base_url: Some(format!("http://{address}")),
+                thinking_mode: thinking_mode.map(str::to_owned),
+                ..base_profile.clone()
+            };
+            let output = generate(
+                &http,
+                &profile,
+                "",
+                LlmRequest {
+                    model: "qwen3:8b",
+                    instructions: "Translate",
+                    input: "hello",
+                    max_output_tokens: Some(128),
+                    thinking_enabled,
+                    reasoning_control: None,
+                },
+                "Ollama",
+                behavior,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(output, "OK");
+        }
+        server.abort();
+
+        let requests = captured.lock().unwrap();
+        assert_eq!(requests.len(), 4);
+        assert!(requests[0].get("reasoning_effort").is_none());
+        assert!(requests[1].get("reasoning_effort").is_none());
+        assert_eq!(requests[2]["reasoning_effort"], "none");
+        assert_eq!(requests[3]["reasoning_effort"], "medium");
     }
 
     #[tokio::test]

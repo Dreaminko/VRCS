@@ -35,7 +35,11 @@ export function createApiProfileDraft(
     api_key: "",
     auth_mode: definition?.connection.default_auth_mode ?? "bearer",
     timeout_ms: definition?.connection.default_timeout_ms
-      ?? (definition?.id === "qwen_local" ? 30_000 : definition?.id === "index_translate" ? 15_000 : 8000),
+      ?? (definition?.id === "qwen_local" || definition?.id === "ollama"
+        ? 30_000
+        : definition?.id === "index_translate"
+          ? 15_000
+          : 8000),
     headers: [],
     fields: Object.fromEntries(
       (definition?.connection.fields ?? []).map((field) => [field.id, field.default ?? defaultFieldValue(field)]),

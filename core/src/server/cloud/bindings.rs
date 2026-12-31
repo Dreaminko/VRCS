@@ -238,7 +238,7 @@ pub(super) fn normalize_profile_fields(
             .unwrap_or_else(|_| fp.to_ascii_lowercase())
     });
     profile.thinking_mode = trimmed_option(profile.thinking_mode.take());
-    if profile.provider != providers::OPENAI_COMPATIBLE_PROVIDER {
+    if !providers::endpoint(&profile.provider).is_some_and(|spec| spec.supports_thinking_mode()) {
         profile.thinking_mode = None;
     }
     for capability in &mut profile.enabled_capabilities {
